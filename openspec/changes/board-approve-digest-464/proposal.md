@@ -1,5 +1,5 @@
 # Proposal: board-approve-digest-464
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:398b461ef273
 
 ## Track
 
