@@ -89,38 +89,46 @@ it('keeps the newer refresh when an older one completes last', async () => {
 });
 
 // spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
-it('posts the change and branch, and returns the server error on a stale file', async () => {
+it('posts the change, branch and shown digest, and returns the server error on a stale file', async () => {
 	const sent: { url: string; init?: RequestInit }[] = [];
 	const answers = [
 		Response.json({ change: 'alpha' }),
-		Response.json({ error: 'tasks.md: file changed on the forge since it was read; refresh and approve again' }, { status: 409 }),
+		Response.json({ error: 'tasks.md: file changed on the forge since it was read; push or pull, refresh, then approve again' }, { status: 409 }),
 		new Response('', { status: 502 })
 	];
 	const fetcher = async (url: RequestInfo | URL, init?: RequestInit) => {
 		sent.push({ url: String(url), init });
 		return answers.shift()!;
 	};
-	expect(await approveChange({ 'Content-Type': 'application/json' }, 'alpha', 'claude/alpha', fetcher)).toBe('');
+	expect(await approveChange({ 'Content-Type': 'application/json' }, 'alpha', 'claude/alpha', '1cb65e42708c', fetcher)).toBe('');
 	expect(sent[0].url).toBe('/api/openspec/approve');
 	expect(sent[0].init?.method).toBe('POST');
-	expect(JSON.parse(String(sent[0].init?.body))).toEqual({ change: 'alpha', branch: 'claude/alpha' });
-	expect(await approveChange({}, 'alpha', 'claude/alpha', fetcher)).toMatch(/changed on the forge/);
-	expect(await approveChange({}, 'alpha', 'claude/alpha', fetcher)).toBe('HTTP 502');
+	expect(JSON.parse(String(sent[0].init?.body))).toEqual({ change: 'alpha', branch: 'claude/alpha', digest: '1cb65e42708c' });
+	expect(await approveChange({}, 'alpha', 'claude/alpha', '1cb65e42708c', fetcher)).toMatch(/changed on the forge/);
+	expect(await approveChange({}, 'alpha', 'claude/alpha', '1cb65e42708c', fetcher)).toBe('HTTP 502');
 });
 
 function approvalHarness(answers: ReturnType<typeof deferred>[]) {
 	let state: ApprovalState = emptyApprovals;
-	const runner = createApprovals((next) => (state = next), () => answers.shift()!.promise);
-	return { runner, current: () => state };
+	const bodies: unknown[] = [];
+	const runner = createApprovals(
+		(next) => (state = next),
+		(_url: RequestInfo | URL, init?: RequestInit) => {
+			bodies.push(JSON.parse(String(init?.body)));
+			return answers.shift()!.promise;
+		}
+	);
+	return { runner, current: () => state, bodies };
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
 it('clears a completed approval when the repository changes', async () => {
 	const a = deferred();
-	const { runner, current } = approvalHarness([a]);
-	const done = runner.approve({}, 'alpha', 'claude/alpha', current());
+	const { runner, current, bodies } = approvalHarness([a]);
+	const done = runner.approve({}, 'alpha', 'claude/alpha', '1cb65e42708c', current());
 	a.resolve(Response.json({ change: 'alpha' }));
 	expect(await done).toBe(true);
+	expect(bodies).toEqual([{ change: 'alpha', branch: 'claude/alpha', digest: '1cb65e42708c' }]);
 	expect(current().done['claude/alpha/alpha']).toBe(true);
 	runner.reset();
 	expect(current()).toEqual(emptyApprovals);
@@ -130,7 +138,7 @@ it('clears a completed approval when the repository changes', async () => {
 it.each(['success', 'failure'] as const)('drops an approval %s that completes after a repository change', async (outcome) => {
 	const a = deferred();
 	const { runner, current } = approvalHarness([a]);
-	const pending = runner.approve({}, 'alpha', 'claude/alpha', current());
+	const pending = runner.approve({}, 'alpha', 'claude/alpha', '1cb65e42708c', current());
 	expect(current().pending).toBe('claude/alpha/alpha');
 	runner.reset();
 	if (outcome === 'success') a.resolve(Response.json({ change: 'alpha' }));
