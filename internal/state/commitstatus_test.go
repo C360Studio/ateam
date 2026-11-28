@@ -166,7 +166,7 @@ const (
 )
 
 // spec: openspec/specs/harness/spec.md#Requirement: Informational commit statuses on the PR head
-// spec: openspec/specs/harness/spec.md#Requirement: Informational commit statuses on the PR head
+// spec: model-review / Review record run and the Claude review-pr adapter
 func TestRecordStillCurrent(t *testing.T) {
 	// The expected answers are the GitHub merge gate's later-commit rule (protocol § 4): a docs-only non-merge commit
 	// or a merge of main touching none of the PR's files keeps a record; anything else needs a new review.
@@ -212,6 +212,9 @@ func TestRecordStillCurrent(t *testing.T) {
 	agentsRec := pr("agents")
 	agentsHead := commit("reviewer contract", map[string]string{".agents/contracts/reviewer.md": "# c\n"})
 
+	adapterRec := pr("adapter")
+	adapterHead := commit("claude review-pr adapter", map[string]string{".claude/skills/review-pr/SKILL.md": "# r\n"})
+
 	cleanRec := pr("clean")
 	mainAdvances("clean", "other.go", "package lib\n")
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into clean", "main")
@@ -242,6 +245,7 @@ func TestRecordStillCurrent(t *testing.T) {
 		{"short record sha", docsRec[:7], docsHead, "origin/main", ForgeGitHub, true},
 		{"code commit after the record", codeRec, codeHead, "origin/main", ForgeGitHub, false},
 		{"markdown under the reviewer's contracts is code", agentsRec, agentsHead, "origin/main", ForgeGitHub, false},
+		{"the Claude review-pr adapter is code (#467)", adapterRec, adapterHead, "origin/main", ForgeGitHub, false},
 		{"clean merge of main", cleanRec, cleanHead, "origin/main", ForgeGitHub, true},
 		{"merge of main touching a PR file", dirtyRec, dirtyHead, "origin/main", ForgeGitHub, false},
 		{"merge of a branch that is not main", otherRec, otherHead, "origin/main", ForgeGitHub, false},
