@@ -3,7 +3,9 @@
 ## Purpose
 
 Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks across Claude Code, Codex CLI, and Gemini CLI, the 2-tool low-tax MCP server (`ateam_state`, `ateam_task`), OpenSpec queue and `Hold:` validation (`spec:queue` and `spec:check`), dual-forge state synchronization (**GitHub** and **Gitea**), `// shortcut:` debt scanning, and the agentic benchmark suite (`ateam bench`).
+
 ## Requirements
+
 ### Requirement: Lifecycle hook normalization under 10ms
 
 `ateam hook` SHALL normalize lifecycle events (`session-start`, `before-prompt`, `pre-compact`, `turn-end`) from Claude Code (`SessionStart`, `UserPromptSubmit`, `PreCompact`, `Stop`), Codex CLI (`SessionStart`, `UserPromptSubmit`, `PreCompact`, `Stop`), Gemini CLI (`SessionStart`, `BeforeAgent`, `PreCompress`, `AfterAgent`), and Antigravity (`SessionStart`, `PreInvocation`, `Stop`) over JSON stdio in under 10ms using cached `.ateam/state.json`.
@@ -36,11 +38,13 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **THEN** if `last_handoff` belongs to the same active `session_id` on the same branch, the hook preserves its 5 semantic fields (`goal`, `addresses`, `constraints`, `done_when`, `checks_to_run`) while refreshing `checkpoint_sha`, `branch`, `dirty`, and `auto_compacted: true`
 - **AND** if `last_handoff` is nil, stale for a non-SHA reason, or a fallback auto-handoff from a different or unknown session, the hook writes a fallback auto-handoff whose `goal` begins with `UNKNOWN — Auto-saved before context compaction` and returns its pickup context
 - **AND** if `last_handoff` is not stale, is not itself a fallback auto-handoff, and belongs to a different or unknown session, the hook leaves it unchanged and returns pickup context naming the session that holds the slot and stating that no auto-save was written
+- **AND** when the Hold or shortcut scan fails (for example a `Hold:` line outside every task block), the hook still saves as above, keeps the cached holds and shortcuts, records the Hold scan error in `hold_scan_error`, and a fallback auto-handoff's `constraints` reads `holds unavailable` instead of a hold count
 
 #### Scenario: Session identity and coordination warnings
 
 - **WHEN** session start or MCP pickup detects changed commit identity, a competing writer lease, or an unavailable Hold scan
 - **THEN** pickup context discloses each condition and never reports zero holds for an unavailable scan
+- **AND** a Hold or OpenSpec queue scan error during `ateam state handoff`, `state pickup`, `state prune`, the board API or MCP pickup is recorded in `hold_scan_error` with the cached holds and queue kept, and the command still writes its state and succeeds; only `ateam state spec-check` and `ateam state holds` fail on it
 - **AND** the same session lease (or a lease matching the invoking client process PID or an exited process PID) does not produce a competing-writer warning, and clearing the lease removes that warning
 - **AND** once per session (persisted by session ID in `.ateam/mcp-checked-sessions.json` independently of the single writer lease), the hook enumerates `ateam mcp` processes under the same client process tree via `internal/bootstrap` and emits `MCP server PID n (build x) is older than HEAD; restart the client` when a client-tree MCP server has an `unknown` or older build commit than checkout `HEAD`
 
@@ -184,7 +188,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 #### Scenario: Valid signed Gitea webhook payload
 
 - **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET`
-- **THEN** the matching `BoardCard` column and labels update atomically in `.ateam/state.json` under `.ateam/state.lock` and the response reports `merge_allowed` based on fail-closed OpenSpec `Hold:` scanning
+- **THEN** the matching `BoardCard` column and labels update atomically in `.ateam/state.json` under `.ateam/state.lock` and the response reports `merge_allowed` based on fail-closed OpenSpec `Hold:` scanning: `false` while any hold is active or the Hold scan has failed, when the response also carries the scan error in `hold_scan_error`
 
 ### Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
 
@@ -206,9 +210,15 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 
 #### Scenario: Stale handoff invalidation on HEAD drift or closed PR
 
-- **WHEN** a recorded handoff's checkpoint SHA no longer matches HEAD, its branch changed, or its subject PR (matched at the start of `goal` or by the handoff's `branch` when no open PR exists for that branch) is closed/merged in a different session
+- **WHEN** a recorded handoff's checkpoint SHA no longer matches HEAD, its branch changed, or its subject PR (matched at the start of `goal` or by the handoff's `branch` when no open PR exists for that branch) is closed/merged on the active forge in a different session
 - **THEN** the handoff is marked stale, pickup reports the staleness reason instead of injecting the outdated five-field goal as active work, and pre-compact does not re-save the stale handoff
 - **AND** historical PR mentions in `addresses`, `done_when`, or mid-sentence in `goal`, or a fresh handoff written in the current session at the current `HEAD` and `branch`, do not mark the handoff stale
+
+#### Scenario: A PR number from the other forge does not stale a handoff
+
+- **WHEN** GitHub and Gitea are both configured and a handoff's subject PR number, or a PR on its branch, matches a closed or merged cached PR card of the forge that is not active
+- **THEN** that card does not mark the handoff stale, pickup and prune keep its slot, and a different session's deliberate handoff into the slot is still refused
+- **AND** the handoff's `PR #<n>` label names only a PR card of the active forge
 
 #### Scenario: Worktree merge reconciliation and pickup worktree section
 
@@ -814,6 +824,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 - **WHEN** a linked worktree is dirty, has an unknown dirty state, is labelled `ahead of merged`, `open PR`, `no PR`, `PR unknown (cache predates branch)`, or `no commits yet`, is on another agent's prefix or no agent prefix, is the current checkout, or is on the default branch
 - **THEN** it is listed as `kept <branch>: <reason>` and nothing about it changes
 - **AND** a worktree on a branch with no agent prefix is kept as `no agent prefix (host-created branch)`
+- **AND** the main working tree (the first `git worktree list` entry) is kept as `main working tree`, whatever its branch
 
 #### Scenario: A detached review checkout of a closed PR is removed
 
@@ -1304,7 +1315,7 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 ### Requirement: Approve an OpenSpec change from the board
 
-`ateam serve` SHALL accept `POST /api/openspec/approve` with a change and its branch, which SHALL be a valid git branch name. It SHALL apply the owner approval edit to the files read at the branch head commit, and write it in one forge commit that is refused when `proposal.md`, `design.md` or `tasks.md` changed after that read, never to a local worktree or the default branch. The approver is the login behind the forge write token.
+`ateam serve` SHALL accept `POST /api/openspec/approve` with a change, its branch (a valid git branch name) and the approval digest the board showed. It SHALL read the files at the branch head commit, refuse a digest that differs from theirs, and write the owner approval edit in one forge commit refused when `proposal.md`, `design.md` or `tasks.md` changed after that read, never to a local worktree or the default branch. The approver is the write token's login.
 
 #### Scenario: Approve a change holding on OPEN-Q
 
@@ -1315,6 +1326,12 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 - **WHEN** `proposal.md`, `design.md` or `tasks.md` changed on the branch after it was read, or the change has no approval hold, or the branch is the default branch
 - **THEN** the endpoint returns 409 for the stale file and 400 otherwise, and writes nothing
+
+#### Scenario: Shown text differs from the branch head
+
+- **WHEN** the request's digest differs from the digest of `proposal.md` and `design.md` read at the branch head, as when the worktree holds an unpushed edit or the branch moved since the worktree pulled
+- **THEN** the endpoint returns 409 telling the owner to push or pull, refresh, then approve again, and writes nothing
+- **AND** a request with no digest gets 400 before any forge call
 
 #### Scenario: Branch that is not a git branch name
 
@@ -1609,4 +1626,3 @@ The shipped `coordinate` skill SHALL merge coordinated pull requests in the orde
 
 - **WHEN** `ateam state next` or the milestone's `Order:` line differs from the coordinator's last handoff
 - **THEN** the shipped `coordinate` skill names the change in its next owner message
-

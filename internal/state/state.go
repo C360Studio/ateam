@@ -1091,14 +1091,14 @@ func (st *State) handoffStaleReasonsAt(h *Handoff, expectedBranch, headSHA strin
 		if h.Branch != "" && !st.isDefaultBranch(h.Branch) {
 			hasOpenBranchPR := false
 			for _, c := range st.Cards {
-				if isPRCard(c) && c.Branch == h.Branch && c.Column != "done" {
+				if st.isActiveForgePRCard(c) && c.Branch == h.Branch && c.Column != "done" {
 					hasOpenBranchPR = true
 					break
 				}
 			}
 			if !hasOpenBranchPR {
 				for _, c := range st.Cards {
-					if isPRCard(c) && c.Branch == h.Branch && c.Column == "done" {
+					if st.isActiveForgePRCard(c) && c.Branch == h.Branch && c.Column == "done" {
 						if prNum := cardPRNumber(c); prNum > 0 {
 							subjectPRs[prNum] = true
 						}
@@ -1108,7 +1108,7 @@ func (st *State) handoffStaleReasonsAt(h *Handoff, expectedBranch, headSHA strin
 		}
 		for _, c := range st.Cards {
 			prNum := cardPRNumber(c)
-			if isPRCard(c) && prNum > 0 && subjectPRs[prNum] && c.Column == "done" {
+			if st.isActiveForgePRCard(c) && prNum > 0 && subjectPRs[prNum] && c.Column == "done" {
 				reasons = append(reasons, fmt.Sprintf("PR #%d is closed/merged", prNum))
 				delete(subjectPRs, prNum)
 			}
@@ -2580,13 +2580,16 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 	if err != nil {
 		return nil, err
 	}
-	holds, err := ScanHolds(root)
-	if err != nil {
-		return nil, err
+	// #460: a Hold or queue scan error is recorded, not returned, so handoff, pickup, prune and the board
+	// still write; spec-check and state holds stay fail-closed.
+	var scanErrs []string
+	holds, holdErr := ScanHolds(root)
+	if holdErr != nil {
+		scanErrs = append(scanErrs, holdErr.Error())
 	}
-	queue, err := ScanOpenSpecQueue(root)
-	if err != nil {
-		return nil, err
+	queue, queueErr := ScanOpenSpecQueue(root)
+	if queueErr != nil {
+		scanErrs = append(scanErrs, queueErr.Error())
 	}
 	specs, err := ScanOpenSpecSpecs(root)
 	if err != nil {
@@ -2607,9 +2610,13 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 		st.Git = gs
 		st.refreshForgeConfig(detectedForge, committedForges)
 		st.Shortcuts = shortcuts
-		st.Holds = holds
-		st.HoldScanError = ""
-		st.OpenSpecQueue = queue
+		if holdErr == nil {
+			st.Holds = holds
+		}
+		if queueErr == nil {
+			st.OpenSpecQueue = queue
+		}
+		st.HoldScanError = strings.Join(scanErrs, "; ")
 		st.OpenSpecSpecs = specs
 		st.QueueMaxMilestoneIssues = settings.queueMaxMilestoneIssues()
 		if syncRemote {
@@ -2840,8 +2847,13 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 		currentOSUser(),
 	)
 
-	porcelain := runGitOutput(ctx, root, "status", "--porcelain")
-	if strings.TrimSpace(porcelain) != "" {
+	porcelain, statusErr := gitStatusPorcelain(ctx, root)
+	if statusErr != nil {
+		// An unreadable index or the 2 s timeout must not read as clean: the handoff and its commit status would
+		// then call the checkout clean (#461). Dirty is a plain bool here, so unknown counts as dirty.
+		gs.Dirty = true
+		gs.DirtyFiles = []string{"git status failed: " + statusErr.Error()}
+	} else if strings.TrimSpace(porcelain) != "" {
 		gs.Dirty = true
 		for _, line := range strings.Split(strings.TrimSpace(porcelain), "\n") {
 			if strings.TrimSpace(line) != "" {
@@ -2867,6 +2879,17 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 			break
 		}
 	}
+	// With default_branch unset, main or master is the default branch, so ahead/behind counts against whichever
+	// exists locally, main first (#461).
+	aheadBase := gs.DefaultBranch
+	if aheadBase == "" {
+		for _, b := range fallbackDefaultBranches {
+			if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+b) != "" {
+				aheadBase = b
+				break
+			}
+		}
+	}
 	gs.Worktrees = parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
 	for i := range gs.Worktrees {
 		wt := &gs.Worktrees[i]
@@ -2883,12 +2906,15 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 		}
 		if wt.Path != "" {
 			if info, err := os.Stat(wt.Path); err == nil && info.IsDir() {
-				wtDirty := strings.TrimSpace(runGitOutput(ctx, wt.Path, "status", "--porcelain")) != ""
-				wt.Dirty = &wtDirty
+				// A failed status leaves Dirty nil (unknown), which prune keeps (#461).
+				if out, err := gitStatusPorcelain(ctx, wt.Path); err == nil {
+					wtDirty := strings.TrimSpace(out) != ""
+					wt.Dirty = &wtDirty
+				}
 			}
 		}
-		if wt.Head != "" && !isDefaultBranchName(gs.DefaultBranch, wt.Branch) {
-			if counts := strings.Fields(runGitLine(ctx, root, "rev-list", "--left-right", "--count", defaultBranchLabel(gs.DefaultBranch)+"..."+wt.Head)); len(counts) == 2 {
+		if wt.Head != "" && aheadBase != "" && !isDefaultBranchName(gs.DefaultBranch, wt.Branch) {
+			if counts := strings.Fields(runGitLine(ctx, root, "rev-list", "--left-right", "--count", aheadBase+"..."+wt.Head)); len(counts) == 2 {
 				behind, errB := strconv.Atoi(counts[0])
 				ahead, errA := strconv.Atoi(counts[1])
 				if errB == nil && errA == nil {
@@ -2981,6 +3007,24 @@ func runGitOutput(ctx context.Context, root string, args ...string) string {
 		return ""
 	}
 	return string(out)
+}
+
+// gitStatusPorcelain runs git status --porcelain in dir under runGitOutput's 2 s timeout. Unlike runGitOutput it
+// returns the failure, with git's stderr, so a caller can tell an unreadable tree from a clean one (#461).
+func gitStatusPorcelain(ctx context.Context, dir string) (string, error) {
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", "status", "--porcelain")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && strings.TrimSpace(string(exitErr.Stderr)) != "" {
+			return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+		}
+		return "", err
+	}
+	return string(out), nil
 }
 
 // ReadFastGitHead reads .git/HEAD (including linked worktree .git files and commondir refs) directly from disk without spawning git, keeping hook latency <10ms.
@@ -3259,12 +3303,19 @@ func formatHandoffRelativeAge(t time.Time) string {
 	return formatCompactAge(time.Since(t)) + " ago"
 }
 
+// isActiveForgePRCard reports whether c is a PR card of the active forge. With GitHub and Gitea both
+// configured, PR numbers and branch names repeat across forges, so a merged Gitea PR #42 must not mark
+// a handoff about GitHub PR #42 stale (#459); HandoffCommitStatuses scopes the same way.
+func (st *State) isActiveForgePRCard(c BoardCard) bool {
+	return isPRCard(c) && cardForgeProvider(c) == st.Forge.Provider
+}
+
 func (st *State) isPRClosedOnBoard(prNum int) bool {
 	if st == nil || prNum <= 0 {
 		return false
 	}
 	for _, c := range st.Cards {
-		if isPRCard(c) && cardPRNumber(c) == prNum && c.Column == "done" {
+		if st.isActiveForgePRCard(c) && cardPRNumber(c) == prNum && c.Column == "done" {
 			return true
 		}
 	}
@@ -3277,7 +3328,7 @@ func (st *State) handoffPRLabel(h *Handoff) string {
 	}
 	if st != nil && strings.TrimSpace(h.Branch) != "" && !st.isDefaultBranch(h.Branch) {
 		for _, c := range st.Cards {
-			if isPRCard(c) && c.Branch == h.Branch && c.Column != "done" {
+			if st.isActiveForgePRCard(c) && c.Branch == h.Branch && c.Column != "done" {
 				if num := cardPRNumber(c); num > 0 {
 					return fmt.Sprintf("PR #%d", num)
 				}

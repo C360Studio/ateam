@@ -33,6 +33,10 @@ func (st *State) PruneVerdict(wt Worktree, agent, currentPath string, force bool
 		(!detached && branch == strings.TrimSpace(st.Git.Branch)) {
 		return false, "current checkout"
 	}
+	// git lists the main working tree first, and git worktree remove refuses it (#461).
+	if len(st.Git.Worktrees) > 0 && samePath(wt.Path, st.Git.Worktrees[0].Path) {
+		return false, "main working tree"
+	}
 	owner := inferAgentFromBranch(branch)
 	reviewPR := 0
 	if detached {

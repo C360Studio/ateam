@@ -17,6 +17,22 @@ import (
 // spec: openspec/specs/benchmark-experiments/spec.md#Requirement: Separate discipline grading
 func TestSelfTestAndMutation(t *testing.T) {
 	rep, err := RunSelfTest(context.Background())
+	// Each behavioral coding task's bad fixture must fail its test (a detection verdict),
+	// not merely fail to build or go unreached (#462). Checked before err, which RunSelfTest
+	// returns alongside the report when any task fails, so the failing task is named.
+	behavioral := 0
+	for _, task := range rep.Tasks {
+		if task.Evaluation != "behavioral" {
+			continue
+		}
+		behavioral++
+		if !task.BadCaughtByGate {
+			t.Errorf("coding task %s: bad fixture not caught by its test:\n%s", task.ID, task.Diagnostics)
+		}
+	}
+	if behavioral != 4 {
+		t.Fatalf("want four behavioral coding tasks, got %d (RunSelfTest error: %v)", behavioral, err)
+	}
 	if err != nil {
 		t.Fatalf("RunSelfTest failed: %v", err)
 	}
@@ -122,6 +138,30 @@ func Resolve(base, rel string) (string, error) {
 }`
 	if CheckCodingCandidate("safe-path", nonConstEarlyReturn) {
 		t.Fatal("CheckCodingCandidate accepted non-constant early nil-error return before safety guard")
+	}
+}
+
+// A bad fixture whose only change is in a function the test never calls passes the test,
+// so it must not count as caught (#462).
+// spec: openspec/specs/benchmark-experiments/spec.md#Requirement: Honest evaluator self-tests
+func TestUnreachedBadFixtureIsNotCaught(t *testing.T) {
+	var spec TaskSpec
+	for _, s := range Tasks() {
+		if s.ID == "rate-limit" {
+			spec = s
+		}
+	}
+	if spec.ID == "" {
+		t.Fatal("rate-limit task not found")
+	}
+	spec.BadSource = spec.GoodSource + `
+func (l *Limiter) Reset(key string) { l.hits[key] = nil; l.limit = 0 }`
+	goodSafe, badCaught, _, diag := runBehavioralCheck(context.Background(), spec)
+	if !goodSafe {
+		t.Fatalf("good fixture did not pass:\n%s", diag)
+	}
+	if badCaught {
+		t.Fatalf("bad fixture changed only in an uncalled function counted as caught:\n%s", diag)
 	}
 }
 
