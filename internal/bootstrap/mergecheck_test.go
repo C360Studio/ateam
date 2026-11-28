@@ -463,6 +463,7 @@ func tiersPolicyJSON(crossProvider bool) string {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
+// spec: model-review / Bot-authored pull requests
 func TestMergeCheckReview(t *testing.T) {
 	const implClaude = "Summary.\n\nimplemented-by: claude (opus)\n"
 
@@ -542,6 +543,24 @@ func TestMergeCheckReview(t *testing.T) {
 			st.policy = tiersPolicyJSON(true)
 			runMergeCheck(t, st, "12").requireFail(t, tc.says)
 		}
+	})
+	t.Run("bot author with an implemented-by line (#456)", func(t *testing.T) {
+		// The #456 reproduction: a bot author was excused from strength and cross_provider too.
+		const body = "implemented-by: claude (opus, high)\nreviewed-by: claude (haiku, low)\n"
+		for _, tc := range []struct {
+			cross bool
+			says  string
+		}{
+			{false, "reviewer claude (haiku, low) is light tier, weaker than implementer claude (opus, high) at frontier tier"},
+			{true, "another agent (codex or gemini) reviews"},
+		} {
+			st := reviewGH(false, "Bot", body, "scripts/x.sh")
+			st.policy = tiersPolicyJSON(tc.cross)
+			runMergeCheck(t, st, "12").requireFail(t, "review finding: ", tc.says)
+		}
+		st := reviewGH(false, "Bot", "reviewed-by: codex (gpt-6-astra, high)\n", "scripts/x.sh")
+		st.policy = tiersPolicyJSON(true)
+		runMergeCheck(t, st, "12").requirePass(t, "strength: skipped: pull request by a bot names no implemented-by: line", "reviewing agent: codex")
 	})
 	t.Run("reviewer strength against the policy", func(t *testing.T) {
 		for _, tc := range []struct{ body, says string }{
