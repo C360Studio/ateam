@@ -210,9 +210,15 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 
 #### Scenario: Stale handoff invalidation on HEAD drift or closed PR
 
-- **WHEN** a recorded handoff's checkpoint SHA no longer matches HEAD, its branch changed, or its subject PR (matched at the start of `goal` or by the handoff's `branch` when no open PR exists for that branch) is closed/merged in a different session
+- **WHEN** a recorded handoff's checkpoint SHA no longer matches HEAD, its branch changed, or its subject PR (matched at the start of `goal` or by the handoff's `branch` when no open PR exists for that branch) is closed/merged on the active forge in a different session
 - **THEN** the handoff is marked stale, pickup reports the staleness reason instead of injecting the outdated five-field goal as active work, and pre-compact does not re-save the stale handoff
 - **AND** historical PR mentions in `addresses`, `done_when`, or mid-sentence in `goal`, or a fresh handoff written in the current session at the current `HEAD` and `branch`, do not mark the handoff stale
+
+#### Scenario: A PR number from the other forge does not stale a handoff
+
+- **WHEN** GitHub and Gitea are both configured and a handoff's subject PR number, or a PR on its branch, matches a closed or merged cached PR card of the forge that is not active
+- **THEN** that card does not mark the handoff stale, pickup and prune keep its slot, and a different session's deliberate handoff into the slot is still refused
+- **AND** the handoff's `PR #<n>` label names only a PR card of the active forge
 
 #### Scenario: Worktree merge reconciliation and pickup worktree section
 
