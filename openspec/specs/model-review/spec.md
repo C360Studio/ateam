@@ -3,9 +3,7 @@
 ## Purpose
 
 Define explicit project model routing, stronger independent review, scoped owner exceptions and current evidence validation across GitHub and Gitea.
-
 ## Requirements
-
 ### Requirement: Stronger independent reviewer
 
 On the dormant `review route` / `review check` path, ATeam SHALL require a reviewer run that contributed no implementation and whose actual model is explicitly approved as stronger than every implementation model in the governing project policy. Reasoning effort SHALL be recorded separately and SHALL NOT substitute for model superiority. Same-provider review SHALL be permitted by default; configured cross-provider review SHALL be an additional constraint.
@@ -350,3 +348,47 @@ The reviewer contract SHALL define the findings that block approval and require 
 #### Scenario: Fenced line ignored
 - **WHEN** the only continue line sits inside a code fence
 - **THEN** it does not lift the stop
+
+### Requirement: Every implementing run on the implemented-by line
+
+The merge check SHALL read every `<agent> (<model>, <effort>)` group on the `implemented-by:` line as implementing runs, the first at the line start, and SHALL compare the reviewer with each of them. An agent named on the line without its own group SHALL be a finding. When the policy sets `cross_provider: true`, the reviewer SHALL be an agent that none of the groups names. `ateam review request` SHALL read the line the same way.
+
+#### Scenario: Two implementing agents
+
+- **WHEN** the description says `implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)` and `reviewed-by: claude (sonnet, low)`
+- **THEN** the merge check fails: under `cross_provider: true` naming claude as an implementing agent and gemini as the one to review, and without it naming the reviewer as weaker than codex's run
+
+#### Scenario: Agent named without its run
+
+- **WHEN** the `implemented-by:` line names an agent outside every `(<model>, <effort>)` group, as in `claude (opus, high) with codex`
+- **THEN** the merge check fails naming that agent and the group it needs
+
+#### Scenario: No agent left to review
+
+- **WHEN** the policy sets `cross_provider: true` and the `implemented-by:` line names claude, codex and gemini
+- **THEN** the merge check fails saying no agent other than the implementing ones can review
+
+#### Scenario: Request reads every run
+
+- **WHEN** `ateam review request` reads a description naming claude and codex runs under `cross_provider: true`
+- **THEN** `eligible` lists only gemini models not below either run's tier, at the higher band
+
+### Requirement: Bot-authored pull requests
+
+A pull request the forge types as authored by a bot (`user.type` `Bot`) SHALL be excused only from carrying an `implemented-by:` line. When its description carries one, the merge check SHALL apply every check it applies to any author: format findings, strength once the policy exists, and the different-agent rule under `cross_provider: true`. Without the line it SHALL still need `reviewed-by:` and a review record, and under a policy the check SHALL print that strength was skipped.
+
+#### Scenario: Bot names a weaker reviewer
+
+- **WHEN** a bot-authored pull request says `implemented-by: claude (opus, high)` and `reviewed-by: claude (haiku, low)` under a tiers policy
+- **THEN** the merge check fails naming the reviewer as weaker than the implementing run, or, when the policy sets `cross_provider: true`, naming claude as an implementing agent another agent must review
+
+#### Scenario: Bot names no implementer
+
+- **WHEN** a bot-authored pull request has no `implemented-by:` line, one valid `reviewed-by:` line and a review record, under a policy
+- **THEN** the merge check reports no review finding and prints that the strength comparison was skipped
+
+#### Scenario: Bot line without a model
+
+- **WHEN** a bot-authored pull request says `implemented-by: claude` with no model
+- **THEN** the merge check fails asking for the implementing model, as for any author
+
