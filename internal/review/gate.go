@@ -566,9 +566,12 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 		}
 		cross = p.CrossProvider == true
 	}
+	// A bot author is excused only from carrying an implemented-by: line; a
+	// line that is there is judged as for any author (#456, design D1).
+	checkImpl := !pull.Bot || len(impl) > 0
 	// Under cross_provider the reviewer is an agent no implementing run names
 	// (#455, design D3).
-	differ := cross && !pull.Bot && len(impl) == 1 && len(implAgents) > 0
+	differ := cross && checkImpl && len(impl) == 1 && len(implAgents) > 0
 	var others []string
 	for _, a := range []string{"claude", "codex", "gemini"} {
 		if !slices.Contains(implAgents, a) {
@@ -587,7 +590,7 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 		}
 	}
 	implline := "implemented-by: claude (<model or persona>), implemented-by: codex (<model or persona>), or implemented-by: gemini (<model or persona>)"
-	if !pull.Bot {
+	if checkImpl {
 		switch {
 		case len(impl) == 0:
 			g.finding("no line starts implemented-by:, and the implemented-by: line must name claude, codex, or gemini, the agent that wrote the commits", implline)
@@ -616,8 +619,10 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 	case !rmodel:
 		g.finding("the reviewed-by: line must name the reviewing model in parentheses after the agent", "reviewed-by: "+ragents+" (<model>"+effortHint+")")
 	}
-	if g.findings == 0 && !pull.Bot && hasPolicy {
-		if err := g.strength(policy, impl, rev, wantline); err != nil {
+	if g.findings == 0 && hasPolicy {
+		if !checkImpl {
+			g.say("strength: skipped: pull request by a bot names no implemented-by: line, so no implementer run is compared")
+		} else if err := g.strength(policy, impl, rev, wantline); err != nil {
 			return gateLines{}, err
 		}
 	}

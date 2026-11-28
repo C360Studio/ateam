@@ -1252,3 +1252,63 @@ func TestGateEveryImplementingAgent(t *testing.T) {
 		}
 	}
 }
+
+// TestGateBotAuthor runs reviewLines in process over bot or not, line or none,
+// policy or none and cross_provider on or off: a bot is excused only from
+// carrying an implemented-by: line, and a line that is there is judged as for
+// any author (#456). Examples suffice: the inputs are four booleans, each
+// combination that changes the outcome is a row.
+//
+// spec: model-review / Bot-authored pull requests
+func TestGateBotAuthor(t *testing.T) {
+	tiers := func(cross bool) string {
+		return fmt.Sprintf(`{"version":1,
+"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"],"light":["claude:haiku"]},
+"effort_bands":{"claude":{"low":["low"],"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}},
+"cross_provider":%t}`, cross)
+	}
+	const (
+		weak    = "implemented-by: claude (opus, high)\nreviewed-by: claude (haiku, low)\n"
+		noImpl  = "reviewed-by: codex (gpt-6-astra, high)\n"
+		skipped = "strength: skipped: pull request by a bot names no implemented-by: line"
+	)
+	for _, tc := range []struct {
+		name, body, policy, says string
+		bot                      bool
+		findings                 int
+	}{
+		{"bot weaker reviewer", weak, tiers(false), "reviewer claude (haiku, low) is light tier, weaker than implementer claude (opus, high) at frontier tier", true, 1},
+		{"bot same agent under cross_provider", weak, tiers(true), "the reviewed-by: line names claude, which the implemented-by: line names; another agent (codex or gemini) reviews", true, 1},
+		{"bot line without a model", "implemented-by: claude\n" + noImpl, tiers(false), "the implemented-by: line must name the implementing model", true, 1},
+		{"bot line without a model, no policy", "implemented-by: claude\n" + noImpl, "", "the implemented-by: line must name the implementing model", true, 1},
+		{"bot two lines", "implemented-by: claude (opus, high)\nimplemented-by: codex (gpt-6-astra, high)\n" + noImpl, "", "2 lines start implemented-by:", true, 1},
+		{"bot no line under a policy", noImpl, tiers(true), skipped, true, 0},
+		{"bot no line, no policy", noImpl, "", "", true, 0},
+		{"person no line", noImpl, tiers(false), "no line starts implemented-by:", false, 1},
+		{"person weaker reviewer", weak, tiers(false), "weaker than implementer claude (opus, high)", false, 1},
+		{"bot stronger reviewer passes", "implemented-by: claude (opus, high)\n" + noImpl, tiers(true), "strength: pass", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "review-policy.json")
+			if tc.policy != "" {
+				if err := os.WriteFile(path, []byte(tc.policy), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			g := &gateRun{out: &out, opts: GateOptions{PolicyPath: path}}
+			if _, err := g.reviewLines(gatePull{Bot: tc.bot, Body: tc.body}); err != nil {
+				t.Fatalf("reviewLines: %v", err)
+			}
+			if g.findings != tc.findings || !strings.Contains(out.String(), tc.says) {
+				t.Fatalf("%d findings, want %d naming %q:\n%s", g.findings, tc.findings, tc.says, out.String())
+			}
+			if tc.policy == "" && strings.Contains(out.String(), "strength:") {
+				t.Fatalf("no policy, yet a strength line:\n%s", out.String())
+			}
+			if (tc.name == "bot no line under a policy") != strings.Contains(out.String(), skipped) {
+				t.Fatalf("skipped note printed %v, want only for a bot with no line under a policy:\n%s", strings.Contains(out.String(), skipped), out.String())
+			}
+		})
+	}
+}
