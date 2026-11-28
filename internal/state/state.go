@@ -2847,8 +2847,13 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 		currentOSUser(),
 	)
 
-	porcelain := runGitOutput(ctx, root, "status", "--porcelain")
-	if strings.TrimSpace(porcelain) != "" {
+	porcelain, statusErr := gitStatusPorcelain(ctx, root)
+	if statusErr != nil {
+		// An unreadable index or the 2 s timeout must not read as clean: the handoff and its commit status would
+		// then call the checkout clean (#461). Dirty is a plain bool here, so unknown counts as dirty.
+		gs.Dirty = true
+		gs.DirtyFiles = []string{"git status failed: " + statusErr.Error()}
+	} else if strings.TrimSpace(porcelain) != "" {
 		gs.Dirty = true
 		for _, line := range strings.Split(strings.TrimSpace(porcelain), "\n") {
 			if strings.TrimSpace(line) != "" {
@@ -2874,6 +2879,17 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 			break
 		}
 	}
+	// With default_branch unset, main or master is the default branch, so ahead/behind counts against whichever
+	// exists locally, main first (#461).
+	aheadBase := gs.DefaultBranch
+	if aheadBase == "" {
+		for _, b := range fallbackDefaultBranches {
+			if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+b) != "" {
+				aheadBase = b
+				break
+			}
+		}
+	}
 	gs.Worktrees = parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
 	for i := range gs.Worktrees {
 		wt := &gs.Worktrees[i]
@@ -2890,12 +2906,15 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 		}
 		if wt.Path != "" {
 			if info, err := os.Stat(wt.Path); err == nil && info.IsDir() {
-				wtDirty := strings.TrimSpace(runGitOutput(ctx, wt.Path, "status", "--porcelain")) != ""
-				wt.Dirty = &wtDirty
+				// A failed status leaves Dirty nil (unknown), which prune keeps (#461).
+				if out, err := gitStatusPorcelain(ctx, wt.Path); err == nil {
+					wtDirty := strings.TrimSpace(out) != ""
+					wt.Dirty = &wtDirty
+				}
 			}
 		}
-		if wt.Head != "" && !isDefaultBranchName(gs.DefaultBranch, wt.Branch) {
-			if counts := strings.Fields(runGitLine(ctx, root, "rev-list", "--left-right", "--count", defaultBranchLabel(gs.DefaultBranch)+"..."+wt.Head)); len(counts) == 2 {
+		if wt.Head != "" && aheadBase != "" && !isDefaultBranchName(gs.DefaultBranch, wt.Branch) {
+			if counts := strings.Fields(runGitLine(ctx, root, "rev-list", "--left-right", "--count", aheadBase+"..."+wt.Head)); len(counts) == 2 {
 				behind, errB := strconv.Atoi(counts[0])
 				ahead, errA := strconv.Atoi(counts[1])
 				if errB == nil && errA == nil {
@@ -2988,6 +3007,24 @@ func runGitOutput(ctx context.Context, root string, args ...string) string {
 		return ""
 	}
 	return string(out)
+}
+
+// gitStatusPorcelain runs git status --porcelain in dir under runGitOutput's 2 s timeout. Unlike runGitOutput it
+// returns the failure, with git's stderr, so a caller can tell an unreadable tree from a clean one (#461).
+func gitStatusPorcelain(ctx context.Context, dir string) (string, error) {
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", "status", "--porcelain")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && strings.TrimSpace(string(exitErr.Stderr)) != "" {
+			return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+		}
+		return "", err
+	}
+	return string(out), nil
 }
 
 // ReadFastGitHead reads .git/HEAD (including linked worktree .git files and commondir refs) directly from disk without spawning git, keeping hook latency <10ms.

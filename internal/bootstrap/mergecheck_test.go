@@ -463,6 +463,7 @@ func tiersPolicyJSON(crossProvider bool) string {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
+// spec: model-review / Every implementing run on the implemented-by line
 // spec: model-review / Bot-authored pull requests
 func TestMergeCheckReview(t *testing.T) {
 	const implClaude = "Summary.\n\nimplemented-by: claude (opus)\n"
@@ -544,6 +545,43 @@ func TestMergeCheckReview(t *testing.T) {
 			runMergeCheck(t, st, "12").requireFail(t, tc.says)
 		}
 	})
+	t.Run("every implementing agent on the line", func(t *testing.T) {
+		// #455: the second group is a run too, and an agent the line names counts
+		// only with a group of its own.
+		const twoAgents = "implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)\n"
+		for _, tc := range []struct {
+			body  string
+			cross bool
+			says  string
+		}{
+			{twoAgents + "reviewed-by: claude (sonnet, low)\n", true, "the reviewed-by: line names claude, which the implemented-by: line names; another agent (gemini) reviews"},
+			{twoAgents + "reviewed-by: Codex (gpt-6-astra, high)\n", true, "the reviewed-by: line names codex, which the implemented-by: line names; another agent (gemini) reviews"},
+			{twoAgents + "reviewed-by: claude (sonnet, low)\n", false, "reviewer claude (sonnet, low) is workhorse tier, weaker than implementer codex (gpt-6-astra, high) at frontier tier"},
+			{"implemented-by: claude (opus, high) with codex\nreviewed-by: gemini (gemini-4-argon, high)\n", true, "the implemented-by: line names codex with no (<model>, <effort>) group of its own"},
+			{"implemented-by: claude (sonnet, low), codex ()\nreviewed-by: claude (sonnet, low)\n", false, "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one"},
+			{"implemented-by: `claude` (opus, high), gemini (gemini-4-argon, high), codex (gpt-6-astra, high)\nreviewed-by: gemini (gemini-4-argon, high)\n", true, "no other agent is left to review"},
+		} {
+			st := reviewGH(false, "User", tc.body, "scripts/x.sh")
+			st.policy = tiersPolicyJSON(tc.cross)
+			runMergeCheck(t, st, "12").requireFail(t, "review finding: ", tc.says)
+		}
+		// Without a policy the line still needs a group per agent.
+		runMergeCheck(t, reviewGH(false, "User", "implemented-by: claude (opus), and codex\nreviewed-by: gemini (pro)\n", "scripts/x.sh"), "12").
+			requireFail(t, "the implemented-by: line names codex with no (<model>) group of its own")
+		for _, tc := range []struct {
+			body  string
+			cross bool
+		}{
+			// Both runs compared and passed; a reviewer equal to the first agent is fine with cross_provider off.
+			{twoAgents + "reviewed-by: claude (opus, high)\n", false},
+			// A name inside another word is not an agent, as gateAgents reads it.
+			{"implemented-by: claude (opus, high), xcodex (notes)\nreviewed-by: codex (gpt-6-astra, high)\n", true},
+		} {
+			st := reviewGH(false, "User", tc.body, "scripts/x.sh")
+			st.policy = tiersPolicyJSON(tc.cross)
+			runMergeCheck(t, st, "12").requirePass(t, "strength: pass")
+		}
+	})
 	t.Run("bot author with an implemented-by line (#456)", func(t *testing.T) {
 		// The #456 reproduction: a bot author was excused from strength and cross_provider too.
 		const body = "implemented-by: claude (opus, high)\nreviewed-by: claude (haiku, low)\n"
@@ -586,7 +624,8 @@ func TestMergeCheckReview(t *testing.T) {
 			{"implemented-by: claude (opus, high)\nreviewed-by: codex (gpt-6-astra)\n", "codex (gpt-6-astra) names no effort"},
 			// The #108 multi-model form without efforts reads opus as an effort; it must not pass unranked.
 			{"implemented-by: claude (sonnet, opus)\nreviewed-by: claude (sonnet, low)\n", `claude (sonnet, opus) names model "opus" where the effort goes`},
-			{"implemented-by: claude (,)\nreviewed-by: codex (,)\n", "the reviewed-by: group exactly one"},
+			{"implemented-by: claude (,)\nreviewed-by: codex (,)\n", "the implemented-by: line names claude with no (<model>, <effort>) group of its own, or an empty one"},
+			{"implemented-by: claude (opus, high)\nreviewed-by: codex (,)\n", "the reviewed-by: group exactly one"},
 			// From the Gemini review of e3a209f: these exited 2 (unavailable) instead of a finding.
 			{"implemented-by: claude (claude:opus, high)\nreviewed-by: codex (gpt-6-astra, high)\n", "with no colon in a model or effort"},
 			{"implemented-by: claude (opus, high)\nreviewed-by: codex (gpt-6-astra, effort: high)\n", "with no colon in a model or effort"},

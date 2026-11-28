@@ -824,6 +824,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 - **WHEN** a linked worktree is dirty, has an unknown dirty state, is labelled `ahead of merged`, `open PR`, `no PR`, `PR unknown (cache predates branch)`, or `no commits yet`, is on another agent's prefix or no agent prefix, is the current checkout, or is on the default branch
 - **THEN** it is listed as `kept <branch>: <reason>` and nothing about it changes
 - **AND** a worktree on a branch with no agent prefix is kept as `no agent prefix (host-created branch)`
+- **AND** the main working tree (the first `git worktree list` entry) is kept as `main working tree`, whatever its branch
 
 #### Scenario: A detached review checkout of a closed PR is removed
 
