@@ -178,6 +178,30 @@ func TestDiscoveryAndDeterminism(t *testing.T) {
 	}
 }
 
+// A directory named target is skipped only as Cargo output (#463): an uncited Go test in a
+// plain internal/target package must still fail, while copies under a target holding
+// CACHEDIR.TAG or beside Cargo.toml are not discovered.
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Deterministic discovery and verification
+func TestTargetSkippedOnlyAsCargoOutput(t *testing.T) {
+	root := fixture(t, "package p\n", "### Requirement: Works\n")
+	uncited := "package p\nfunc TestT(t *testing.T) {}\n"
+	writeTree(t, root, map[string]string{
+		"internal/target/target_test.go": uncited,
+		"tagged/target/CACHEDIR.TAG":     "Signature: 8a477f597d28d172789f06886806bc55\n",
+		"tagged/target/gen_test.go":      uncited,
+		"crate/Cargo.toml":               "[package]\nname = \"crate\"\n",
+		"crate/target/gen_test.go":       uncited,
+	})
+	ds, err := Check(context.Background(), root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "internal/target/target_test.go:2: TestT: missing spec citation\n"
+	if got := Format(ds); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // spec: openspec/specs/test-attribution/spec.md#Requirement: Safe requirement resolution
 func FuzzRequirementResolution(f *testing.F) {
 	for _, s := range []string{"Works", "Boundary # with spaces", "", "\n", "é"} {
