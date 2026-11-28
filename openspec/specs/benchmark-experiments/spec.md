@@ -14,6 +14,10 @@ Self-test reports SHALL distinguish actual behavioral checks, continuity checks,
 - **WHEN** an artifact claims success with no valid task evidence
 - **THEN** loading or rescoring rejects it
 
+#### Scenario: Bad fixture the test does not catch
+- **WHEN** a behavioral coding task's bad fixture does not build, or its test never runs the wrong change
+- **THEN** the bad fixture is not counted as caught, the task fails, and the self-test does not pass
+
 ### Requirement: Controlled bounded experiments
 The CLI SHALL validate a versioned configuration before executing any adapter, support a dry run, run both configured instruction variants against the same tasks and repetition counts in a reproducible counterbalanced order, and bound every adapter/grading operation. Each attempt SHALL receive a fresh working directory and configuration home without implicit inherited credentials.
 

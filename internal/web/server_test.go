@@ -247,21 +247,46 @@ func TestSecurityAndFailClosedProbes(t *testing.T) {
 		t.Fatal("cross-origin or text/plain request mutated state.Mode to off")
 	}
 
-	// Probe 6: Invalid UTF-8 tasks.md with Hold must fail closed instead of returning merge_allowed: true.
+	// Probe 6 (#460): Refresh records a Hold scan error instead of failing, so the webhook answers 200,
+	// but merge_allowed must stay false while the scan is unavailable: a stray Hold line and invalid UTF-8.
 	srv.webhookSecret = "secret-2"
-	changeDir := filepath.Join(dir, "openspec", "changes", "broken-utf8")
-	_ = os.MkdirAll(changeDir, 0o755)
-	_ = os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("## 1. Work\n- [ ] 1.1 Task\n  - Hold: blocked \xff\xfe\n"), 0o644)
-
 	mac := hmac.New(sha256.New, []byte(srv.webhookSecret))
 	mac.Write(unsignedPayload)
 	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
-	reqSigned := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(unsignedPayload))
-	reqSigned.Header.Set("X-Hub-Signature-256", sig)
-	recSigned := httptest.NewRecorder()
-	h.ServeHTTP(recSigned, reqSigned)
-	if recSigned.Code == http.StatusOK {
-		t.Fatalf("expected invalid UTF-8 Hold scan to fail closed, got 200: %s", recSigned.Body.String())
+	postSigned := func() map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(unsignedPayload))
+		req.Header.Set("X-Hub-Signature-256", sig)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("signed webhook status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode webhook response: %v", err)
+		}
+		return body
+	}
+	if body := postSigned(); body["merge_allowed"] != true || body["hold_scan_error"] != "" {
+		t.Fatalf("clean tree: want merge_allowed true and no scan error, got %v", body)
+	}
+	changeDir := filepath.Join(dir, "openspec", "changes", "broken-hold")
+	_ = os.MkdirAll(changeDir, 0o755)
+	for name, tasks := range map[string]string{
+		"stray Hold":    "## 1. Work\n\nNote for reviewers. Hold: see #12\n\n- [x] 1.1 Task\n",
+		"invalid UTF-8": "## 1. Work\n- [ ] 1.1 Task\n  - Hold: blocked \xff\xfe\n",
+	} {
+		if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte(tasks), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		body := postSigned()
+		if body["merge_allowed"] != false {
+			t.Fatalf("%s: expected merge_allowed false while the Hold scan is unavailable, got %v", name, body)
+		}
+		if scanErr, _ := body["hold_scan_error"].(string); scanErr == "" {
+			t.Fatalf("%s: expected hold_scan_error in the response, got %v", name, body)
+		}
 	}
 }
 

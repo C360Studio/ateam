@@ -34,7 +34,7 @@ func TestApproveRefusesInvalidBranchNames(t *testing.T) {
 		t.Run(strings.ReplaceAll(branch, "/", "|"), func(t *testing.T) {
 			files := &fakeFiles{tree: approveTree(approveTasks)}
 			srv, h := approveServer(t, files)
-			body, err := json.Marshal(approveRequest{Change: "alpha", Branch: branch})
+			body, err := json.Marshal(approveRequest{Change: "alpha", Branch: branch, Digest: approveDigest})
 			if err != nil {
 				t.Fatal(err)
 			}

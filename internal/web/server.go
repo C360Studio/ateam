@@ -738,11 +738,17 @@ func (s *Server) handleBenchmarks(w http.ResponseWriter, r *http.Request) {
 type approveRequest struct {
 	Change string `json:"change"`
 	Branch string `json:"branch"`
+	// Digest is the approval digest of the proposal.md and design.md the board showed, read from the worktree on disk
+	// (#464); the forge copy must match it, or the approval would bind bytes the owner did not read.
+	Digest string `json:"digest"`
 }
 
 // changeNameRe is an OpenSpec change directory name; it keeps the request from naming a path outside
 // openspec/changes/.
 var changeNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// approvalDigestRe is the 12-hex digest state.ApprovalDigest returns.
+var approvalDigestRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // validBranchName reports whether name passes git check-ref-format for a branch, and is also refused when it is "@",
 // "HEAD" or holds "#". The approve handler puts the name into forge API paths, so a name that git itself would refuse,
@@ -764,8 +770,9 @@ func validBranchName(name string) bool {
 }
 
 // handleOpenSpecApprove writes the owner approval edit (state.ApproveEdits) on a change's branch through the forge,
-// never a local worktree (#181). The files are read at one head commit so the digest covers the bytes approved,
-// and the one commit is refused if any of the three moved after that read, so a push in between is a 409.
+// never a local worktree (#181). The files are read at one head commit so the digest covers the bytes approved, and
+// that digest must equal the one the board showed (#464), so a worktree behind or ahead of the branch is a 409. The
+// one commit is refused if any of the three moved after that read, so a push in between is a 409 too.
 func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	// shortcut: loopback clients can approve (owner ruling 2026-11-10), require ATEAM_API_TOKEN here if an agent is seen calling it
 	if !s.validateMutationRequest(w, r) {
@@ -779,6 +786,10 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	req.Branch = strings.TrimSpace(req.Branch)
 	if !changeNameRe.MatchString(req.Change) || !validBranchName(req.Branch) {
 		writeError(w, http.StatusBadRequest, "approve needs a change name and the change's branch, a valid git branch name")
+		return
+	}
+	if !approvalDigestRe.MatchString(req.Digest) {
+		writeError(w, http.StatusBadRequest, "approve needs the 12-hex approval digest of the proposal shown")
 		return
 	}
 
@@ -838,6 +849,14 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	if !read["design.md"].Missing {
 		design = append([]byte{}, read["design.md"].Content...)
 	}
+	// The board shows the worktree's files from disk; Refresh re-reads the disk, so only a push or pull brings the two
+	// together.
+	const retry = "; push or pull, refresh, then approve again"
+	if got := state.ApprovalDigest(read["proposal.md"].Content, design); got != req.Digest {
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s on %s at %s has digest sha256:%s, not the sha256:%s shown%s",
+			req.Change, req.Branch, head, got, req.Digest, retry))
+		return
+	}
 	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, login, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -852,7 +871,7 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	err = files.Write(ctx, req.Branch, head, "docs(openspec): approve "+req.Change+" via ateam serve", writes, unchanged)
 	log.Printf("openspec approve %s on %s as %s from %s: %v", req.Change, req.Branch, login, r.RemoteAddr, err)
 	if errors.Is(err, state.ErrForgeConflict) {
-		writeError(w, http.StatusConflict, err.Error()+"; refresh and approve again")
+		writeError(w, http.StatusConflict, err.Error()+retry)
 		return
 	}
 	if err != nil {

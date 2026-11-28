@@ -58,6 +58,9 @@ type OpenSpecChange struct {
 	// hasDecisions says proposal.md has the decisions heading; decisions holds its bullets (#398).
 	hasDecisions bool
 	decisions    []string
+	// proposal is the proposal.md bytes Approval was computed from, so the board shows exactly the text its digest
+	// covers (#464); a second read could return a later save under the first read's digest.
+	proposal []byte
 }
 
 // maxProposalLines is the one-page limit for proposal.md; spec:check warns, never fails, past it.
@@ -466,6 +469,7 @@ func ScanOpenSpecQueue(root string) ([]OpenSpecChange, error) {
 			return nil, fmt.Errorf("queue unavailable: cannot read %s", designRel)
 		}
 		ch.hasProposal, ch.hasDesign = hasProposal, design != nil
+		ch.proposal = prop
 		if hasProposal {
 			ch.Approval = approvalOf(prop, design, func() bool { // design is nil when design.md is absent
 				policy, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(reviewPolicyFile)))
@@ -504,9 +508,8 @@ func ScanWorktreeChanges(ctx context.Context, root string) (changes []WorktreeCh
 			continue
 		}
 		for _, ch := range queue {
-			// ScanOpenSpecQueue has just read proposal.md; a missing one leaves the text empty.
-			prop, _ := os.ReadFile(filepath.Join(wt.Path, "openspec", "changes", ch.Name, "proposal.md"))
-			changes = append(changes, WorktreeChange{OpenSpecChange: ch, Branch: wt.Branch, Worktree: wt.Path, Proposal: string(prop)})
+			// The text is the one read the approval digest covers; a missing proposal.md leaves it empty.
+			changes = append(changes, WorktreeChange{OpenSpecChange: ch, Branch: wt.Branch, Worktree: wt.Path, Proposal: string(ch.proposal)})
 		}
 	}
 	return changes, skipped

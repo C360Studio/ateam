@@ -543,8 +543,9 @@ func TestPickupWarningNamesHerdrPane(t *testing.T) {
 func TestHandoffStaleInvalidationAndRefreshWithBestEffortSync(t *testing.T) {
 	t.Setenv("ATEAM_SESSION_ID", "")
 	st := &State{
-		Mode: ModeOn,
-		Git:  GitStatus{Branch: "main", HeadSHA: "9f11a42"},
+		Mode:  ModeOn,
+		Forge: ForgeConfig{Provider: ForgeGitHub},
+		Git:   GitStatus{Branch: "main", HeadSHA: "9f11a42"},
 		Cards: []BoardCard{
 			{ID: "GH-PR-2", Number: 2, Title: "Merged Astra PR", Type: "pr", Column: "done", Forge: "github"},
 			{ID: "GH-PR-45", Number: 45, Title: "Merged context PR", Type: "pr", Column: "done", Forge: "github"},
@@ -1072,6 +1073,7 @@ func TestPerAgentBranchHandoffSlots(t *testing.T) {
 	}
 
 	st := defaultState()
+	st.Forge.Provider = ForgeGitHub
 	st.Git.Branch = "main"
 	st.Git.HeadSHA = "9f11a42"
 	st.Git.Worktrees = []Worktree{
@@ -1187,6 +1189,7 @@ func FuzzPerAgentHandoffSlotHistory(f *testing.F) {
 		t.Setenv("CLAUDECODE", "")
 
 		st := defaultState()
+		st.Forge.Provider = ForgeGitHub
 		branchHeads := map[string]string{
 			"main":          "1111111",
 			"codex/feat-a":  "2222222",
@@ -1348,6 +1351,7 @@ func TestReview79HandoffPRLabelAndRefreshPreservation(t *testing.T) {
 
 	now := time.Now().UTC()
 	st := defaultState()
+	st.Forge.Provider = ForgeGitHub
 	st.Git.Branch = "main"
 	st.Git.HeadSHA = "9f11a42"
 	st.Git.Worktrees = []Worktree{
@@ -1752,6 +1756,88 @@ func TestSetHandoffGuardedRefusesAnotherSessionsFreshHandoff(t *testing.T) {
 				t.Fatalf("refusal does not name the slot, holder and goal: %v", err)
 			}
 		})
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+func TestOtherForgePRCardsDoNotStaleHandoff(t *testing.T) {
+	// #459: GitHub and Gitea number PRs and name branches independently. With GitHub active, a merged
+	// Gitea PR that shares a number or branch with a live handoff must not mark it stale; the same
+	// card on GitHub still must.
+	for _, tc := range []struct {
+		name       string
+		branch     string
+		goal       string
+		cards      []BoardCard
+		wantReason string // "" = fresh
+	}{
+		{"goal PR merged on the other forge", "main", "Review PR #42 comments", []BoardCard{
+			{ID: "GH-PR-42", Number: 42, Type: "pr", Column: "in-review", Forge: "github"},
+			{ID: "GT-PR-42", Number: 42, Type: "pr", Column: "done", Merged: true, Forge: "gitea"},
+		}, ""},
+		{"branch PR merged on the other forge", "claude/feat", "Finish the docs pass", []BoardCard{
+			{ID: "GT-PR-9", Number: 9, Type: "pr", Column: "done", Merged: true, Branch: "claude/feat", Forge: "gitea"},
+		}, ""},
+		{"goal PR merged on the active forge", "main", "Review PR #42 comments", []BoardCard{
+			{ID: "GH-PR-42", Number: 42, Type: "pr", Column: "done", Merged: true, Forge: "github"},
+			{ID: "GT-PR-42", Number: 42, Type: "pr", Column: "in-review", Forge: "gitea"},
+		}, "PR #42 is closed/merged"},
+		{"branch PR merged on the active forge", "claude/feat", "Finish the docs pass", []BoardCard{
+			{ID: "GH-PR-9", Number: 9, Type: "pr", Column: "done", Merged: true, Branch: "claude/feat", Forge: "github"},
+			{ID: "GT-PR-3", Number: 3, Type: "pr", Column: "in-review", Branch: "claude/feat", Forge: "gitea"},
+		}, "PR #9 is closed/merged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := defaultState()
+			st.Forge.Provider = ForgeGitHub
+			st.Git.Branch = tc.branch
+			st.Git.HeadSHA = "1111111"
+			st.Cards = tc.cards
+			st.CurrentSessionID = "S1"
+			st.SetHandoff(Handoff{Goal: tc.goal, Agent: "claude", SessionID: "S1", Branch: tc.branch, CheckpointSHA: "1111111", UpdatedAt: time.Now().UTC()})
+			key := "claude@" + tc.branch
+			if st.Handoffs[key] == nil {
+				t.Fatalf("setup: slot %s not written: %v", key, st.Handoffs)
+			}
+			st.CurrentSessionID = "S2" // a different session runs pickup
+			reasons := strings.Join(st.HandoffStaleReasonsFor(key, st.Handoffs[key]), "; ")
+			if reasons != tc.wantReason {
+				t.Fatalf("stale reasons = %q, want %q", reasons, tc.wantReason)
+			}
+			st.RefreshHandoffStaleness()
+			if tc.wantReason != "" {
+				if st.Handoffs[key] != nil {
+					t.Fatalf("stale slot %s survived the pickup prune", key)
+				}
+				return
+			}
+			if st.Handoffs[key] == nil || st.Handoffs[key].Goal != tc.goal {
+				t.Fatalf("live slot %s pruned: %v", key, st.Handoffs)
+			}
+			err := st.SetHandoffGuarded(Handoff{Goal: "S2 goal", Agent: "claude", SessionID: "S2", CheckpointSHA: "1111111", UpdatedAt: time.Now().UTC()}, false)
+			var refusal *HandoffSlotHeldError
+			if !errors.As(err, &refusal) || st.Handoffs[key].Goal != tc.goal {
+				t.Fatalf("S2 overwrote S1's live slot: err=%v slot=%+v", err, st.Handoffs[key])
+			}
+		})
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+func TestHandoffPRLabelNamesOnlyActiveForgePRs(t *testing.T) {
+	// #459: with GitHub active, the PR label beside a handoff comes from GitHub cards only.
+	st := defaultState()
+	st.Forge.Provider = ForgeGitHub
+	st.Cards = []BoardCard{
+		{ID: "GH-PR-7", Number: 7, Type: "pr", Column: "in-review", Forge: "github"},
+		{ID: "GT-PR-7", Number: 7, Type: "pr", Column: "done", Merged: true, Forge: "gitea"},
+		{ID: "GT-PR-9", Number: 9, Type: "pr", Column: "in-review", Branch: "codex/b", Forge: "gitea"},
+	}
+	if got := st.handoffPRLabel(&Handoff{Goal: "Review PR #7", Branch: "main"}); got != "PR #7" {
+		t.Fatalf("open GitHub PR #7 with a merged Gitea PR #7: label = %q, want %q", got, "PR #7")
+	}
+	if got := st.handoffPRLabel(&Handoff{Goal: "Polish docs", Branch: "codex/b"}); got != "" {
+		t.Fatalf("only a Gitea PR on the branch: label = %q, want none", got)
 	}
 }
 
