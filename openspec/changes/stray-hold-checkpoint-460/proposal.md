@@ -1,5 +1,5 @@
 # Proposal: stray-hold-checkpoint-460
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:00f5f80ae17f
 
 ## Track
 
