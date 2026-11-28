@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves the proposal and design (`Approved-by: Coby Leuschke (2026-11-28) sha256:2f02f3ed459d`), written by claude on the owner's words relayed unchanged by the coordinator; the earlier quick-track approval at `sha256:00f5f80ae17f` was cleared after review round 1.
 
 ## 2. Implementation
 
