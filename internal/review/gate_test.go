@@ -1140,3 +1140,95 @@ func TestGateRetryStopsOnContext(t *testing.T) {
 		t.Fatalf("gateRetry = %v after %d calls, want the error after 1", err, calls)
 	}
 }
+
+// FuzzGateGroups pins the pairing the #455 fix relies on: every agent a group
+// counts is one gateAgents names on the line, so an agent the line names is
+// either an implementing agent or reported as ungrouped, never neither; and
+// every run's agent is a group's agent.
+//
+// spec: model-review / Every implementing run on the implemented-by line
+func FuzzGateGroups(f *testing.F) {
+	for _, seed := range []string{
+		" claude (sonnet, low), codex (gpt-6-astra, high)",
+		" claude (opus, high) with codex",
+		" claude (opus, high), xcodex (notes)",
+		" `Claude`(opus), `gemini` (pro, high) and Codex(gpt-6, xhigh)",
+		" claude (a, gemini (b, high)",
+		" claude () (implementation), codex-claude (x)",
+		" (author) claude",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		named := gateAgents(line)
+		grouped := gateGroupAgents(line)
+		for _, a := range grouped {
+			if !slices.Contains(named, a) {
+				t.Fatalf("%q: group agent %q is not an agent gateAgents names (%v)", line, a, named)
+			}
+		}
+		for _, a := range gateUngrouped(line) {
+			if slices.Contains(grouped, a) || !slices.Contains(named, a) {
+				t.Fatalf("%q: ungrouped %q must be named (%v) and not grouped (%v)", line, a, named, grouped)
+			}
+		}
+		if len(grouped)+len(gateUngrouped(line)) != len(named) {
+			t.Fatalf("%q: grouped %v and ungrouped %v do not cover named %v", line, grouped, gateUngrouped(line), named)
+		}
+		for _, r := range gateRuns(line) {
+			agent, _, _ := strings.Cut(r, ":")
+			if !slices.Contains(grouped, agent) {
+				t.Fatalf("%q: run %q has no group agent in %v", line, r, grouped)
+			}
+		}
+	})
+}
+
+// TestGateEveryImplementingAgent runs reviewLines in process on the #455 lines:
+// the second group is a run for the strength comparison and the different-agent
+// rule, and an agent the line names counts only with a group of its own.
+//
+// spec: model-review / Every implementing run on the implemented-by line
+func TestGateEveryImplementingAgent(t *testing.T) {
+	tiers := func(cross bool) string {
+		return fmt.Sprintf(`{"version":1,
+"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"],"workhorse":["claude:sonnet","gemini:gemini-4-argon"]},
+"effort_bands":{"claude":{"low":["low"],"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}},
+"cross_provider":%t}`, cross)
+	}
+	const two = "implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)\n"
+	for _, tc := range []struct {
+		name, body, policy, says string
+		findings             int
+	}{
+		{"same agent as the first", two + "reviewed-by: claude (sonnet, low)\n", tiers(true), "the reviewed-by: line names claude, which the implemented-by: line names; another agent (gemini) reviews; the line to write: reviewed-by: gemini", 1},
+		{"same agent as the second", two + "reviewed-by: codex (gpt-6-astra, high)\n", tiers(true), "the reviewed-by: line names codex, which the implemented-by: line names; another agent (gemini) reviews", 1},
+		{"weaker than the second run", two + "reviewed-by: claude (sonnet, low)\n", tiers(false), "reviewer claude (sonnet, low) is workhorse tier, weaker than implementer codex (gpt-6-astra, high) at frontier tier", 1},
+		{"agent without a group", "implemented-by: claude (opus, high) with codex\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "the implemented-by: line names codex with no (<model>, <effort>) group of its own", 1},
+		{"no agent left", "implemented-by: claude (opus, high), gemini (gemini-4-argon, high), codex (gpt-6-astra, high)\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "no other agent is left to review", 1},
+		{"both runs compared and passed", two + "reviewed-by: claude (opus, high)\n", tiers(false), "strength: pass", 0},
+		{"a name inside a word is no agent", "implemented-by: claude (opus, high), xcodex (notes)\nreviewed-by: codex (gpt-6-astra, high)\n", tiers(true), "strength: pass", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := filepath.Join(t.TempDir(), "review-policy.json")
+			if err := os.WriteFile(policy, []byte(tc.policy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			g := &gateRun{out: &out, opts: GateOptions{PolicyPath: policy}}
+			if _, err := g.reviewLines(gatePull{Body: tc.body}); err != nil {
+				t.Fatalf("reviewLines: %v", err)
+			}
+			if g.findings != tc.findings || !strings.Contains(out.String(), tc.says) {
+				t.Fatalf("%d findings, want %d naming %q:\n%s", g.findings, tc.findings, tc.says, out.String())
+			}
+		})
+	}
+	runs, err := Implementers("Summary.\nimplemented-by: claude (sonnet, low), `Codex` (gpt-6-astra, high)\n")
+	if err != nil || len(runs) != 2 || runs[1] != (Run{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}) {
+		t.Fatalf("Implementers = %+v, %v; want claude and codex runs", runs, err)
+	}
+	if _, err := Implementers("implemented-by: claude (opus, high) after codex\n"); err == nil || !strings.Contains(err.Error(), "names codex with no") {
+		t.Fatalf("Implementers with an ungrouped agent: err %v, want it named", err)
+	}
+}

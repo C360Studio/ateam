@@ -165,6 +165,7 @@ func TestLoadHostManifest(t *testing.T) {
 
 // spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
 // spec: openspec/specs/model-review/spec.md#Requirement: Review launch policy
+// spec: model-review / Every implementing run on the implemented-by line
 func TestReviewRequest(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prev := readPullBody
@@ -235,6 +236,43 @@ func TestReviewRequest(t *testing.T) {
 			rec := &recorder{}
 			if code := reviewRequest(context.Background(), root, append(args, "42"), env, &out, rec.run); code != 2 || len(rec.calls) != 0 || out.Len() != 0 {
 				t.Fatalf("exit %d, runner calls %q, output %q; want 2, none and nothing printed", code, rec.calls, out.String())
+			}
+		})
+	}
+	// The implementers come from every group on the PR's implemented-by: line (#455): under
+	// cross_provider both claude and codex drop out, leaving gemini; an agent named with no
+	// group of its own is refused rather than left out of eligibility.
+	for _, tc := range []struct {
+		name, body string
+		code       int
+		eligible   []string
+	}{
+		{"two-agents", "implemented-by: claude (opus, high), codex (gpt-6-astra, xhigh)\n", 0, []string{"gemini:gemini-4-argon:high"}},
+		{"agent-without-group", "implemented-by: claude (opus, high) with codex\n", 2, nil},
+	} {
+		t.Run("body-"+tc.name, func(t *testing.T) {
+			readPullBody = func(context.Context, string, int) (string, string, error) { return tc.body, prHead, nil }
+			defer func() { readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil } }()
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,`+launchTiers+`}`)
+			var out bytes.Buffer
+			code := reviewRequest(context.Background(), root, []string{"42"}, envOf(nil), &out, (&recorder{}).run)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d\n%s", code, tc.code, out.String())
+			}
+			if code != 0 {
+				return
+			}
+			var spec launchSpec
+			if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+				t.Fatalf("output is not one JSON object: %v\n%s", err, out.String())
+			}
+			var eligible []string
+			for _, c := range spec.Eligible {
+				eligible = append(eligible, c.Agent+":"+c.Model+":"+c.Effort)
+			}
+			if len(spec.Implementers) != 2 || !reflect.DeepEqual(eligible, tc.eligible) {
+				t.Fatalf("implementers %+v, eligible %v; want 2 runs and %v", spec.Implementers, eligible, tc.eligible)
 			}
 		})
 	}

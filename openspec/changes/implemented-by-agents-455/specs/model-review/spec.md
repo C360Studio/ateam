@@ -6,8 +6,8 @@ The merge check SHALL read every `<agent> (<model>, <effort>)` group on the `imp
 
 #### Scenario: Two implementing agents
 
-- **WHEN** the policy sets `cross_provider: true`, the description says `implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)` and `reviewed-by: claude (sonnet, low)`
-- **THEN** the merge check fails naming claude as an implementing agent and the reviewer as weaker than codex's run
+- **WHEN** the description says `implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)` and `reviewed-by: claude (sonnet, low)`
+- **THEN** the merge check fails: under `cross_provider: true` naming claude as an implementing agent and gemini as the one to review, and without it naming the reviewer as weaker than codex's run
 
 #### Scenario: Agent named without its run
 
