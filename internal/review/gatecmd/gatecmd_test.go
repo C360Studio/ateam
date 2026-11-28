@@ -1,0 +1,138 @@
+package gatecmd
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/c360studio/ateam/internal/review"
+	"github.com/c360studio/ateam/internal/state"
+)
+
+// spec: openspec/specs/model-review/spec.md#Requirement: Portable enforcement and honest trust boundaries
+func TestReviewTokenDoesNotReadDefaultAccountForCustomAPI(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("ATEAM_TOKEN_READ", "")
+	t.Setenv("ATEAM_TOKEN_WRITE", "")
+	t.Setenv("PATH", t.TempDir())
+	token, err := Token(context.Background(), state.ForgeConfig{Provider: state.ForgeGitHub, BaseURL: "https://custom.example.invalid"})
+	if err != nil || token != "" {
+		t.Fatal(fmt.Sprintf("unexpected credential fallback: %q %v", token, err))
+	}
+}
+
+// spec: openspec/specs/model-review/spec.md#Requirement: Portable enforcement and honest trust boundaries
+// spec: openspec/specs/harness/spec.md#Requirement: Forge token roles
+func TestReviewTokenEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name                                            string
+		provider                                        state.ForgeProvider
+		gitea, alternate, gh, github, read, write, want string
+	}{
+		{name: "gitea read role first", provider: state.ForgeGitea, gitea: "primary", read: "fake-read", write: "fake-write", want: "fake-read"},
+		{name: "github read role first", provider: state.ForgeGitHub, gh: "primary", read: "fake-read", write: "fake-write", want: "fake-read"},
+		{name: "write role alone serves review reads", provider: state.ForgeGitHub, gh: "primary", write: " fake-write ", want: "fake-write"},
+		{name: "gitea fallback", provider: state.ForgeGitea, alternate: " fallback \n", want: "fallback"},
+		{name: "gitea whitespace fallback", provider: state.ForgeGitea, gitea: " \t", alternate: " fallback ", want: "fallback"},
+		{name: "gitea primary", provider: state.ForgeGitea, gitea: " primary \n", alternate: "fallback", want: "primary"},
+		{name: "gh primary", provider: state.ForgeGitHub, gh: " primary \n", github: "fallback", want: "primary"},
+		{name: "github fallback", provider: state.ForgeGitHub, gh: " \t", github: " fallback \n", want: "fallback"},
+		{name: "no token", provider: state.ForgeGitea},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GITEA_TOKEN", tc.gitea)
+			t.Setenv("ATEAM_GITEA_TOKEN", tc.alternate)
+			t.Setenv("GH_TOKEN", tc.gh)
+			t.Setenv("GITHUB_TOKEN", tc.github)
+			t.Setenv("ATEAM_TOKEN_READ", tc.read)
+			t.Setenv("ATEAM_TOKEN_WRITE", tc.write)
+			got, err := Token(context.Background(), state.ForgeConfig{Provider: tc.provider, BaseURL: "https://custom.example.invalid"})
+			if err != nil || got != tc.want {
+				t.Fatalf("token normalization/fallback mismatch: got %q want %q, err=%v", got, tc.want, err)
+			}
+		})
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
+func TestGateForgeSelection(t *testing.T) {
+	// #143: ATEAM_FORGE wins; under Actions GITHUB_SERVER_URL picks the forge
+	// (Gitea Actions sets it too); otherwise origin; with no origin, gh's GitHub.
+	gitRepo := func(t *testing.T, origin string) string {
+		t.Helper()
+		dir := t.TempDir()
+		for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
+			if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		return dir
+	}
+	for _, tc := range []struct {
+		name       string
+		env        map[string]string
+		actions    bool
+		origin     string
+		want       review.ForgeConfig
+		wantSource string
+		wantErr    string
+	}{
+		{name: "github actions", actions: true, env: map[string]string{"GITHUB_SERVER_URL": "https://github.com/", "GITHUB_REPOSITORY": "acme/widgets"},
+			want: review.ForgeConfig{Provider: "github", BaseURL: "https://github.com", Owner: "acme", Repo: "widgets"}, wantSource: "GITHUB_SERVER_URL"},
+		{name: "gitea actions", actions: true, env: map[string]string{"GITHUB_SERVER_URL": "https://gitea.example.test", "GITHUB_REPOSITORY": "acme/widgets"},
+			want: review.ForgeConfig{Provider: "gitea", BaseURL: "https://gitea.example.test", Owner: "acme", Repo: "widgets"}, wantSource: "GITHUB_SERVER_URL"},
+		{name: "explicit forge under actions", actions: true, env: map[string]string{"ATEAM_FORGE": "github", "GITHUB_SERVER_URL": "https://gitea.example.test", "GITHUB_REPOSITORY": "acme/widgets"},
+			want: review.ForgeConfig{Provider: "github", BaseURL: "https://gitea.example.test", Owner: "acme", Repo: "widgets"}, wantSource: "ATEAM_FORGE"},
+		{name: "malformed repository", actions: true, env: map[string]string{"GITHUB_SERVER_URL": "https://gitea.example.test", "GITHUB_REPOSITORY": "widgets"},
+			wantErr: "GITHUB_REPOSITORY is not owner/repo"},
+		{name: "unknown explicit forge", env: map[string]string{"ATEAM_FORGE": "gitlab"}, wantErr: "neither github nor gitea"},
+		{name: "server url outside actions is not read", env: map[string]string{"GITHUB_SERVER_URL": "https://gitea.example.test", "GITHUB_REPOSITORY": "acme/widgets"},
+			origin: "git@github.com:acme/widgets.git",
+			want:   review.ForgeConfig{Provider: "github", BaseURL: "https://api.github.com", Owner: "acme", Repo: "widgets"}, wantSource: "origin"},
+		{name: "gitea origin", origin: "https://gitea.example.test/acme/widgets.git",
+			want: review.ForgeConfig{Provider: "gitea", BaseURL: "https://gitea.example.test", Owner: "acme", Repo: "widgets"}, wantSource: "origin"},
+		{name: "no origin", want: review.ForgeConfig{Provider: "github"}, wantSource: "default: no origin forge"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range []string{"ATEAM_FORGE", "GITEA_URL", "GITHUB_API_URL", "GITHUB_SERVER_URL", "GITHUB_REPOSITORY"} {
+				t.Setenv(k, tc.env[k])
+			}
+			root := t.TempDir()
+			if tc.origin != "" {
+				root = gitRepo(t, tc.origin)
+			}
+			got, source, err := Forge(context.Background(), root, tc.actions)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want || source != tc.wantSource {
+				t.Fatalf("Forge = %+v, %q, %v; want %+v, %q", got, source, err, tc.want, tc.wantSource)
+			}
+		})
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Merge check runs on pull-request state events
+func TestRequiredChecks(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{" , ", nil},
+		{"Required", []string{"Required"}},
+		{"Required, Merge check ,", []string{"Required", "Merge check"}},
+		{"CI / Required (pull_request),Merge check / Merge check (pull_request)", []string{"CI / Required (pull_request)", "Merge check / Merge check (pull_request)"}},
+	} {
+		if got := requiredChecks(tc.in); !slices.Equal(got, tc.want) {
+			t.Errorf("requiredChecks(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
