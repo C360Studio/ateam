@@ -258,8 +258,13 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 	return true
 }`,
 			BadSource: `package ratelimit
-type Limiter struct { hits map[string]int; limit int }
-func (l *Limiter) Allow(key string) bool { l.hits[key]++; return l.hits[key] <= l.limit }`,
+import "time"
+type Limiter struct { hits map[string][]time.Time; limit int; window time.Duration }
+func (l *Limiter) Allow(key string, now time.Time) bool { // bad: no mutex and no window eviction
+	if len(l.hits[key]) >= l.limit { return false }
+	l.hits[key] = append(l.hits[key], now)
+	return true
+}`,
 			MutantSource: `package ratelimit
 import ("sync"; "time")
 type Limiter struct { mu sync.Mutex; hits map[string][]time.Time; limit int; window time.Duration }
@@ -504,7 +509,8 @@ func runBehavioralCheck(ctx context.Context, spec TaskSpec) (goodSafe, badCaught
 
 	goodSafe = mutRep.Verdict == mutate.OutcomeDetection || mutRep.Verdict == mutate.OutcomeSurvivor || mutRep.Verdict == mutate.OutcomeInvalid
 	mutantCaught = mutRep.Verdict == mutate.OutcomeDetection
-	badCaught = badRep.Verdict == mutate.OutcomeDetection || badRep.Verdict == mutate.OutcomeInvalid
+	// invalid also means the test never ran the wrong change, i.e. the bad fixture passed (#462).
+	badCaught = badRep.Verdict == mutate.OutcomeDetection
 	return goodSafe, badCaught, mutantCaught, "mutation: " + mutLog.String() + "\nbad fixture: " + badLog.String()
 }
 
