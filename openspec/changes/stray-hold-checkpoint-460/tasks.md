@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [x] 1.1 Owner approves the proposal (`Approved-by: Coby Leuschke (2026-11-28) sha256:00f5f80ae17f`), written by claude on the owner's words relayed unchanged by the coordinator.
+- [ ] 1.1 Owner approves the proposal and design. Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
@@ -11,6 +11,10 @@
 - [x] 2.3 Webhook keeps fail-closed (premise: `internal/web/webhook.go:165` computes `merge_allowed` from `len(st.Holds) == 0`, which turns true once `Refresh` no longer returns the scan error). Accept: `TestSecurityAndFailClosedProbes` probe 6 (clean tree answers `merge_allowed: true`; the issue's stray-marker repro and invalid UTF-8 answer 200 with `merge_allowed: false` and a non-empty `hold_scan_error`, added to the response because `active_holds` is the cached count while the error stands); `task mutate:check` detection with the scan-error term removed.
 - [x] 2.4 Harness spec delta applied at archive; `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
 
-## 3. Close
+## 3. Review round 1
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, then arm auto-merge when the coordinator says so.
+- [x] 3.1 Round-1 P2 (codex record at `0fd2092`, issue comment 7245064797): the change touches checkpoint durability and webhook acknowledgement, so it takes the design track. `design.md` is drafted with the design skill; `proposal.md` Track moves to `design`; the earlier approval is cleared and task 1.1 reopened. Accept: `task spec:check` passes and `spec:queue` prints the new digest for the owner.
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record: archive this change in a document-only commit, then arm auto-merge when the coordinator says so.
