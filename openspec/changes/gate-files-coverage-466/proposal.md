@@ -1,5 +1,5 @@
 # Proposal: gate-files-coverage-466
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:c78f3eee7565
 
 ## Track
 
