@@ -17,6 +17,8 @@ func TestPruneVerdict(t *testing.T) {
 	clean, dirty := false, true
 	st := defaultState()
 	st.Git.Branch, st.Git.HeadSHA = "claude/here", "9999999"
+	// git lists the main working tree first (#461).
+	st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "claude/merged", Head: "aaaaaaa", Dirty: &clean}}
 	st.Cards = []BoardCard{
 		{ID: "GH-PR-1", Number: 1, Type: "pr", Column: "done", Merged: true, Branch: "claude/merged", HeadSHA: "aaaaaaa"},
 		{ID: "GH-PR-2", Number: 2, Type: "pr", Column: "done", Merged: true, Branch: "claude/ahead", HeadSHA: "bbbbbbb"},
@@ -49,6 +51,8 @@ func TestPruneVerdict(t *testing.T) {
 		{"current checkout", Worktree{Path: "/r/j", Branch: "claude/here", Head: "9999999", Dirty: &clean, AheadCount: 1}, false, "current checkout"},
 		{"current checkout by path", Worktree{Path: "/r/me", Branch: "claude/merged", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}, false, "current checkout"},
 		{"default branch", Worktree{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}, false, "default branch"},
+		{"main working tree on a merged branch", Worktree{Path: "/r", Branch: "claude/merged", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}, false, "main working tree"},
+		{"main working tree by another spelling", Worktree{Path: "/r/", Branch: "claude/merged", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}, false, "main working tree"},
 		{"review of merged PR", Worktree{Path: "/r/.worktrees/claude-review-pr-6", Branch: "detached", Head: "fffffff", Dirty: &clean}, true, "review of closed PR #6"},
 		{"review of closed PR with suffix", Worktree{Path: "/r/.worktrees/claude-review-pr-8-d850", Branch: "", Head: "2222222", Dirty: &clean}, true, "review of closed PR #8"},
 		{"review of open PR", Worktree{Path: "/r/.worktrees/claude-review-pr-9", Branch: "detached", Head: "3333333", Dirty: &clean}, false, "review of open PR #9"},
@@ -71,7 +75,7 @@ func TestPruneVerdict(t *testing.T) {
 	}
 
 	st.CurrentAgent = "claude"
-	st.Git.Worktrees = []Worktree{cases[0].wt, cases[3].wt}
+	st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}, cases[0].wt, cases[3].wt}
 	summary := BuildPickupSummary(st)
 	for _, want := range []string{
 		"- claude/merged (head=aaaaaaa, dirty=false, ahead=1, merged via #1, prune candidate)\n",
@@ -118,7 +122,7 @@ func TestPruneKeepsTheCoordinatorWorktree(t *testing.T) {
 	}
 
 	st.CurrentAgent, st.Cards = "claude", nil
-	st.Git.Worktrees = []Worktree{ancestor}
+	st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}, ancestor}
 	summary := BuildPickupSummary(st)
 	if want := "- claude/coordinator (head=5555555, dirty=false, ahead=0, merged (ancestor of main))\n"; !strings.Contains(summary, want) {
 		t.Fatalf("pickup summary missing %q (the label stays, the prune hint goes):\n%s", want, summary)
@@ -500,14 +504,14 @@ func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 			}
 
 			// Prune's dry run and pickup's label apply the same verdict; dry run with force shows what force removes.
-			st.Git.Worktrees = []Worktree{wt}
+			st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}, wt}
 			var out bytes.Buffer
 			if Prune(context.Background(), "/r/me", st, "claude", true, tc.force, &out) {
 				t.Fatalf("dry run reported a failure:\n%s", out.String())
 			}
-			wantLine := "kept claude/merged: " + tc.reason + "\n"
+			wantLine := "kept main: default branch\nkept claude/merged: " + tc.reason + "\n"
 			if tc.remove {
-				wantLine = "would remove claude/merged: " + tc.reason + "\n"
+				wantLine = "kept main: default branch\nwould remove claude/merged: " + tc.reason + "\n"
 			}
 			if tc.prefix {
 				wantLine = strings.TrimSuffix(wantLine, "\n")
