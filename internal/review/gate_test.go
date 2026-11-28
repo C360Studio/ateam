@@ -1199,7 +1199,7 @@ func TestGateEveryImplementingAgent(t *testing.T) {
 	const two = "implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)\n"
 	for _, tc := range []struct {
 		name, body, policy, says string
-		findings             int
+		findings                 int
 	}{
 		{"same agent as the first", two + "reviewed-by: claude (sonnet, low)\n", tiers(true), "the reviewed-by: line names claude, which the implemented-by: line names; another agent (gemini) reviews; the line to write: reviewed-by: gemini", 1},
 		{"same agent as the second", two + "reviewed-by: codex (gpt-6-astra, high)\n", tiers(true), "the reviewed-by: line names codex, which the implemented-by: line names; another agent (gemini) reviews", 1},

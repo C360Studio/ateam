@@ -252,7 +252,9 @@ func TestReviewRequest(t *testing.T) {
 	} {
 		t.Run("body-"+tc.name, func(t *testing.T) {
 			readPullBody = func(context.Context, string, int) (string, string, error) { return tc.body, prHead, nil }
-			defer func() { readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil } }()
+			defer func() {
+				readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+			}()
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,`+launchTiers+`}`)
 			var out bytes.Buffer
