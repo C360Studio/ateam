@@ -249,6 +249,10 @@ func TestReviewRequest(t *testing.T) {
 	}{
 		{"two-agents", "implemented-by: claude (opus, high), codex (gpt-6-astra, xhigh)\n", 0, []string{"gemini:gemini-4-argon:high"}},
 		{"agent-without-group", "implemented-by: claude (opus, high) with codex\n", 2, nil},
+		// Review round 1: an empty, blank or comma-only group is no run, so codex is never offered.
+		{"empty-group", "implemented-by: claude (opus, high), codex ()\n", 2, nil},
+		{"blank-group", "implemented-by: claude (opus, high), codex (  )\n", 2, nil},
+		{"comma-only-group", "implemented-by: claude (opus, high), codex (,)\n", 2, nil},
 	} {
 		t.Run("body-"+tc.name, func(t *testing.T) {
 			readPullBody = func(context.Context, string, int) (string, string, error) { return tc.body, prHead, nil }

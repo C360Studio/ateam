@@ -1142,9 +1142,9 @@ func TestGateRetryStopsOnContext(t *testing.T) {
 }
 
 // FuzzGateGroups pins the pairing the #455 fix relies on: every agent a group
-// counts is one gateAgents names on the line, so an agent the line names is
-// either an implementing agent or reported as ungrouped, never neither; and
-// every run's agent is a group's agent.
+// counts or reports is one gateAgents names on the line, every run's agent is a
+// group's agent, and an agent the line names either has a run or is reported
+// as ungrouped, never neither (an empty group is no run: review round 1).
 //
 // spec: model-review / Every implementing run on the implemented-by line
 func FuzzGateGroups(f *testing.F) {
@@ -1156,6 +1156,8 @@ func FuzzGateGroups(f *testing.F) {
 		" claude (a, gemini (b, high)",
 		" claude () (implementation), codex-claude (x)",
 		" (author) claude",
+		" claude (sonnet, low), codex ()",
+		" claude (sonnet, low), codex ( , )",
 	} {
 		f.Add(seed)
 	}
@@ -1168,17 +1170,24 @@ func FuzzGateGroups(f *testing.F) {
 			}
 		}
 		for _, a := range gateUngrouped(line) {
-			if slices.Contains(grouped, a) || !slices.Contains(named, a) {
-				t.Fatalf("%q: ungrouped %q must be named (%v) and not grouped (%v)", line, a, named, grouped)
+			if !slices.Contains(named, a) {
+				t.Fatalf("%q: ungrouped %q is not an agent gateAgents names (%v)", line, a, named)
 			}
 		}
-		if len(grouped)+len(gateUngrouped(line)) != len(named) {
-			t.Fatalf("%q: grouped %v and ungrouped %v do not cover named %v", line, grouped, gateUngrouped(line), named)
-		}
+		var ran []string
 		for _, r := range gateRuns(line) {
 			agent, _, _ := strings.Cut(r, ":")
 			if !slices.Contains(grouped, agent) {
 				t.Fatalf("%q: run %q has no group agent in %v", line, r, grouped)
+			}
+			ran = append(ran, agent)
+		}
+		// The group-to-run obligation (review round 1): a named agent the line
+		// accepts has a run, so none drops out of the comparison.
+		ungrouped := gateUngrouped(line)
+		for _, a := range named {
+			if !slices.Contains(ran, a) && !slices.Contains(ungrouped, a) {
+				t.Fatalf("%q: agent %q has no run and is not reported (runs %v, ungrouped %v)", line, a, gateRuns(line), ungrouped)
 			}
 		}
 	})
@@ -1206,6 +1215,10 @@ func TestGateEveryImplementingAgent(t *testing.T) {
 		{"weaker than the second run", two + "reviewed-by: claude (sonnet, low)\n", tiers(false), "reviewer claude (sonnet, low) is workhorse tier, weaker than implementer codex (gpt-6-astra, high) at frontier tier", 1},
 		{"agent without a group", "implemented-by: claude (opus, high) with codex\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "the implemented-by: line names codex with no (<model>, <effort>) group of its own", 1},
 		{"no agent left", "implemented-by: claude (opus, high), gemini (gemini-4-argon, high), codex (gpt-6-astra, high)\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "no other agent is left to review", 1},
+		// Review round 1: an empty later group is no run, so its agent is not accounted for.
+		{"empty later group", "implemented-by: claude (sonnet, low), codex ()\nreviewed-by: claude (sonnet, low)\n", tiers(false), "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one", 1},
+		{"blank later group", "implemented-by: claude (sonnet, low), codex ( \t )\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one", 1},
+		{"comma-only later group", "implemented-by: claude (sonnet, low), codex ( , )\nreviewed-by: claude (sonnet, low)\n", tiers(false), "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one", 1},
 		{"both runs compared and passed", two + "reviewed-by: claude (opus, high)\n", tiers(false), "strength: pass", 0},
 		{"a name inside a word is no agent", "implemented-by: claude (opus, high), xcodex (notes)\nreviewed-by: codex (gpt-6-astra, high)\n", tiers(true), "strength: pass", 0},
 	} {
@@ -1228,7 +1241,14 @@ func TestGateEveryImplementingAgent(t *testing.T) {
 	if err != nil || len(runs) != 2 || runs[1] != (Run{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}) {
 		t.Fatalf("Implementers = %+v, %v; want claude and codex runs", runs, err)
 	}
-	if _, err := Implementers("implemented-by: claude (opus, high) after codex\n"); err == nil || !strings.Contains(err.Error(), "names codex with no") {
-		t.Fatalf("Implementers with an ungrouped agent: err %v, want it named", err)
+	for _, body := range []string{
+		"implemented-by: claude (opus, high) after codex\n",
+		"implemented-by: claude (sonnet, low), codex ()\n",
+		"implemented-by: claude (sonnet, low), codex (   )\n",
+		"implemented-by: claude (sonnet, low), codex (,)\n",
+	} {
+		if runs, err := Implementers(body); err == nil || !strings.Contains(err.Error(), "names codex with no") {
+			t.Fatalf("Implementers(%q) = %+v, %v; want an error naming codex", body, runs, err)
+		}
 	}
 }

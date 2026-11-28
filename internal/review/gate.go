@@ -246,7 +246,7 @@ func Implementers(body string) ([]Run, error) {
 		return nil, fmt.Errorf("the implemented-by: line holds no <agent> (<model>, <effort>) group")
 	}
 	if missing := gateUngrouped(line); len(missing) > 0 {
-		return nil, fmt.Errorf("the implemented-by: line names %s with no (<model>, <effort>) group of its own", strings.Join(missing, " and "))
+		return nil, fmt.Errorf("the implemented-by: line names %s with no (<model>, <effort>) group of its own, or an empty one", strings.Join(missing, " and "))
 	}
 	runs := make([]Run, 0, len(specs))
 	for _, spec := range specs {
@@ -598,7 +598,7 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 		case !imodel:
 			g.finding("the implemented-by: line must name the implementing model in parentheses after the agent (model, effort pairs once a policy exists)", "implemented-by: "+iagents+" (<model>"+effortHint+")")
 		case len(ungrouped) > 0:
-			g.finding(fmt.Sprintf("the implemented-by: line names %s with no (<model>%s) group of its own; each implementing agent carries its own group", strings.Join(ungrouped, " and "), effortHint),
+			g.finding(fmt.Sprintf("the implemented-by: line names %s with no (<model>%s) group of its own, or an empty one; each implementing agent carries its own group", strings.Join(ungrouped, " and "), effortHint),
 				"implemented-by: <agent> (<model>"+effortHint+"), "+ungrouped[0]+" (<model>"+effortHint+")")
 		}
 	}
@@ -957,14 +957,21 @@ func gateGroupAgents(line string) []string {
 	return slices.Compact(agents)
 }
 
-// gateUngrouped lists the agents a line names with no group of their own, so a
-// second agent in prose cannot drop out of the strength and different-agent
-// checks (#455, design D2).
+// gateUngrouped lists the agents a line names with no group of their own, or
+// with a group holding no model (`codex ()`, `codex ( , )`), so a second agent
+// cannot drop out of the strength and different-agent checks by naming no run
+// (#455, design D2; review round 1).
 func gateUngrouped(line string) []string {
+	var empty []string
+	for _, g := range gateGroups(line) {
+		if len(gateGroupRuns(g[0], g[1])) == 0 {
+			empty = append(empty, g[0])
+		}
+	}
 	grouped := gateGroupAgents(line)
 	var missing []string
 	for _, a := range gateAgents(line) {
-		if !slices.Contains(grouped, a) {
+		if !slices.Contains(grouped, a) || slices.Contains(empty, a) {
 			missing = append(missing, a)
 		}
 	}

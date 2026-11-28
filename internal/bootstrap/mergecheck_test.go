@@ -557,6 +557,7 @@ func TestMergeCheckReview(t *testing.T) {
 			{twoAgents + "reviewed-by: Codex (gpt-6-astra, high)\n", true, "the reviewed-by: line names codex, which the implemented-by: line names; another agent (gemini) reviews"},
 			{twoAgents + "reviewed-by: claude (sonnet, low)\n", false, "reviewer claude (sonnet, low) is workhorse tier, weaker than implementer codex (gpt-6-astra, high) at frontier tier"},
 			{"implemented-by: claude (opus, high) with codex\nreviewed-by: gemini (gemini-4-argon, high)\n", true, "the implemented-by: line names codex with no (<model>, <effort>) group of its own"},
+			{"implemented-by: claude (sonnet, low), codex ()\nreviewed-by: claude (sonnet, low)\n", false, "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one"},
 			{"implemented-by: `claude` (opus, high), gemini (gemini-4-argon, high), codex (gpt-6-astra, high)\nreviewed-by: gemini (gemini-4-argon, high)\n", true, "no other agent is left to review"},
 		} {
 			st := reviewGH(false, "User", tc.body, "scripts/x.sh")
@@ -604,7 +605,8 @@ func TestMergeCheckReview(t *testing.T) {
 			{"implemented-by: claude (opus, high)\nreviewed-by: codex (gpt-6-astra)\n", "codex (gpt-6-astra) names no effort"},
 			// The #108 multi-model form without efforts reads opus as an effort; it must not pass unranked.
 			{"implemented-by: claude (sonnet, opus)\nreviewed-by: claude (sonnet, low)\n", `claude (sonnet, opus) names model "opus" where the effort goes`},
-			{"implemented-by: claude (,)\nreviewed-by: codex (,)\n", "the reviewed-by: group exactly one"},
+			{"implemented-by: claude (,)\nreviewed-by: codex (,)\n", "the implemented-by: line names claude with no (<model>, <effort>) group of its own, or an empty one"},
+			{"implemented-by: claude (opus, high)\nreviewed-by: codex (,)\n", "the reviewed-by: group exactly one"},
 			// From the Gemini review of e3a209f: these exited 2 (unavailable) instead of a finding.
 			{"implemented-by: claude (claude:opus, high)\nreviewed-by: codex (gpt-6-astra, high)\n", "with no colon in a model or effort"},
 			{"implemented-by: claude (opus, high)\nreviewed-by: codex (gpt-6-astra, effort: high)\n", "with no colon in a model or effort"},
