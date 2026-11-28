@@ -1,5 +1,5 @@
 # Proposal: board-a11y-465
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:bece4aa8e7cd
 
 ## Track
 
