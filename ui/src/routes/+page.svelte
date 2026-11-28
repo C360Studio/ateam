@@ -11,6 +11,7 @@
 	} from '$lib/dashboard';
 	const dashboardLoader = createDashboardLoader();
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
+	import { openModal } from '$lib/modal';
 	import {
 		BOARD_COLUMNS,
 		buildOpsItems,
@@ -164,11 +165,6 @@
 		}
 		payload = result.payload;
 		return true;
-	}
-
-	function openModal(node: HTMLDialogElement) {
-		node.showModal();
-		return { destroy() { node.close(); } };
 	}
 
 	async function changeRepository(action: Record<string, string>, notice: string) {
@@ -484,9 +480,11 @@
 		</div>
 	</header>
 
-	{#if statusNotice && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
-		<div class="banner info" role="status">{statusNotice}</div>
-	{/if}
+	<div role="status">
+		{#if statusNotice && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
+			<div class="banner info">{statusNotice}</div>
+		{/if}
+	</div>
 	{#if errorMsg && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
 		<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={loadDashboard} disabled={loading}>Reload state</button></div>
 	{/if}
@@ -502,16 +500,16 @@
 					</div>
 					<div class="status-chip" title={payload.state.git.dirty ? 'Working tree has uncommitted changes' : 'Working tree clean'}>
 						<span class="dot {payload.state.git.dirty ? 'warn' : 'ok'}"></span>
+						<span class="sr-only">{payload.state.git.dirty ? 'Uncommitted changes:' : 'Working tree clean:'}</span>
 						<code>{payload.state.git.branch || 'main'}@{payload.state.git.head_sha || 'HEAD'}</code>
 					</div>
 				</div>
-				<div class="ops-list" role="listbox" aria-label="Active worktrees and agent claims">
+				<div class="ops-list" role="group" aria-label="Active worktrees and agent claims">
 					{#each opsItems as item (item.id)}
 						{@const isSelected = selectedOps?.id === item.id}
 						<button
 							type="button"
-							role="option"
-							aria-selected={isSelected}
+							aria-pressed={isSelected}
 							class="ops-row {isSelected ? 'selected' : ''} {item.mergeStatus === 'merged' ? 'merged-stale' : ''}"
 							onclick={() => (selectedOpsId = item.id)}
 						>
@@ -539,7 +537,7 @@
 								{/if}
 								<code>{item.branch}{item.kind === 'worktree' ? `@${item.head}` : ''}</code>
 								{#if item.dirty}
-									<span class="dot warn" title="Uncommitted changes"></span>
+									<span class="dot warn" title="Uncommitted changes"></span><span class="sr-only">Uncommitted changes</span>
 								{/if}
 							</div>
 						</button>
@@ -623,6 +621,7 @@
 				<button
 					type="button"
 					class="tab-btn {activeTab === 'board' ? 'active' : ''}"
+					aria-pressed={activeTab === 'board'}
 					onclick={() => (activeTab = 'board')}
 				>
 					Board View ({filtered.length})
@@ -630,6 +629,7 @@
 				<button
 					type="button"
 					class="tab-btn {activeTab === 'table' ? 'active' : ''}"
+					aria-pressed={activeTab === 'table'}
 					onclick={() => (activeTab = 'table')}
 				>
 					Table View
@@ -637,6 +637,7 @@
 				<button
 					type="button"
 					class="tab-btn {activeTab === 'openspec' ? 'active' : ''}"
+					aria-pressed={activeTab === 'openspec'}
 					onclick={() => {
 						activeTab = 'openspec';
 						loadSpecPanel();
@@ -850,12 +851,15 @@
 										<span>{row.change.completed_tasks}/{row.change.total_tasks} tasks complete</span>
 										{#if row.prUrl}<a href={row.prUrl} target="_blank" rel="noopener noreferrer">pull request</a>{/if}
 									</summary>
-									{#if row.openQ && approvals.done[`${row.change.branch}/${row.change.name}`]}
-										<p class="muted" role="status">
-											Approved on the forge. This worktree still shows the old files until its agent pulls
-											<code>{row.change.branch}</code>.
-										</p>
-									{:else if row.openQ}
+									<div role="status">
+										{#if row.openQ && approvals.done[`${row.change.branch}/${row.change.name}`]}
+											<p class="muted">
+												Approved on the forge. This worktree still shows the old files until its agent pulls
+												<code>{row.change.branch}</code>.
+											</p>
+										{/if}
+									</div>
+									{#if row.openQ && !approvals.done[`${row.change.branch}/${row.change.name}`]}
 										<p>
 											<button
 												type="button"
@@ -1056,7 +1060,7 @@
 		<dialog class="modal-backdrop" use:openModal onclose={() => (showNewCardModal = false)} aria-label="New board card">
 			<form class="modal" onsubmit={createCard}>
 				{#if errorMsg}<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={loadDashboard} disabled={loading}>Reload state</button></div>{/if}
-				{#if statusNotice}<div class="banner info" role="status">{statusNotice}</div>{/if}
+				<div role="status">{#if statusNotice}<div class="banner info">{statusNotice}</div>{/if}</div>
 				<h2>Create PM Board Card</h2>
 				<label>
 					Title
@@ -1120,7 +1124,7 @@
 		<dialog class="modal-backdrop" use:openModal onclose={() => (showSettingsModal = false)} aria-label="User profile and settings">
 			<div class="modal modal-wide">
 				{#if errorMsg}<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={loadDashboard} disabled={loading}>Reload state</button></div>{/if}
-				{#if statusNotice}<div class="banner info" role="status">{statusNotice}</div>{/if}
+				<div role="status">{#if statusNotice}<div class="banner info">{statusNotice}</div>{/if}</div>
 				<h2>User Profile &amp; Settings</h2>
 
 				<div class="user-card">
@@ -1328,7 +1332,7 @@
 
 			<aside class="drawer-panel">
 				{#if errorMsg}<div class="banner error" role="alert">{errorMsg}</div>{/if}
-				{#if statusNotice}<div class="banner info" role="status">{statusNotice}</div>{/if}
+				<div role="status">{#if statusNotice}<div class="banner info">{statusNotice}</div>{/if}</div>
 				{#if drawerCard && drawerCardRel}
 					<header class="drawer-header">
 						<div class="drawer-title-meta">
@@ -1641,7 +1645,7 @@
 		text-transform: uppercase;
 	}
 	.mode-btn.active {
-		background: #3b82f6;
+		background: #2563eb;
 		color: #fff;
 	}
 	.user-btn {
@@ -1812,8 +1816,19 @@
 		font-size: 0.74rem;
 		white-space: nowrap;
 	}
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
 	.btn.primary {
-		background: #3b82f6;
+		background: #2563eb;
 		color: #fff;
 	}
 	.btn.secondary {
