@@ -1,0 +1,18 @@
+# Tasks: quoted-record-457
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves the proposal and design.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Implementation
+
+- [ ] 2.1 Merge `main` once PR #500 (#455) and PR #501 (#456) land (premise: both edit `internal/review/gate.go` outside `record` and the record readers). Accept: `go test ./internal/review/` green on each merge.
+- [ ] 2.2 A record reader that drops fenced and `>`-quoted lines replaces `unfencedLines` in `recordAgent`, `gateDesignatedTokens`, `recordVerdicts` and `ParseRecordComment` (D1; premise: `gate.go:921,983,1029`, `recordcomment.go:63`). Accept: codex `REQUEST CHANGES` quoting `> reviewed-by: gemini (…)` and `> Verdict: APPROVE`, after a codex approval, fails naming `REQUEST CHANGES`; the same with `> Head: <older commit>`; a quoting approval at head passes.
+- [ ] 2.3 `record` reports a later comment naming the reviewer and a verdict that is not a record (D2; premise: `gate.go:683-691`). Accept: a later comment with two unquoted agents, two unquoted designations, or a SHA outside the PR fails on both forges; a later handoff naming `reviewed-by: codex (…)` with no `Verdict:` line, and a later fenced record, do not.
+- [ ] 2.4 Tests citing the ADDED Requirement: `TestGateVerdict` cases (`internal/review/gate_test.go:810`), `FuzzRecordQuote` (appending quoted lines never changes the parse); each new branch `detection` under `task mutate:check`.
+- [ ] 2.5 Reviewer contract text (`internal/bootstrap/review.go:61`, regenerated `.agents/contracts/reviewer.md:19`); spec delta ADDED *Quoted dissent and malformed later records* (`model-review`); `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+
+## 3. Close
+
+- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so; ask the owner for `gate-change-approved` on the live head last.
