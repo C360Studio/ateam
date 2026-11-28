@@ -1091,14 +1091,14 @@ func (st *State) handoffStaleReasonsAt(h *Handoff, expectedBranch, headSHA strin
 		if h.Branch != "" && !st.isDefaultBranch(h.Branch) {
 			hasOpenBranchPR := false
 			for _, c := range st.Cards {
-				if isPRCard(c) && c.Branch == h.Branch && c.Column != "done" {
+				if st.isActiveForgePRCard(c) && c.Branch == h.Branch && c.Column != "done" {
 					hasOpenBranchPR = true
 					break
 				}
 			}
 			if !hasOpenBranchPR {
 				for _, c := range st.Cards {
-					if isPRCard(c) && c.Branch == h.Branch && c.Column == "done" {
+					if st.isActiveForgePRCard(c) && c.Branch == h.Branch && c.Column == "done" {
 						if prNum := cardPRNumber(c); prNum > 0 {
 							subjectPRs[prNum] = true
 						}
@@ -1108,7 +1108,7 @@ func (st *State) handoffStaleReasonsAt(h *Handoff, expectedBranch, headSHA strin
 		}
 		for _, c := range st.Cards {
 			prNum := cardPRNumber(c)
-			if isPRCard(c) && prNum > 0 && subjectPRs[prNum] && c.Column == "done" {
+			if st.isActiveForgePRCard(c) && prNum > 0 && subjectPRs[prNum] && c.Column == "done" {
 				reasons = append(reasons, fmt.Sprintf("PR #%d is closed/merged", prNum))
 				delete(subjectPRs, prNum)
 			}
@@ -3259,12 +3259,19 @@ func formatHandoffRelativeAge(t time.Time) string {
 	return formatCompactAge(time.Since(t)) + " ago"
 }
 
+// isActiveForgePRCard reports whether c is a PR card of the active forge. With GitHub and Gitea both
+// configured, PR numbers and branch names repeat across forges, so a merged Gitea PR #42 must not mark
+// a handoff about GitHub PR #42 stale (#459); HandoffCommitStatuses scopes the same way.
+func (st *State) isActiveForgePRCard(c BoardCard) bool {
+	return isPRCard(c) && cardForgeProvider(c) == st.Forge.Provider
+}
+
 func (st *State) isPRClosedOnBoard(prNum int) bool {
 	if st == nil || prNum <= 0 {
 		return false
 	}
 	for _, c := range st.Cards {
-		if isPRCard(c) && cardPRNumber(c) == prNum && c.Column == "done" {
+		if st.isActiveForgePRCard(c) && cardPRNumber(c) == prNum && c.Column == "done" {
 			return true
 		}
 	}
@@ -3277,7 +3284,7 @@ func (st *State) handoffPRLabel(h *Handoff) string {
 	}
 	if st != nil && strings.TrimSpace(h.Branch) != "" && !st.isDefaultBranch(h.Branch) {
 		for _, c := range st.Cards {
-			if isPRCard(c) && c.Branch == h.Branch && c.Column != "done" {
+			if st.isActiveForgePRCard(c) && c.Branch == h.Branch && c.Column != "done" {
 				if num := cardPRNumber(c); num > 0 {
 					return fmt.Sprintf("PR #%d", num)
 				}
