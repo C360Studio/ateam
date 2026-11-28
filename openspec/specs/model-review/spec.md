@@ -290,6 +290,11 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **THEN** nothing is sent, the command exits 1, stdout carries the message and the target to deliver by hand, and stderr names `ATEAM_HOST`
 - **AND** with no `--return-to` on `cli` it exits 0 and prints nothing
 
+#### Scenario: No return_to on a host with a notify action
+- **WHEN** the host's manifest has a `[notify]` command or tool and `--return-to` is not given, even when the environment names the reviewer's own pane or thread
+- **THEN** the command exits 2 naming `--return-to` and sends and prints no message
+- **AND** a `--return-to` equal to the reviewer's own session, from the environment or `--from`, exits 2 and sends nothing
+
 ### Requirement: Re-review to the reviewing session
 `ateam review request --reviewer-session <id> <pr>` SHALL send the fixed re-review text to `<id>` through the host manifest's `notify` action only when the cached newest record is `REQUEST CHANGES` or `APPROVE` at a sha other than the PR head and its reviewer run passes the gate comparison against the current implementers; otherwise, or with `--fresh`, it SHALL print the fresh launch spec naming why.
 

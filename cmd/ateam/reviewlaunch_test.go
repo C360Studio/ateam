@@ -386,6 +386,56 @@ func TestReviewNotify(t *testing.T) {
 }
 
 // spec: openspec/specs/model-review/spec.md#Requirement: Review notify text
+func TestReviewNotifyNeedsReturnTo(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	root := t.TempDir()
+	writeLaunchFile(t, root, "record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at "+sha+"\nVerdict: APPROVE\n")
+	writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[notify]\ncommand = [\"herdr\", \"agent\", \"prompt\", \"{return_to}\"]\n")
+	writeLaunchFile(t, root, ".agents/hosts/t3code.toml", "[notify]\ncommand = [\"t3\", \"thread\", \"send\", \"{return_to}\"]\n")
+	writeLaunchFile(t, root, ".agents/hosts/mcphost.toml", "[notify]\ntool = \"call queue_message for {return_to}\"\n")
+	record := filepath.Join(root, "record.md")
+	herdr := map[string]string{"HERDR_ENV": "1", "HERDR_PANE_ID": "reviewer-pane"}
+	t3 := map[string]string{"T3CODE_THREAD_ID": "thr-9"}
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		env    map[string]string
+		code   int
+		stderr string
+	}{
+		// The issue's reproduction: the environment names the reviewer, never the implementer.
+		{"herdr-no-flag", []string{"--record", record}, herdr, 2, "needs --return-to"},
+		{"t3-no-flag", []string{"--record", record}, t3, 2, "needs --return-to"},
+		{"herdr-decline-no-flag", []string{"--decline"}, herdr, 2, "needs --return-to"},
+		{"tool-host-no-flag", []string{"--record", record}, map[string]string{"ATEAM_HOST": "mcphost"}, 2, "needs --return-to"},
+		{"herdr-own-pane", []string{"--record", record, "--return-to", "reviewer-pane"}, herdr, 2, "own session"},
+		{"t3-decline-own-thread", []string{"--decline", "--return-to", "thr-9"}, t3, 2, "own session"},
+		{"from-equals-target", []string{"--record", record, "--from", "conv-7", "--return-to", "conv-7"}, map[string]string{"ATEAM_HOST": "mcphost"}, 2, "own session"},
+		{"herdr-implementer", []string{"--record", record, "--return-to", "impl-1"}, herdr, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recorder{}
+			var out bytes.Buffer
+			code, stderr := captureBenchError(t, func() int {
+				return reviewNotify(context.Background(), root, append(tc.args, "42"), envOf(tc.env), &out, rec.run)
+			})
+			if code != tc.code || !strings.Contains(stderr, tc.stderr) {
+				t.Fatalf("exit %d, stderr %q; want %d and %q", code, stderr, tc.code, tc.stderr)
+			}
+			if tc.code == 0 {
+				if len(rec.calls) != 1 || rec.calls[0][3] != "impl-1" {
+					t.Fatalf("calls %q; want one prompt to impl-1", rec.calls)
+				}
+				return
+			}
+			if len(rec.calls) != 0 || out.Len() != 0 {
+				t.Fatalf("calls %q, stdout %q; want nothing sent or printed", rec.calls, out.String())
+			}
+		})
+	}
+}
+
+// spec: openspec/specs/model-review/spec.md#Requirement: Review notify text
 func TestReviewNotifyReviewerSession(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	root := t.TempDir()

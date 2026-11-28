@@ -461,14 +461,24 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 		fmt.Fprintln(os.Stderr, "usage: ateam review notify (--record FILE [--from ID] | --decline) [--return-to ID] PR")
 		return 2
 	}
-	host, envReturn := detectHost(getenv)
-	target := envReturn
-	if *returnTo != "" {
-		target = *returnTo
-	}
+	// The target is --return-to alone: the environment names this reviewer's own pane or
+	// thread, and defaulting to it sent the record back to the reviewer with exit 0 (#458).
+	host, session := detectHost(getenv)
+	target := *returnTo
 	// The target enters the message as the --return-to of the commands it names.
 	if target != "" && !sessionID.MatchString(target) {
 		fmt.Fprintln(os.Stderr, "ateam review: --return-to must be 1 to 128 of A-Z a-z 0-9 . _ : -")
+		return 2
+	}
+	if *from != "" {
+		session = *from
+	}
+	if session != "" && !sessionID.MatchString(session) {
+		fmt.Fprintln(os.Stderr, "ateam review: --from must be 1 to 128 of A-Z a-z 0-9 . _ : -")
+		return 2
+	}
+	if target != "" && target == session {
+		fmt.Fprintln(os.Stderr, "ateam review: --return-to names this reviewer's own session; pass the launch spec's return_to")
 		return 2
 	}
 	var msg, sha string
@@ -483,14 +493,6 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 		rec, ok := review.ParseRecordComment(string(body))
 		if !ok {
 			fmt.Fprintln(os.Stderr, "ateam review: the record names no single reviewing agent and reviewed commit")
-			return 2
-		}
-		session := envReturn
-		if *from != "" {
-			session = *from
-		}
-		if session != "" && !sessionID.MatchString(session) {
-			fmt.Fprintln(os.Stderr, "ateam review: --from must be 1 to 128 of A-Z a-z 0-9 . _ : -")
 			return 2
 		}
 		sha = rec.SHA
@@ -511,12 +513,13 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 		fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 		return 2
 	}
+	// A tool host needs a target too: Enjoy's queue_message with no conversation id queues into the caller's own (#458).
+	if manifest != nil && (len(manifest.Notify.Command) > 0 || manifest.Notify.Tool != "") && target == "" {
+		fmt.Fprintln(os.Stderr, "ateam review: notify needs --return-to on this host")
+		return 2
+	}
 	switch {
 	case manifest != nil && len(manifest.Notify.Command) > 0:
-		if target == "" {
-			fmt.Fprintln(os.Stderr, "ateam review: notify needs --return-to on this host")
-			return 2
-		}
 		if err := sendNotify(ctx, manifest, pr, sha, target, msg, run); err != nil {
 			fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 			return 1
