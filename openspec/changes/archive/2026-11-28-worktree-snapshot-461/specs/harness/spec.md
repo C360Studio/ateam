@@ -48,4 +48,3 @@
 - **WHEN** a clean linked worktree on the caller's `<agent>/coordinator` branch is labelled `merged (ancestor of main)` or `merged via #<n>`
 - **THEN** without `--force` it is listed as `kept <agent>/coordinator: coordinator worktree; pass --force once the run has ended`, and pickup does not mark it a prune candidate
 - **AND WHEN** `--force` is passed, it is removed under the same checks as any finished worktree (with `--dry-run`, listed as `would remove`)
-
