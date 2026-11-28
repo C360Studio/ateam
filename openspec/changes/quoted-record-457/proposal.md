@@ -1,5 +1,5 @@
 # Proposal: quoted-record-457
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:e472aa991065
 
 ## Track
 
