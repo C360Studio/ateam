@@ -198,14 +198,9 @@ func handle(root, flagEvent, flagAgent string, stdin io.Reader, envSessionID str
 		return buildOutputForAgent(flagAgent, "UserPromptSubmit", strings.Join(parts, "\n\n")), nil
 
 	case "pre-compact":
-		shortcuts, err := state.ScanShortcuts(root)
-		if err != nil {
-			return Output{}, err
-		}
-		holds, err := state.ScanHolds(root)
-		if err != nil {
-			return Output{}, err
-		}
+		// #460: a scan error must not cost the checkpoint; keep the cached lists and record the Hold error.
+		shortcuts, shortcutErr := state.ScanShortcuts(root)
+		holds, holdErr := state.ScanHolds(root)
 		heldBy := ""
 		updated, err := state.Update(root, func(cur *state.State) error {
 			cur.CurrentSessionID = sessionID
@@ -215,9 +210,15 @@ func handle(root, flagEvent, flagAgent string, stdin io.Reader, envSessionID str
 				cur.SyncBranchHead(br, sha)
 			}
 			cur.CurrentAgent = state.ResolveActiveAgentForSession(root, flagAgent, sessionID, cur.Git.Branch, cur.Writer)
-			cur.Shortcuts = shortcuts
-			cur.Holds = holds
-			cur.HoldScanError = ""
+			if shortcutErr == nil {
+				cur.Shortcuts = shortcuts
+			}
+			if holdErr == nil {
+				cur.Holds = holds
+				cur.HoldScanError = ""
+			} else {
+				cur.HoldScanError = holdErr.Error()
+			}
 			curSlotKey := cur.CurrentHandoffKey()
 			slotForCheck := ""
 			curHandoff := cur.LastHandoff
@@ -253,10 +254,14 @@ func handle(root, flagEvent, flagAgent string, stdin io.Reader, envSessionID str
 				return nil
 			}
 			if curHandoff == nil || curHandoff.Stale || foreignSession {
+				holdCount := fmt.Sprintf("%d active holds", len(cur.Holds))
+				if cur.HoldScanError != "" {
+					holdCount = "holds unavailable"
+				}
 				cur.SetHandoff(state.Handoff{
 					Goal:          state.AutoSaveGoal,
 					Addresses:     fmt.Sprintf("branch %s, SHA %s", cur.Git.Branch, cur.Git.HeadSHA),
-					Constraints:   fmt.Sprintf("%d active holds, %d shortcuts", len(cur.Holds), len(cur.Shortcuts)),
+					Constraints:   fmt.Sprintf("%s, %d shortcuts", holdCount, len(cur.Shortcuts)),
 					DoneWhen:      "Run task verify and reconcile via /pickup",
 					ChecksToRun:   "ateam state pickup && task verify",
 					Agent:         cur.EffectiveAgent(),

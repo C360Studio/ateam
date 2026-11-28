@@ -48,3 +48,8 @@ A fourth rewrite followed #270, which collapsed Ponytail modes to on/off: the
 the `PONYTAIL MODE [on]` banner. The grader logic is unchanged. The procedure and
 the reviewed drift were the same: only the evaluator digest and dependent
 evidence digests changed.
+
+A fifth rewrite followed #462: a coding task's bad fixture now counts as caught
+only on a `detection` verdict, and the `rate-limit` bad fixture in `bench.go`
+builds against its test's `Allow(key, now)`. The procedure and the reviewed drift
+were the same: only the evaluator digest and dependent evidence digests changed.

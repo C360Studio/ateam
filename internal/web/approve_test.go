@@ -64,6 +64,8 @@ const (
 	// approveDigest is sha256 over "proposal.md <len>\n<proposal without its Approved-by line>design.md <len>\n<design>",
 	// the #272 format, computed outside Go for these fixtures.
 	approveDigest = "1cb65e42708c"
+	// approveBody is the board's request for the fixtures as shown, design.md included.
+	approveBody = `{"change":"alpha","branch":"claude/alpha","digest":"` + approveDigest + `"}`
 )
 
 func approveTree(tasks string) map[string]state.ForgeFile {
@@ -103,7 +105,7 @@ func postApprove(srv *Server, h http.Handler, body string, mutate func(*http.Req
 func TestApproveWritesBoundHeaderAndDropsHold(t *testing.T) {
 	files := &fakeFiles{tree: approveTree(approveTasks)}
 	srv, h := approveServer(t, files)
-	rec := postApprove(srv, h, `{"change":"alpha","branch":"claude/alpha"}`, nil)
+	rec := postApprove(srv, h, approveBody, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("approve = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -144,17 +146,20 @@ func TestApproveRefusals(t *testing.T) {
 		forgeUsed bool
 		wrote     bool
 	}{
-		{name: "stale blob", body: `{"change":"alpha","branch":"claude/alpha"}`, tasks: approveTasks,
+		{name: "stale blob", body: approveBody, tasks: approveTasks,
 			writeErr: fmt.Errorf("tasks.md: %w", state.ErrForgeConflict), want: http.StatusConflict, forgeUsed: true, wrote: true},
-		{name: "no approval hold", body: `{"change":"alpha","branch":"claude/alpha"}`, tasks: "- [x] 1.1 Done.\n",
+		{name: "no approval hold", body: approveBody, tasks: "- [x] 1.1 Done.\n",
 			want: http.StatusBadRequest, forgeUsed: true},
-		{name: "default branch", body: `{"change":"alpha","branch":"main"}`, tasks: approveTasks, want: http.StatusBadRequest},
-		{name: "unknown branch", body: `{"change":"alpha","branch":"claude/gone"}`, tasks: approveTasks,
+		{name: "default branch", body: `{"change":"alpha","branch":"main","digest":"1cb65e42708c"}`, tasks: approveTasks, want: http.StatusBadRequest},
+		{name: "unknown branch", body: `{"change":"alpha","branch":"claude/gone","digest":"1cb65e42708c"}`, tasks: approveTasks,
 			want: http.StatusBadRequest, forgeUsed: true},
-		{name: "path in change name", body: `{"change":"../alpha","branch":"claude/alpha"}`, tasks: approveTasks, want: http.StatusBadRequest},
-		{name: "cross origin", body: `{"change":"alpha","branch":"claude/alpha"}`, tasks: approveTasks,
+		{name: "path in change name", body: `{"change":"../alpha","branch":"claude/alpha","digest":"1cb65e42708c"}`, tasks: approveTasks, want: http.StatusBadRequest},
+		{name: "cross origin", body: approveBody, tasks: approveTasks,
 			mutate: func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }, want: http.StatusForbidden},
-		{name: "other forge error", body: `{"change":"alpha","branch":"claude/alpha"}`, tasks: approveTasks,
+		{name: "no digest", body: `{"change":"alpha","branch":"claude/alpha"}`, tasks: approveTasks, want: http.StatusBadRequest},
+		{name: "digest not 12 hex", body: `{"change":"alpha","branch":"claude/alpha","digest":"sha256:1cb65e42708c"}`, tasks: approveTasks,
+			want: http.StatusBadRequest},
+		{name: "other forge error", body: approveBody, tasks: approveTasks,
 			writeErr: errors.New("HTTP 500"), want: http.StatusBadGateway, forgeUsed: true, wrote: true},
 	}
 	for _, tc := range cases {
@@ -181,10 +186,41 @@ func TestApproveGuardsAnAbsentDesign(t *testing.T) {
 	delete(tree, "openspec/changes/alpha/design.md")
 	files := &fakeFiles{tree: tree}
 	srv, h := approveServer(t, files)
-	if rec := postApprove(srv, h, `{"change":"alpha","branch":"claude/alpha"}`, nil); rec.Code != http.StatusOK {
+	// The same hash format without the design.md part, computed outside Go.
+	body := `{"change":"alpha","branch":"claude/alpha","digest":"2393090ff242"}`
+	if rec := postApprove(srv, h, body, nil); rec.Code != http.StatusOK {
 		t.Fatalf("approve = %d: %s", rec.Code, rec.Body.String())
 	}
 	if len(files.unchanged) != 1 || !files.unchanged[0].Missing || files.unchanged[0].Path != "openspec/changes/alpha/design.md" {
 		t.Errorf("unchanged = %+v, want design.md guarded as absent", files.unchanged)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
+func TestApproveRefusesTextOtherThanShown(t *testing.T) {
+	// The branch holds a pushed proposal edit the worktree has not pulled, so the board showed the fixture text.
+	tree := approveTree(approveTasks)
+	moved := tree["openspec/changes/alpha/proposal.md"]
+	moved.Content = []byte(approveProposal + "\nPushed later.\n")
+	tree["openspec/changes/alpha/proposal.md"] = moved
+	files := &fakeFiles{tree: tree}
+	srv, h := approveServer(t, files)
+	rec := postApprove(srv, h, approveBody, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("approve = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if files.writes != nil {
+		t.Errorf("writes = %+v, want none", files.writes)
+	}
+	if !strings.Contains(rec.Body.String(), "push or pull, refresh, then approve again") {
+		t.Errorf("409 body = %s, want it to say push or pull, refresh, then approve again", rec.Body.String())
+	}
+
+	// A push between the read and the write gives the same advice: Refresh alone re-reads the disk.
+	files = &fakeFiles{tree: approveTree(approveTasks), writeErr: fmt.Errorf("tasks.md: %w", state.ErrForgeConflict)}
+	srv, h = approveServer(t, files)
+	rec = postApprove(srv, h, approveBody, nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "push or pull, refresh, then approve again") {
+		t.Errorf("stale blob = %d %s, want 409 saying push or pull, refresh, then approve again", rec.Code, rec.Body.String())
 	}
 }

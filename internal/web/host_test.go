@@ -66,7 +66,7 @@ func TestTokenlessBoardAnswersOnlyLoopbackHosts(t *testing.T) {
 		t.Run("approve "+tc.host, func(t *testing.T) {
 			files := &fakeFiles{tree: approveTree(approveTasks)}
 			srv, h := approveServer(t, files)
-			rec := postApprove(srv, h, `{"change":"alpha","branch":"claude/alpha"}`, func(r *http.Request) {
+			rec := postApprove(srv, h, approveBody, func(r *http.Request) {
 				r.Host = tc.host
 				r.Header.Set("Origin", "http://"+tc.host)
 				r.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -109,7 +109,7 @@ func TestTokenlessBoardRefusesForeignOrigin(t *testing.T) {
 
 	files := &fakeFiles{tree: approveTree(approveTasks)}
 	psrv, ph := approveServer(t, files)
-	rec := postApprove(psrv, ph, `{"change":"alpha","branch":"claude/alpha"}`, func(r *http.Request) {
+	rec := postApprove(psrv, ph, approveBody, func(r *http.Request) {
 		r.Host = "localhost:8420"
 		r.Header.Set("Origin", "http://attacker.example:8420")
 	})
@@ -137,7 +137,7 @@ func TestTokenedBoardAcceptsAnyHost(t *testing.T) {
 		t.Fatalf("GET /api/state from a remote host with the token = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 
-	rec = postApprove(srv, h, `{"change":"alpha","branch":"claude/alpha"}`, func(r *http.Request) {
+	rec = postApprove(srv, h, approveBody, func(r *http.Request) {
 		r.RemoteAddr = "203.0.113.5:9000"
 		r.Host = "board.example.com"
 		r.Header.Set("Origin", "https://board.example.com")
@@ -148,7 +148,7 @@ func TestTokenedBoardAcceptsAnyHost(t *testing.T) {
 		t.Fatalf("approve from a remote host with the token = %d with %d writes, want 200 and 2: %s", rec.Code, len(files.writes), rec.Body.String())
 	}
 
-	rec = postApprove(srv, h, `{"change":"alpha","branch":"claude/alpha"}`, func(r *http.Request) {
+	rec = postApprove(srv, h, approveBody, func(r *http.Request) {
 		r.RemoteAddr = "203.0.113.5:9000"
 		r.Host = "board.example.com"
 	})

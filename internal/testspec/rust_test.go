@@ -50,6 +50,8 @@ func TestRustInlineAndIntegrationTests(t *testing.T) {
 		"firmware/pilot/src/main.rs":           "fn main() {}\n#[test]\nfn outside_workspace() {}\n",
 		"target/debug/build/gen.rs":            "#[test]\nfn generated() {}\n",
 		"firmware/pilot/target/release/gen.rs": "#[test]\nfn nested_generated() {}\n",
+		"target/CACHEDIR.TAG":                  "Signature: 8a477f597d28d172789f06886806bc55\n",
+		"firmware/pilot/Cargo.toml":            "[package]\nname = \"pilot\"\n",
 		"crates/core/src/fixtures.rs":          "const SRC: &str = r#\"say \"\n#[test]\nfn fake() {}\n\"#;\nconst ESC: &str = r\"\\\";\n// #[test] fn also_fake() {}\n/* #[test] /* nested */ fn fake_block() {} */\n",
 		"crates/core/src/odd.rs":               "#[ /* note */ test]\nfn odd_comment() {}\n#[r#test]\nfn odd_raw() {}\n#[tokio:: /* x */ r#test]\nasync fn odd_path() {}\n",
 		"crates/core/src/lifetimes.rs":         "fn f<'a>(x: &'a str) -> char { let _ = '\\''; let _ = b'}'; 'x' }\n",
