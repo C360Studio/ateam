@@ -1,5 +1,5 @@
 # Proposal: bench-invalid-verdict-462
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:7c59ba84b136
 
 ## Track
 
