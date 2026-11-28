@@ -1,5 +1,5 @@
 # Proposal: other-forge-pr-handoff-459
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-28) sha256:acfbd6b3842e
 
 ## Track
 
