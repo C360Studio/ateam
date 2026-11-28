@@ -2580,13 +2580,16 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 	if err != nil {
 		return nil, err
 	}
-	holds, err := ScanHolds(root)
-	if err != nil {
-		return nil, err
+	// #460: a Hold or queue scan error is recorded, not returned, so handoff, pickup, prune and the board
+	// still write; spec-check and state holds stay fail-closed.
+	var scanErrs []string
+	holds, holdErr := ScanHolds(root)
+	if holdErr != nil {
+		scanErrs = append(scanErrs, holdErr.Error())
 	}
-	queue, err := ScanOpenSpecQueue(root)
-	if err != nil {
-		return nil, err
+	queue, queueErr := ScanOpenSpecQueue(root)
+	if queueErr != nil {
+		scanErrs = append(scanErrs, queueErr.Error())
 	}
 	specs, err := ScanOpenSpecSpecs(root)
 	if err != nil {
@@ -2607,9 +2610,13 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 		st.Git = gs
 		st.refreshForgeConfig(detectedForge, committedForges)
 		st.Shortcuts = shortcuts
-		st.Holds = holds
-		st.HoldScanError = ""
-		st.OpenSpecQueue = queue
+		if holdErr == nil {
+			st.Holds = holds
+		}
+		if queueErr == nil {
+			st.OpenSpecQueue = queue
+		}
+		st.HoldScanError = strings.Join(scanErrs, "; ")
 		st.OpenSpecSpecs = specs
 		st.QueueMaxMilestoneIssues = settings.queueMaxMilestoneIssues()
 		if syncRemote {

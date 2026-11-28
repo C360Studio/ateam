@@ -375,6 +375,48 @@ func TestSessionStartDetectsHeadDrift(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
+func TestPreCompactSavesCheckpointDespiteStrayHold(t *testing.T) {
+	// #460: a Hold: line outside every task block made pre-compact return its error, so compaction ran
+	// with no auto-handoff. The checkpoint must still be saved, with the scan error recorded.
+	dir := t.TempDir()
+	cached := []state.HoldItem{{File: "openspec/changes/old/tasks.md", Line: 3, Text: "Hold: cached"}}
+	if err := state.Save(dir, &state.State{Mode: state.ModeOn, Holds: cached}); err != nil {
+		t.Fatal(err)
+	}
+	changeDir := filepath.Join(dir, "openspec", "changes", "stray")
+	if err := os.MkdirAll(changeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("## 1. Work\n\nNote for reviewers. Hold: see #12\n\n- [x] 1.1 Task\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Handle(dir, "pre-compact", strings.NewReader(`{"hook_event_name":"PreCompact","session_id":"sess-460"}`))
+	if err != nil {
+		t.Fatalf("pre-compact with a stray Hold returned an error: %v", err)
+	}
+	if !strings.Contains(out.AdditionalContext, "Auto-handoff checkpoint saved before compaction") {
+		t.Fatalf("expected the checkpoint context, got %q", out.AdditionalContext)
+	}
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastHandoff == nil || !st.LastHandoff.AutoCompacted {
+		t.Fatalf("expected an AutoCompacted handoff, got %+v", st.LastHandoff)
+	}
+	if !strings.Contains(st.HoldScanError, "openspec/changes/stray/tasks.md:3: Hold: outside task block") {
+		t.Fatalf("HoldScanError = %q, want the stray line named", st.HoldScanError)
+	}
+	if len(st.Holds) != 1 || st.Holds[0].Text != "Hold: cached" {
+		t.Fatalf("expected the cached holds kept, got %+v", st.Holds)
+	}
+	if !strings.HasPrefix(st.LastHandoff.Constraints, "holds unavailable, ") {
+		t.Fatalf("Constraints = %q, want it to start with holds unavailable", st.LastHandoff.Constraints)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
+// spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
 func TestSessionStartSurfacesHoldScanErrorsAndWriterLeaseAndUnknownEvent(t *testing.T) {
 	dir := t.TempDir()
 

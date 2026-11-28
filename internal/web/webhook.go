@@ -162,12 +162,15 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 			}
 		}
 
-		mergeAllowed := len(st.Holds) == 0
+		// #460: Refresh no longer fails on a Hold scan error, so an unavailable scan must still refuse.
+		mergeAllowed := len(st.Holds) == 0 && st.HoldScanError == ""
 		writeJSON(w, http.StatusOK, map[string]any{
 			"forge":         forge,
 			"card":          updated,
 			"merge_allowed": mergeAllowed,
 			"active_holds":  len(st.Holds),
+			// active_holds is the cached count while a scan error stands; this says it is not current.
+			"hold_scan_error": st.HoldScanError,
 		})
 	}
 }
