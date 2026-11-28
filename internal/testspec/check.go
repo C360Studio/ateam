@@ -46,6 +46,18 @@ type declaration struct {
 
 const aipDirective = "aip:verifies"
 
+// cargoOutput reports whether a directory named target is Cargo build output: Cargo writes
+// CACHEDIR.TAG when it creates the directory, and the default one sits beside Cargo.toml.
+// Any other target (a Go package, say) is walked, so its tests still need citations.
+func cargoOutput(dir string) bool {
+	for _, marker := range []string{filepath.Join(dir, "CACHEDIR.TAG"), filepath.Join(filepath.Dir(dir), "Cargo.toml")} {
+		if _, err := os.Lstat(marker); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 //go:embed vitest.mjs
 var vitestScanner string
 
@@ -83,8 +95,12 @@ func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 		rel = filepath.ToSlash(rel)
 		if entry.IsDir() {
 			switch entry.Name() {
-			case ".git", ".worktrees", "node_modules", "vendor", ".svelte-kit", ".enjoy-logs", "target":
+			case ".git", ".worktrees", "node_modules", "vendor", ".svelte-kit", ".enjoy-logs":
 				return filepath.SkipDir
+			case "target":
+				if cargoOutput(path) {
+					return filepath.SkipDir
+				}
 			}
 			switch rel {
 			case "ui/build", "internal/web/dist", "coverage", "bin", "benchmarks/runs", ".ateam":

@@ -206,8 +206,9 @@
 	let approvals = $state<ApprovalState>(emptyApprovals);
 	const approvalRunner = createApprovals((next) => (approvals = next));
 
-	async function approve(change: string, branch: string) {
-		if (await approvalRunner.approve(authHeaders(true), change, branch, approvals)) {
+	// digest is what the panel showed, so the server refuses to sign a forge copy the owner did not read (#464).
+	async function approve(change: string, branch: string, digest: string) {
+		if (await approvalRunner.approve(authHeaders(true), change, branch, digest, approvals)) {
 			flashNotice(`Approved ${change} on ${branch}; the agent pulls the commit`);
 		}
 	}
@@ -860,7 +861,7 @@
 											<button
 												type="button"
 												class="btn primary"
-												onclick={() => approve(row.change.name, row.change.branch)}
+												onclick={() => approve(row.change.name, row.change.branch, row.change.approval?.current ?? '')}
 												disabled={approvals.pending !== ''}
 											>
 												{approvals.pending === `${row.change.branch}/${row.change.name}` ? 'Approving…' : 'Approve'}

@@ -65,18 +65,20 @@ export function createSpecPanel(publish: (state: SpecPanelState) => void, fetche
 }
 
 // Approves a change holding on OPEN-Q through POST /api/openspec/approve (#181) and returns "" on success, else the
-// server's error text: a 409 means a file changed on the forge after it was read.
+// server's error text: a 409 means the forge copy differs from the digest shown (#464) or changed after it was read.
+// digest is the change's approval.current, the digest of the proposal.md and design.md the panel read from disk.
 export async function approveChange(
 	headers: Record<string, string>,
 	change: string,
 	branch: string,
+	digest: string,
 	fetcher: typeof fetch = fetch
 ): Promise<string> {
 	try {
 		const response = await fetcher('/api/openspec/approve', {
 			method: 'POST',
 			headers,
-			body: JSON.stringify({ change, branch })
+			body: JSON.stringify({ change, branch, digest })
 		});
 		if (response.ok) return '';
 		const body: { error?: string } = await response.json().catch(() => ({}));
@@ -103,11 +105,11 @@ export function createApprovals(publish: (state: ApprovalState) => void, fetcher
 			generation++;
 			publish(emptyApprovals);
 		},
-		async approve(headers: Record<string, string>, change: string, branch: string, current: ApprovalState) {
+		async approve(headers: Record<string, string>, change: string, branch: string, digest: string, current: ApprovalState) {
 			const request = generation;
 			const key = `${branch}/${change}`;
 			publish({ ...current, pending: key });
-			const error = await approveChange(headers, change, branch, fetcher);
+			const error = await approveChange(headers, change, branch, digest, fetcher);
 			if (request !== generation) return false;
 			publish({ pending: '', done: { ...current.done, [key]: !error }, errors: { ...current.errors, [key]: error } });
 			return !error;
