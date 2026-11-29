@@ -228,8 +228,8 @@ func ReadPullBody(ctx context.Context, cfg ForgeConfig, pr int) (body, head stri
 	return pull.Body, pull.Head, nil
 }
 
-// Implementers reads the implementing runs from a pull request description's
-// one implemented-by: line, as the merge check does.
+// Implementers reads the implementing runs from every group on a pull request
+// description's one implemented-by: line, as the merge check does.
 func Implementers(body string) ([]Run, error) {
 	var lines []string
 	for _, l := range strings.Split(body, "\n") {
@@ -240,9 +240,13 @@ func Implementers(body string) ([]Run, error) {
 	if len(lines) != 1 {
 		return nil, fmt.Errorf("the description has %d implemented-by: lines; exactly one names the implementing runs", len(lines))
 	}
-	specs := gateRuns(strings.TrimPrefix(lines[0], "implemented-by:"))
+	line := strings.TrimPrefix(lines[0], "implemented-by:")
+	specs := gateRuns(line)
 	if len(specs) == 0 {
 		return nil, fmt.Errorf("the implemented-by: line holds no <agent> (<model>, <effort>) group")
+	}
+	if missing := gateUngrouped(line); len(missing) > 0 {
+		return nil, fmt.Errorf("the implemented-by: line names %s with no (<model>, <effort>) group of its own, or an empty one", strings.Join(missing, " and "))
 	}
 	runs := make([]Run, 0, len(specs))
 	for _, spec := range specs {
@@ -539,6 +543,8 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 		return strings.TrimPrefix(ls[0], prefix)
 	}
 	iagents := strings.Join(gateAgents(first(impl, "implemented-by:")), " ")
+	implAgents := gateGroupAgents(first(impl, "implemented-by:"))
+	ungrouped := gateUngrouped(first(impl, "implemented-by:"))
 	ragents := strings.Join(gateAgents(first(rev, "reviewed-by:")), " ")
 	imodel := gateModel.MatchString(first(impl, "implemented-by:"))
 	rmodel := gateModel.MatchString(first(rev, "reviewed-by:"))
@@ -563,20 +569,31 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 		}
 		cross = p.CrossProvider == true
 	}
-	implSingle, others := "", ""
+	// A bot author is excused only from carrying an implemented-by: line; a
+	// line that is there is judged as for any author (#456, design D1).
+	checkImpl := !pull.Bot || len(impl) > 0
+	// Under cross_provider the reviewer is an agent no implementing run names
+	// (#455, design D3).
+	differ := cross && checkImpl && len(impl) == 1 && len(implAgents) > 0
+	var others []string
+	for _, a := range []string{"claude", "codex", "gemini"} {
+		if !slices.Contains(implAgents, a) {
+			others = append(others, a)
+		}
+	}
 	wantline := "reviewed-by: <claude, codex, or gemini> (<model>" + effortHint + ")"
-	if cross && !pull.Bot && len(impl) == 1 {
-		switch iagents {
-		case "claude":
-			implSingle, others, wantline = "claude", "codex or gemini", "reviewed-by: codex (or reviewed-by: gemini)"
-		case "codex":
-			implSingle, others, wantline = "codex", "claude or gemini", "reviewed-by: claude (or reviewed-by: gemini)"
-		case "gemini":
-			implSingle, others, wantline = "gemini", "claude or codex", "reviewed-by: claude (or reviewed-by: codex)"
+	if differ {
+		switch len(others) {
+		case 0:
+			wantline = "reviewed-by: <an agent the implemented-by: line does not name>"
+		case 1:
+			wantline = "reviewed-by: " + others[0]
+		default:
+			wantline = "reviewed-by: " + others[0] + " (or reviewed-by: " + others[1] + ")"
 		}
 	}
 	implline := "implemented-by: claude (<model or persona>), implemented-by: codex (<model or persona>), or implemented-by: gemini (<model or persona>)"
-	if !pull.Bot {
+	if checkImpl {
 		switch {
 		case len(impl) == 0:
 			g.finding("no line starts implemented-by:, and the implemented-by: line must name claude, codex, or gemini, the agent that wrote the commits", implline)
@@ -586,6 +603,9 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 			g.finding("the implemented-by: line must name claude, codex, or gemini, the agent that wrote the commits", implline)
 		case !imodel:
 			g.finding("the implemented-by: line must name the implementing model in parentheses after the agent (model, effort pairs once a policy exists)", "implemented-by: "+iagents+" (<model>"+effortHint+")")
+		case len(ungrouped) > 0:
+			g.finding(fmt.Sprintf("the implemented-by: line names %s with no (<model>%s) group of its own, or an empty one; each implementing agent carries its own group", strings.Join(ungrouped, " and "), effortHint),
+				"implemented-by: <agent> (<model>"+effortHint+"), "+ungrouped[0]+" (<model>"+effortHint+")")
 		}
 	}
 	switch {
@@ -595,13 +615,17 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 		g.finding(fmt.Sprintf("%d lines start reviewed-by:, and exactly one may", len(rev)), wantline)
 	case ragents != "claude" && ragents != "codex" && ragents != "gemini":
 		g.finding("the reviewed-by: line must name exactly one of claude, codex, and gemini", wantline)
-	case implSingle != "" && ragents == implSingle:
-		g.finding(fmt.Sprintf("the reviewed-by: line names %s, which the implemented-by: line names; another agent (%s) reviews", ragents, others), wantline)
+	case differ && len(others) == 0:
+		g.finding(fmt.Sprintf("the implemented-by: line names claude, codex and gemini, so under cross_provider no other agent is left to review, and the reviewed-by: line names %s", ragents), wantline)
+	case differ && slices.Contains(implAgents, ragents):
+		g.finding(fmt.Sprintf("the reviewed-by: line names %s, which the implemented-by: line names; another agent (%s) reviews", ragents, strings.Join(others, " or ")), wantline)
 	case !rmodel:
 		g.finding("the reviewed-by: line must name the reviewing model in parentheses after the agent", "reviewed-by: "+ragents+" (<model>"+effortHint+")")
 	}
-	if g.findings == 0 && !pull.Bot && hasPolicy {
-		if err := g.strength(policy, impl, rev, wantline); err != nil {
+	if g.findings == 0 && hasPolicy {
+		if !checkImpl {
+			g.say("strength: skipped: pull request by a bot names no implemented-by: line, so no implementer run is compared")
+		} else if err := g.strength(policy, impl, rev, wantline); err != nil {
 			return gateLines{}, err
 		}
 	}
@@ -687,13 +711,13 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 	if err != nil {
 		return "", err
 	}
-	idx, recBody := -1, ""
-	for _, b := range bodies {
+	idx, recBody, recPos := -1, "", -1
+	for i, b := range bodies {
 		if rec, ok := ParseRecordComment(b); !ok || (rec.Agent != "" && rec.Agent != reviewer) {
 			continue
 		}
 		if idxs := gateDesignated(b, commits); len(idxs) == 1 {
-			idx, recBody = idxs[0], b
+			idx, recBody, recPos = idxs[0], b, i
 		}
 	}
 	if idx < 0 {
@@ -710,6 +734,14 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 	if what := gateVerdict(recBody); what != "" {
 		g.finding(fmt.Sprintf("the latest review record (at %s) %s; it approves only with exactly one Verdict: APPROVE line outside code fences", recSHA, what),
 			"post a new review record from "+reviewer+" with Verdict: APPROVE naming the current head commit")
+	}
+	// A later comment that tries to be a record and fails the grammar would
+	// otherwise drop out silently and leave an earlier verdict deciding (#457).
+	for i, b := range bodies[recPos+1:] {
+		if why := gateFailedRecord(b, reviewer, commits); why != "" {
+			g.finding(fmt.Sprintf("comment %d of %d, after the review record at %s, names reviewed-by: %s and a Verdict: line but is not a review record: %s", recPos+i+2, len(bodies), recSHA, reviewer, why),
+				"post a new review record from "+reviewer+" naming the current head commit once, with any quoted record on > lines or in a code fence")
+		}
 	}
 	for _, later := range commits[idx+1:] {
 		detail, err := g.src.commit(ctx, g.pr, later.SHA)
@@ -737,7 +769,8 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 func (g *gateRun) recordRun(recSHA, body, run string) {
 	want, err := ParseRunSpec(run)
 	if err != nil {
-		// Strength skips a bot's pull request, so nothing else has read the run.
+		// Strength skips a bot's pull request with no implemented-by: line
+		// (#456), so nothing else has read the run.
 		g.finding(fmt.Sprintf("the description's reviewed-by: run cannot be compared with the review record (at %s): %v", recSHA, err), "reviewed-by: <agent> (<model>, <effort>)")
 		return
 	}
@@ -870,7 +903,9 @@ var (
 	// space in it.
 	gateModel  = regexp.MustCompile("^[ \\t]*`?(?i:claude|codex|gemini)`?[ \\t]*\\([^)]*[^\\s\\p{Z})][^)]*\\)")
 	gateRunsRe = regexp.MustCompile("^[ \\t]*`?((?i:claude|codex|gemini))`?[ \\t]*\\(([^)]*)\\)")
-	gateByRe   = regexp.MustCompile("(?i)reviewed-by:[ \\t]*`?(claude|codex|gemini)")
+	// A later group on the line, read after the one at its start (#455).
+	gateGroupRe = regexp.MustCompile("`?((?i:claude|codex|gemini))`?[ \\t]*\\(([^)]*)\\)")
+	gateByRe    = regexp.MustCompile("(?i)reviewed-by:[ \\t]*`?(claude|codex|gemini)")
 	// The designations of a reviewed commit; the first three start at a word
 	// boundary, the last at a line start (scanned with a line feed prepended).
 	gateDesignators = []*regexp.Regexp{
@@ -915,16 +950,38 @@ func gateAgents(s string) []string {
 	return slices.Compact(found)
 }
 
-// gateRuns reads a line's group as agent:model:effort runs (an odd last model
-// has an empty effort).
+// gateRuns reads a line's groups as agent:model:effort runs (an odd last model
+// has an empty effort): the group at the line start, then every later
+// <agent> (...) group whose agent name gateAgents would also count (#455). A
+// line whose start is no group has none.
 func gateRuns(rest string) []string {
-	m := gateRunsRe.FindStringSubmatch(rest)
+	var runs []string
+	for _, g := range gateGroups(rest) {
+		runs = append(runs, gateGroupRuns(g[0], g[1])...)
+	}
+	return runs
+}
+
+// gateGroups returns each group's lowercase agent and parenthesised text.
+func gateGroups(rest string) [][2]string {
+	m := gateRunsRe.FindStringSubmatchIndex(rest)
 	if m == nil {
 		return nil
 	}
-	agent := strings.ToLower(m[1])
+	groups := [][2]string{{strings.ToLower(rest[m[2]:m[3]]), rest[m[4]:m[5]]}}
+	tail := rest[m[1]:]
+	for _, g := range gateGroupRe.FindAllStringSubmatchIndex(tail, -1) {
+		if !gateRuneBefore(tail, g[2], gateLetterOrDigit) {
+			groups = append(groups, [2]string{strings.ToLower(tail[g[2]:g[3]]), tail[g[4]:g[5]]})
+		}
+	}
+	return groups
+}
+
+// gateGroupRuns splits one agent's parenthesised group into model, effort pairs.
+func gateGroupRuns(agent, group string) []string {
 	var v []string
-	for _, part := range strings.Split(m[2], ",") {
+	for _, part := range strings.Split(group, ",") {
 		if part = strings.TrimSpace(part); part != "" {
 			v = append(v, part)
 		}
@@ -940,8 +997,39 @@ func gateRuns(rest string) []string {
 	return runs
 }
 
+// gateGroupAgents lists the agents of a line's groups, sorted and without repeats.
+func gateGroupAgents(line string) []string {
+	var agents []string
+	for _, g := range gateGroups(line) {
+		agents = append(agents, g[0])
+	}
+	slices.Sort(agents)
+	return slices.Compact(agents)
+}
+
+// gateUngrouped lists the agents a line names with no group of their own, or
+// with a group holding no model (`codex ()`, `codex ( , )`), so a second agent
+// cannot drop out of the strength and different-agent checks by naming no run
+// (#455, design D2; review round 1).
+func gateUngrouped(line string) []string {
+	var empty []string
+	for _, g := range gateGroups(line) {
+		if len(gateGroupRuns(g[0], g[1])) == 0 {
+			empty = append(empty, g[0])
+		}
+	}
+	grouped := gateGroupAgents(line)
+	var missing []string
+	for _, a := range gateAgents(line) {
+		if !slices.Contains(grouped, a) || slices.Contains(empty, a) {
+			missing = append(missing, a)
+		}
+	}
+	return missing
+}
+
 // gateIsRecord reports a review record by reviewer, reading only lines outside
-// code fences: its reviewed-by: names only reviewer, or it names no
+// code fences and > quotations: its reviewed-by: names only reviewer, or it names no
 // reviewed-by: agent and has an Independent Cross-Agent Review heading naming
 // no agent or only reviewer.
 func gateIsRecord(body, reviewer string) bool {
@@ -949,12 +1037,13 @@ func gateIsRecord(body, reviewer string) bool {
 	return ok && (agent == "" || agent == reviewer)
 }
 
-// recordAgent returns the one agent a record body names outside code fences:
+// recordAgent returns the one agent a record body names outside code fences
+// and > quotations:
 // its reviewed-by: agents when it has any, else the agents on its Independent
 // Cross-Agent Review headings, "" for a heading naming none. It is not a record
 // when it names several agents or has neither form.
 func recordAgent(body string) (string, bool) {
-	body = strings.Join(unfencedLines(body), "\n")
+	body = strings.Join(recordLines(body), "\n")
 	var by []string
 	for _, m := range gateByRe.FindAllStringSubmatchIndex(body, -1) {
 		if !gateRuneAt(body, m[3], gateLetterOrDigit) {
@@ -1016,7 +1105,7 @@ func gateDesignated(body string, commits []gateCommit) []int {
 // gateDesignatedTokens returns the lower-case SHAs body designates as reviewed
 // outside code fences, sorted and once each.
 func gateDesignatedTokens(body string) []string {
-	body = strings.Join(unfencedLines(body), "\n")
+	body = strings.Join(recordLines(body), "\n")
 	var toks []string
 	for i, re := range gateDesignators {
 		s := body
@@ -1059,14 +1148,69 @@ func gateVerdict(body string) string {
 	return ""
 }
 
-// recordVerdicts returns the values of body's Verdict: lines outside code fences.
+// recordVerdicts returns the values of body's Verdict: lines outside code
+// fences and quotations.
 func recordVerdicts(body string) []string {
 	var verdicts []string
-	for _, l := range unfencedLines(body) {
+	for _, l := range recordLines(body) {
 		t := strings.TrimSpace(l)
 		if len(t) >= len("Verdict:") && strings.EqualFold(t[:len("Verdict:")], "Verdict:") {
 			verdicts = append(verdicts, strings.TrimSpace(t[len("Verdict:"):]))
 		}
 	}
 	return verdicts
+}
+
+// recordLines returns the lines of a record comment outside code fences and
+// outside > quotations (#457): a quoted reviewed-by:, Head: or Verdict: line is
+// the dissent or old record the reviewer quotes, never the record's own.
+func recordLines(body string) []string {
+	var out []string
+	for _, l := range unfencedLines(body) {
+		if !strings.HasPrefix(strings.TrimLeft(l, " \t"), ">") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// gateFailedRecord says why body is not a review record by reviewer designating
+// one commit of commits, or returns "" when it is one or does not try to be
+// one. It tries when its unfenced lines, quoted ones included, name reviewer on
+// a reviewed-by: line or an Independent Cross-Agent Review heading naming no
+// other agent, and carry a Verdict: line.
+func gateFailedRecord(body, reviewer string, commits []gateCommit) string {
+	verdict, named := false, false
+	for _, l := range unfencedLines(body) {
+		t := strings.TrimLeft(l, " \t>")
+		if len(t) >= len("Verdict:") && strings.EqualFold(t[:len("Verdict:")], "Verdict:") {
+			verdict = true
+		}
+		if strings.HasPrefix(t, gateHeading) && !gateRuneAt(t, len(gateHeading), gateWordRune) {
+			if a := gateAgents(t); len(a) == 0 || (len(a) == 1 && a[0] == reviewer) {
+				named = true
+			}
+		}
+		for _, m := range gateByRe.FindAllStringSubmatchIndex(t, -1) {
+			if !gateRuneAt(t, m[3], gateLetterOrDigit) && strings.EqualFold(t[m[2]:m[3]], reviewer) {
+				named = true
+			}
+		}
+	}
+	if !verdict || !named {
+		return ""
+	}
+	agent, ok := recordAgent(body)
+	switch {
+	case !ok:
+		return "outside quotations and code fences it names more than one reviewing agent, or none"
+	case agent != "" && agent != reviewer:
+		return "outside quotations and code fences it is a record by " + agent
+	case len(gateDesignatedTokens(body)) == 0:
+		return "it designates no reviewed commit outside quotations and code fences"
+	}
+	if _, ok := ParseRecordComment(body); !ok || len(gateDesignated(body, commits)) != 1 {
+		return "it designates more than one commit, or one that is not exactly one commit of this pull request"
+	}
+	return ""
 }
