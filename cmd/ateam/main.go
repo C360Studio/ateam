@@ -93,7 +93,7 @@ Commands:
   task [name]         List or execute standardized Taskfile.yml targets
   init [flags]        Bootstrap repo with .agents, .claude, .codex, .gemini, openspec, and optional GitHub/Gitea labels
   review <subcmd>     Configure model routes and validate commit-bound independent review
-  doctor [--check]    Verify multi-agent parity, MCP schema token budget, and hook latency
+  doctor [--check] [--models]  Verify multi-agent parity, MCP schema token budget, hook latency and the model table (--models asks providers)
   bench [flags]       Offline self-tests or paired experiments (run, rescore, compare, export)
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
@@ -650,6 +650,7 @@ func hookLatencyFindings(hookUs int64) (warning, violation string) {
 func runDoctor(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	_ = fs.Bool("check", false, "exit non-zero if any parity check fails")
+	models := fs.Bool("models", false, "also ask each provider with a key in the environment which models it serves (cached 24h) and read recent merged PRs' model lines")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
@@ -675,6 +676,8 @@ func runDoctor(repoRoot string, args []string) int {
 	warnings = append(warnings, bootstrap.CheckUnarchivedOpenSpecChanges(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckMergeMethodDocs(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckDeprecatedPolicyKeys(repoRoot)...)
+	warnings = append(warnings, bootstrap.CheckReferenceTiers(repoRoot)...)
+	warnings = append(warnings, bootstrap.CheckHostConfigModels(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckRelativeCommandPaths(repoRoot)...)
 	latencyWarning, latencyViolation := hookLatencyFindings(hookUs)
 	if latencyWarning != "" {
@@ -734,6 +737,11 @@ func runDoctor(repoRoot string, args []string) int {
 	}
 	if queueLine != "" {
 		report["queue"] = queueLine
+	}
+	if *models {
+		status, modelWarnings := doctorModels(repoRoot)
+		report["models"] = status
+		report["warnings"] = append(warnings, modelWarnings...)
 	}
 	printJSON(report)
 	if !passed {
