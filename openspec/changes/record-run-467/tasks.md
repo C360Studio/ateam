@@ -12,6 +12,10 @@
 - [x] 2.4 Tests citing the ADDED Requirement in `internal/review/gate_test.go`, `internal/state` and `internal/bootstrap/mergecheck_test.go`; each new branch `detection` under `task mutate:check`.
 - [x] 2.5 Reviewer contract text (`internal/bootstrap/review.go:61`, regenerated `.agents/contracts/reviewer.md`); `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
 
+## 2a. Review round 1 (REQUEST CHANGES at 6b51ef6)
+
+- [x] 2a.1 P1: under a policy, a bot pull request with no `implemented-by:` line and `reviewed-by: codex ( , )` let a bare record pass, since no run was read and `recordRun` was skipped. Fix: in the bot branch of `reviewLines`, a `reviewed-by:` group that does not hold exactly one model, effort pair is a finding. Accept: the reviewer's case and a two-run case fail on both forges in `TestGateRecordRun`; mutant `detection`.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record: merge `main`, archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so; ask the owner for `gate-change-approved` on the live head last.

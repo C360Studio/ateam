@@ -625,6 +625,11 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 	if g.findings == 0 && hasPolicy {
 		if !checkImpl {
 			g.say("strength: skipped: pull request by a bot names no implemented-by: line, so no implementer run is compared")
+			// The record is still compared with this line's run (#467), so a
+			// group that reads as no run (`codex ( , )`) must not skip that check.
+			if len(gateRuns(first(rev, "reviewed-by:"))) != 1 {
+				g.finding("the reviewed-by: group must hold exactly one model, effort pair, which the review record is compared with", "reviewed-by: "+ragents+" (<model>"+effortHint+")")
+			}
 		} else if err := g.strength(policy, impl, rev, wantline); err != nil {
 			return gateLines{}, err
 		}

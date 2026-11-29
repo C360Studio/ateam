@@ -1283,6 +1283,12 @@ func TestGateRecordRun(t *testing.T) {
 		{"a bot's pull request is compared too", func(w *gateWorld) {
 			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt-6-astra, high)\n", []string{record("reviewed-by: codex (gpt-5.4, low)")}
 		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a bot's line whose group reads as no run (review round 1)", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex ( , )\n", []string{record("reviewed-by: codex")}
+		}, forgeWant{1, []string{"the reviewed-by: group must hold exactly one model, effort pair, which the review record is compared with"}}},
+		{"a bot's line with two runs", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt-6-astra, high, gpt-5.4, low)\n", []string{record("reviewed-by: codex (gpt-6-astra, high)")}
+		}, forgeWant{1, []string{"the reviewed-by: group must hold exactly one model, effort pair"}}},
 		{"a bot's line whose run cannot be read", func(w *gateWorld) {
 			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt:6, high)\n", []string{record("reviewed-by: codex (gpt-6-astra, high)")}
 		}, forgeWant{1, []string{"the description's reviewed-by: run cannot be compared with the review record (at " + shaA + ")"}}},
