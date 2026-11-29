@@ -887,6 +887,99 @@ func TestGateVerdict(t *testing.T) {
 	}
 }
 
+// spec: model-review / Quoted dissent and malformed later records
+// spec: openspec/specs/harness/spec.md#Requirement: Merge check requires an approving review verdict
+func TestGateQuotedRecord(t *testing.T) {
+	// #457: a later record quoting dissent keeps its own verdict, and a later
+	// comment naming the reviewer and a verdict never drops out silently.
+	contentCommit := worldCommit{sha: shaContent, message: "fix: adjust script", parents: []string{shaA}, files: []string{"scripts/x.sh"}}
+	record := func(sha, rest string) string {
+		return "reviewed-by: codex (gpt-6, high)\nReviewed at " + sha[:7] + "\n" + rest
+	}
+	rejected := "review finding: the latest review record (at " + shaContent + ") says Verdict: REQUEST CHANGES"
+	malformed := func(n, of int, why string) string {
+		return fmt.Sprintf("review finding: comment %d of %d, after the review record at %s, names reviewed-by: codex and a Verdict: line but is not a review record: %s", n, of, shaContent, why)
+	}
+	const notRecord = "is not a review record"
+	const twoCommits = "it designates more than one commit, or one that is not exactly one commit of this pull request"
+	approve := record(shaContent, "Verdict: APPROVE")
+	for _, tc := range []struct {
+		name     string
+		comments []string
+		code     int
+		want     []string
+		without  []string
+	}{
+		{name: "quoted dissent keeps the rejection",
+			comments: []string{approve, record(shaContent, "Verdict: REQUEST CHANGES\nDissent:\n> reviewed-by: gemini (gemini-3-pro, high)\n> Verdict: APPROVE")},
+			code:     1, want: []string{rejected}, without: []string{notRecord}},
+		{name: "quoted older head",
+			comments: []string{approve, record(shaContent, "Verdict: REQUEST CHANGES\n> Head: "+shaA[:7])},
+			code:     1, want: []string{rejected}, without: []string{notRecord}},
+		{name: "quoting approval passes",
+			comments: []string{record(shaA, "Verdict: REQUEST CHANGES"), record(shaContent, "Verdict: APPROVE\n> reviewed-by: gemini (gemini-3-pro, high)\n> Head: "+shaA[:7]+"\n> Verdict: REQUEST CHANGES")},
+			code:     0, want: []string{"reviewing agent: codex (record at " + shaContent + ")", "merge-check: ok"}},
+		{name: "second agent unquoted",
+			comments: []string{approve, record(shaContent, "reviewed-by: gemini (gemini-3-pro, high)\nVerdict: REQUEST CHANGES")},
+			code:     1, want: []string{malformed(2, 2, "outside quotations and code fences it names more than one reviewing agent, or none")}},
+		{name: "two designated commits",
+			comments: []string{approve, record(shaContent, "Head: "+shaA[:7]+"\nVerdict: REQUEST CHANGES")},
+			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "commit outside the pull request",
+			comments: []string{approve, record(shaMainTip, "Verdict: REQUEST CHANGES"), "thanks"},
+			code:     1, want: []string{malformed(2, 3, twoCommits)}},
+		{name: "no designated commit",
+			comments: []string{approve, "reviewed-by: codex (gpt-6, high)\nVerdict: REQUEST CHANGES"},
+			code:     1, want: []string{malformed(2, 2, "it designates no reviewed commit outside quotations and code fences")}},
+		{name: "quoted own reviewer line",
+			comments: []string{approve, "> reviewed-by: codex (gpt-6, high)\nReviewed at " + shaContent[:7] + "\nVerdict: REQUEST CHANGES"},
+			code:     1, want: []string{malformed(2, 2, "outside quotations and code fences it names more than one reviewing agent, or none")}},
+		{name: "quoted verdict in a malformed comment",
+			comments: []string{approve, record(shaContent, "Head: "+shaA[:7]+"\n> > Verdict: REQUEST CHANGES")},
+			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "another agent's record quoting the reviewer",
+			comments: []string{approve, "reviewed-by: gemini (gemini-3-pro, high)\nReviewed at " + shaContent[:7] + "\nVerdict: REQUEST CHANGES\n> reviewed-by: codex (gpt-6, high)"},
+			code:     1, want: []string{malformed(2, 2, "outside quotations and code fences it is a record by gemini")}},
+		{name: "anonymous heading with two commits",
+			comments: []string{approve, "### Independent Cross-Agent Review\nReviewed at " + shaContent[:7] + "\nHead: " + shaA[:7] + "\nVerdict: REQUEST CHANGES"},
+			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "later handoff without a verdict",
+			comments: []string{approve, "Constraints: implemented-by: claude (opus, high); reviewed-by: codex (gpt-6, high). Head: " + shaA[:7]},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+		{name: "later fenced record",
+			comments: []string{approve, "```\n" + record(shaA, "Head: "+shaContent[:7]+"\nVerdict: REQUEST CHANGES") + "\n```"},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+		{name: "malformed comment before the record",
+			comments: []string{record(shaContent, "Head: "+shaA[:7]+"\nVerdict: REQUEST CHANGES"), approve},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+		{name: "later record by another agent",
+			comments: []string{approve, "reviewed-by: gemini (gemini-3-pro, high)\nReviewed at " + shaContent[:7] + "\nVerdict: REQUEST CHANGES"},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := healthyWorld()
+			w.commits = append(w.commits, contentCommit)
+			w.comments = tc.comments
+			for forge, run := range map[string]func(*testing.T, gateWorld) (int, string){"github": runGitHub, "gitea": runGitea} {
+				code, out := run(t, w)
+				if code != tc.code {
+					t.Errorf("%s: exit %d, want %d\n%s", forge, code, tc.code, out)
+				}
+				for _, l := range tc.want {
+					if !strings.Contains(out, l) {
+						t.Errorf("%s: output lacks %q\n%s", forge, l, out)
+					}
+				}
+				for _, l := range tc.without {
+					if strings.Contains(out, l) {
+						t.Errorf("%s: output has %q\n%s", forge, l, out)
+					}
+				}
+			}
+		})
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Merge check notes an unapproved OpenSpec change
 // spec: harness / Judge approvals under the hold-my-beer opt-in
 func TestGateApprovalNote(t *testing.T) {

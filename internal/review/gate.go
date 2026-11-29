@@ -703,13 +703,13 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 	if err != nil {
 		return "", err
 	}
-	idx, recBody := -1, ""
-	for _, b := range bodies {
+	idx, recBody, recPos := -1, "", -1
+	for i, b := range bodies {
 		if rec, ok := ParseRecordComment(b); !ok || (rec.Agent != "" && rec.Agent != reviewer) {
 			continue
 		}
 		if idxs := gateDesignated(b, commits); len(idxs) == 1 {
-			idx, recBody = idxs[0], b
+			idx, recBody, recPos = idxs[0], b, i
 		}
 	}
 	if idx < 0 {
@@ -723,6 +723,14 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 	if what := gateVerdict(recBody); what != "" {
 		g.finding(fmt.Sprintf("the latest review record (at %s) %s; it approves only with exactly one Verdict: APPROVE line outside code fences", recSHA, what),
 			"post a new review record from "+reviewer+" with Verdict: APPROVE naming the current head commit")
+	}
+	// A later comment that tries to be a record and fails the grammar would
+	// otherwise drop out silently and leave an earlier verdict deciding (#457).
+	for i, b := range bodies[recPos+1:] {
+		if why := gateFailedRecord(b, reviewer, commits); why != "" {
+			g.finding(fmt.Sprintf("comment %d of %d, after the review record at %s, names reviewed-by: %s and a Verdict: line but is not a review record: %s", recPos+i+2, len(bodies), recSHA, reviewer, why),
+				"post a new review record from "+reviewer+" naming the current head commit once, with any quoted record on > lines or in a code fence")
+		}
 	}
 	for _, later := range commits[idx+1:] {
 		detail, err := g.src.commit(ctx, g.pr, later.SHA)
@@ -984,7 +992,7 @@ func gateUngrouped(line string) []string {
 }
 
 // gateIsRecord reports a review record by reviewer, reading only lines outside
-// code fences: its reviewed-by: names only reviewer, or it names no
+// code fences and > quotations: its reviewed-by: names only reviewer, or it names no
 // reviewed-by: agent and has an Independent Cross-Agent Review heading naming
 // no agent or only reviewer.
 func gateIsRecord(body, reviewer string) bool {
@@ -992,12 +1000,13 @@ func gateIsRecord(body, reviewer string) bool {
 	return ok && (agent == "" || agent == reviewer)
 }
 
-// recordAgent returns the one agent a record body names outside code fences:
+// recordAgent returns the one agent a record body names outside code fences
+// and > quotations:
 // its reviewed-by: agents when it has any, else the agents on its Independent
 // Cross-Agent Review headings, "" for a heading naming none. It is not a record
 // when it names several agents or has neither form.
 func recordAgent(body string) (string, bool) {
-	body = strings.Join(unfencedLines(body), "\n")
+	body = strings.Join(recordLines(body), "\n")
 	var by []string
 	for _, m := range gateByRe.FindAllStringSubmatchIndex(body, -1) {
 		if !gateRuneAt(body, m[3], gateLetterOrDigit) {
@@ -1059,7 +1068,7 @@ func gateDesignated(body string, commits []gateCommit) []int {
 // gateDesignatedTokens returns the lower-case SHAs body designates as reviewed
 // outside code fences, sorted and once each.
 func gateDesignatedTokens(body string) []string {
-	body = strings.Join(unfencedLines(body), "\n")
+	body = strings.Join(recordLines(body), "\n")
 	var toks []string
 	for i, re := range gateDesignators {
 		s := body
@@ -1102,14 +1111,69 @@ func gateVerdict(body string) string {
 	return ""
 }
 
-// recordVerdicts returns the values of body's Verdict: lines outside code fences.
+// recordVerdicts returns the values of body's Verdict: lines outside code
+// fences and quotations.
 func recordVerdicts(body string) []string {
 	var verdicts []string
-	for _, l := range unfencedLines(body) {
+	for _, l := range recordLines(body) {
 		t := strings.TrimSpace(l)
 		if len(t) >= len("Verdict:") && strings.EqualFold(t[:len("Verdict:")], "Verdict:") {
 			verdicts = append(verdicts, strings.TrimSpace(t[len("Verdict:"):]))
 		}
 	}
 	return verdicts
+}
+
+// recordLines returns the lines of a record comment outside code fences and
+// outside > quotations (#457): a quoted reviewed-by:, Head: or Verdict: line is
+// the dissent or old record the reviewer quotes, never the record's own.
+func recordLines(body string) []string {
+	var out []string
+	for _, l := range unfencedLines(body) {
+		if !strings.HasPrefix(strings.TrimLeft(l, " \t"), ">") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// gateFailedRecord says why body is not a review record by reviewer designating
+// one commit of commits, or returns "" when it is one or does not try to be
+// one. It tries when its unfenced lines, quoted ones included, name reviewer on
+// a reviewed-by: line or an Independent Cross-Agent Review heading naming no
+// other agent, and carry a Verdict: line.
+func gateFailedRecord(body, reviewer string, commits []gateCommit) string {
+	verdict, named := false, false
+	for _, l := range unfencedLines(body) {
+		t := strings.TrimLeft(l, " \t>")
+		if len(t) >= len("Verdict:") && strings.EqualFold(t[:len("Verdict:")], "Verdict:") {
+			verdict = true
+		}
+		if strings.HasPrefix(t, gateHeading) && !gateRuneAt(t, len(gateHeading), gateWordRune) {
+			if a := gateAgents(t); len(a) == 0 || (len(a) == 1 && a[0] == reviewer) {
+				named = true
+			}
+		}
+		for _, m := range gateByRe.FindAllStringSubmatchIndex(t, -1) {
+			if !gateRuneAt(t, m[3], gateLetterOrDigit) && strings.EqualFold(t[m[2]:m[3]], reviewer) {
+				named = true
+			}
+		}
+	}
+	if !verdict || !named {
+		return ""
+	}
+	agent, ok := recordAgent(body)
+	switch {
+	case !ok:
+		return "outside quotations and code fences it names more than one reviewing agent, or none"
+	case agent != "" && agent != reviewer:
+		return "outside quotations and code fences it is a record by " + agent
+	case len(gateDesignatedTokens(body)) == 0:
+		return "it designates no reviewed commit outside quotations and code fences"
+	}
+	if _, ok := ParseRecordComment(body); !ok || len(gateDesignated(body, commits)) != 1 {
+		return "it designates more than one commit, or one that is not exactly one commit of this pull request"
+	}
+	return ""
 }
