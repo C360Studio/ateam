@@ -289,37 +289,14 @@ func CheckRecentPRModels(ctx context.Context, root string, client *http.Client, 
 	if err != nil {
 		return "not checked: " + err.Error(), nil
 	}
-	q := "/pulls?state=closed&sort=updated&direction=desc&per_page=50"
-	if f.Provider == "gitea" {
-		q = "/pulls?state=closed&sort=recentupdate&limit=50"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+q, nil)
+	merged, capped, err := listMergedPRs(ctx, client, f, api)
 	if err != nil {
-		return "not checked: " + err.Error(), nil
-	}
-	req.Header.Set("Accept", "application/json")
-	if f.Token != "" {
-		req.Header.Set("Authorization", "token "+f.Token)
-	}
-	var pulls []struct {
-		Number   int     `json:"number"`
-		Body     string  `json:"body"`
-		MergedAt *string `json:"merged_at"`
-	}
-	if err := getJSON(client, req, &pulls); err != nil {
 		return "not checked: " + err.Error(), nil
 	}
 	idx := tierIndex(tiers)
 	seen := map[string]bool{}
 	var warnings []string
-	read := 0
-	for _, pr := range pulls {
-		if pr.MergedAt == nil || *pr.MergedAt == "" {
-			continue
-		}
-		if read++; read > recentPRCount {
-			break
-		}
+	for _, pr := range merged {
 		for _, r := range prRuns(pr.Body) {
 			key := r.Provider + ":" + looseEntry(r.Model)
 			if _, ok := idx[key]; ok || seen[key] {
@@ -329,7 +306,66 @@ func CheckRecentPRModels(ctx context.Context, root string, client *http.Client, 
 			warnings = append(warnings, fmt.Sprintf("PR #%d names %s:%s, which %s model_tiers does not rank; the merge gate treats it as unranked", pr.Number, r.Provider, r.Model, reviewPolicyPath))
 		}
 	}
-	return fmt.Sprintf("read %d merged pull requests", min(read, recentPRCount)), warnings
+	status := fmt.Sprintf("read %d merged pull requests", len(merged))
+	if capped {
+		status += fmt.Sprintf(" (incomplete: stopped after %d pages of closed pull requests)", maxPRPages)
+	}
+	return status, warnings
+}
+
+const maxPRPages = 5
+
+type mergedPR struct {
+	Number   int     `json:"number"`
+	Body     string  `json:"body"`
+	MergedAt *string `json:"merged_at"`
+}
+
+// listMergedPRs pages through closed pull requests, newest update first, until it holds recentPRCount merged ones,
+// a page comes back short, or maxPRPages is reached (capped). Neither forge lists merged pull requests on their own,
+// and a run of closed-unmerged ones can fill whole pages. The result is sorted by merge time, newest first; a merge
+// updates a pull request, so the most recent merges sit in the pages read.
+func listMergedPRs(ctx context.Context, client *http.Client, f ForgeTarget, api string) (merged []mergedPR, capped bool, err error) {
+	perPage := 100
+	if f.Provider == "gitea" {
+		perPage = 50
+	}
+	for page := 1; ; page++ {
+		if page > maxPRPages {
+			capped = true
+			break
+		}
+		q := fmt.Sprintf("/pulls?state=closed&sort=updated&direction=desc&per_page=%d&page=%d", perPage, page)
+		if f.Provider == "gitea" {
+			q = fmt.Sprintf("/pulls?state=closed&sort=recentupdate&limit=%d&page=%d", perPage, page)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+q, nil)
+		if err != nil {
+			return nil, false, err
+		}
+		req.Header.Set("Accept", "application/json")
+		if f.Token != "" {
+			req.Header.Set("Authorization", "token "+f.Token)
+		}
+		var pulls []mergedPR
+		if err := getJSON(client, req, &pulls); err != nil {
+			return nil, false, err
+		}
+		for _, pr := range pulls {
+			if pr.MergedAt != nil && *pr.MergedAt != "" {
+				merged = append(merged, pr)
+			}
+		}
+		if len(merged) >= recentPRCount || len(pulls) < perPage {
+			break
+		}
+	}
+	// RFC 3339 UTC timestamps from one forge sort as strings.
+	slices.SortStableFunc(merged, func(a, b mergedPR) int { return strings.Compare(*b.MergedAt, *a.MergedAt) })
+	if len(merged) > recentPRCount {
+		merged = merged[:recentPRCount]
+	}
+	return merged, capped, nil
 }
 
 // prRuns reads the runs on a description's implemented-by: and reviewed-by: lines with the merge gate's parser.

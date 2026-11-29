@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -154,6 +156,17 @@ func providerServer(t *testing.T, hits map[string]*atomic.Int32) *httptest.Serve
 			}
 			hits["codex"].Add(1)
 			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-6-astra"},{"id":"gpt-6.2-astra"},{"id":"gpt-5"},{"id":"gpt-4o"},{"id":"gpt-5.9-astra"},{"id":"gpt-7"}]}`))
+		case r.URL.Path == "/v1beta/models" && r.Header.Get("x-goog-api-key") == "gm-secret-gemini" && r.URL.Query().Get("pageSize") == "1000":
+			hits["gemini"].Add(1)
+			if r.URL.Query().Get("pageToken") == "" {
+				_, _ = w.Write([]byte(`{"models":[{"name":"models/gemini-4-carbon"},{"name":"models/gemini-3-carbon"}],"nextPageToken":"p2"}`))
+				return
+			}
+			if r.URL.Query().Get("pageToken") != "p2" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(`{"models":[{"name":"models/gemini-4.1-carbon"}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -162,16 +175,16 @@ func providerServer(t *testing.T, hits map[string]*atomic.Int32) *httptest.Serve
 
 // spec: model-review / Doctor checks the model table
 func TestCheckProviderModels(t *testing.T) {
-	hits := map[string]*atomic.Int32{"claude": {}, "codex": {}}
+	hits := map[string]*atomic.Int32{"claude": {}, "codex": {}, "gemini": {}}
 	srv := providerServer(t, hits)
 	defer srv.Close()
 	ep := ModelEndpoints{Anthropic: srv.URL, OpenAI: srv.URL, Gemini: srv.URL}
 	t.Setenv("ANTHROPIC_API_KEY", "sk-secret-anthropic")
 	t.Setenv("OPENAI_API_KEY", "sk-secret-openai")
 	t.Setenv("GEMINI_API_KEY", "")
-	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "gm-secret-gemini")
 	root := t.TempDir()
-	tiersPolicy(t, root, []string{"claude:opus", "claude:claude-opus-5-5", "claude:claude-fable-5-1", "codex:gpt-6-astra"}, []string{"codex:gpt-6-sol"}, []string{"codex:gpt-5.4"})
+	tiersPolicy(t, root, []string{"claude:opus", "claude:claude-opus-5-5", "claude:claude-fable-5-1", "codex:gpt-6-astra", "gemini:gemini-4-carbon"}, []string{"codex:gpt-6-sol"}, []string{"codex:gpt-5.4"})
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 
 	status, warnings := CheckProviderModels(context.Background(), root, srv.Client(), ep, now)
@@ -181,33 +194,34 @@ func TestCheckProviderModels(t *testing.T) {
 		"serves claude-fable-5-2, newer than claude:claude-fable-5-1",
 		"lists codex:gpt-6-sol, which " + srv.URL + "/v1/models does not serve",
 		"lists claude:claude-fable-5-1, which",
+		"serves gemini-4.1-carbon, newer than gemini:gemini-4-carbon",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("warnings %q lack %q", got, want)
 		}
 	}
-	for _, unwanted := range []string{"gpt-5,", "gpt-5 ", "gpt-4o", "gpt-5.9-astra", "gpt-7", "claude-opus-4-1", "claude:opus,", "lists claude:opus "} {
+	for _, unwanted := range []string{"gpt-5,", "gpt-5 ", "gpt-4o", "gpt-5.9-astra", "gpt-7", "claude-opus-4-1", "gemini-3-carbon", "models/", "lists gemini:", "claude:opus,", "lists claude:opus "} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("warnings %q mention %q", got, unwanted)
 		}
 	}
-	if status["gemini"] != "not checked: no key" {
+	if status["gemini"] != "fetched (3 models)" {
 		t.Errorf("gemini status %q", status["gemini"])
 	}
-	if hits["claude"].Load() != 2 || hits["codex"].Load() != 1 {
-		t.Fatalf("want 2 claude pages and 1 codex request, got %d and %d", hits["claude"].Load(), hits["codex"].Load())
+	if hits["claude"].Load() != 2 || hits["codex"].Load() != 1 || hits["gemini"].Load() != 2 {
+		t.Fatalf("want 2 claude pages, 1 codex request and 2 gemini pages, got %d, %d and %d", hits["claude"].Load(), hits["codex"].Load(), hits["gemini"].Load())
 	}
 	cache, err := os.ReadFile(filepath.Join(root, modelsCachePath))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(cache), "sk-secret") || strings.Contains(got, "sk-secret") {
+	if strings.Contains(string(cache), "-secret-") || strings.Contains(got, "-secret-") {
 		t.Fatal("a key reached the cache or the warnings")
 	}
 
 	_, again := CheckProviderModels(context.Background(), root, srv.Client(), ep, now.Add(23*time.Hour))
-	if hits["claude"].Load() != 2 || hits["codex"].Load() != 1 {
-		t.Fatalf("a fresh cache made requests: %d claude, %d codex", hits["claude"].Load(), hits["codex"].Load())
+	if hits["claude"].Load() != 2 || hits["codex"].Load() != 1 || hits["gemini"].Load() != 2 {
+		t.Fatalf("a fresh cache made requests: %d claude, %d codex, %d gemini", hits["claude"].Load(), hits["codex"].Load(), hits["gemini"].Load())
 	}
 	if joined(again) != got {
 		t.Errorf("cached run warned differently:\n%s\nvs\n%s", joined(again), got)
@@ -220,34 +234,112 @@ func TestCheckProviderModels(t *testing.T) {
 
 // spec: model-review / Doctor checks the model table
 func TestCheckRecentPRModels(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/o/r/pulls" || r.Header.Get("Authorization") != "token tok" {
-			w.WriteHeader(http.StatusNotFound)
-			return
+	// unmergedPage is a full page of closed, unmerged pull requests: on both forges a run of these can push every
+	// merged pull request past the first page.
+	unmergedPage := func(n int) []map[string]any {
+		var page []map[string]any
+		for i := range n {
+			page = append(page, map[string]any{"number": 1000 + i, "body": "implemented-by: codex (gpt-9-nova, high)", "merged_at": nil})
 		}
-		_, _ = w.Write([]byte(`[
- {"number": 9, "body": "implemented-by: codex (gpt-9-nova, high)", "merged_at": null},
- {"number": 7, "body": "x\nimplemented-by: codex (gpt-6.2-astra, high)\r\nreviewed-by: claude (opus, high) and gemini (gemini-9-ultra, high)\n", "merged_at": "2026-11-28T00:00:00Z"},
- {"number": 6, "body": "implemented-by: codex (gpt-6.2-astra, high)", "merged_at": "2026-11-27T00:00:00Z"}
-]`))
-	}))
-	defer srv.Close()
+		return page
+	}
+	page2 := []map[string]any{
+		{"number": 9, "body": "implemented-by: codex (gpt-9-nova, high)", "merged_at": nil},
+		{"number": 6, "body": "implemented-by: codex (gpt-6.2-astra, high)", "merged_at": "2026-11-27T00:00:00Z"},
+		{"number": 7, "body": "x\nimplemented-by: codex (gpt-6.2-astra, high)\r\nreviewed-by: claude (opus, high) and gemini (gemini-9-ultra, high)\n", "merged_at": "2026-11-28T00:00:00Z"},
+	}
+	for _, tc := range []struct{ provider, path, sizeParam string }{
+		{"github", "/repos/o/r/pulls", "per_page"},
+		{"gitea", "/api/v1/repos/o/r/pulls", "limit"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			var requests atomic.Int32
+			allUnmerged := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != tc.path || r.Header.Get("Authorization") != "token tok" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				requests.Add(1)
+				size, _ := strconv.Atoi(r.URL.Query().Get(tc.sizeParam))
+				var body any = unmergedPage(size)
+				if r.URL.Query().Get("page") == "2" && !allUnmerged {
+					body = page2
+				}
+				_ = json.NewEncoder(w).Encode(body)
+			}))
+			defer srv.Close()
+			root := t.TempDir()
+			tiersPolicy(t, root, []string{"claude:opus"}, []string{"codex:gpt-6-sol"}, []string{"gemini:gemini-4-hydrogen"})
+			target := ForgeTarget{Provider: tc.provider, BaseURL: srv.URL, Owner: "o", Repo: "r", Token: "tok"}
+
+			status, warnings := CheckRecentPRModels(context.Background(), root, srv.Client(), target)
+			if status != "read 2 merged pull requests" || requests.Load() != 2 {
+				t.Errorf("status %q after %d requests, want 2 merged read over 2 pages", status, requests.Load())
+			}
+			want := []string{"PR #7 names codex:gpt-6.2-astra", "PR #7 names gemini:gemini-9-ultra"}
+			if len(warnings) != len(want) {
+				t.Fatalf("want %d warnings, got %q", len(want), warnings)
+			}
+			for i, w := range want {
+				if !strings.HasPrefix(warnings[i], w) {
+					t.Errorf("warning %d = %q, want prefix %q", i, warnings[i], w)
+				}
+			}
+
+			allUnmerged, before := true, requests.Load()
+			status, warnings = CheckRecentPRModels(context.Background(), root, srv.Client(), target)
+			if !strings.Contains(status, "read 0 merged pull requests (incomplete: stopped after 5 pages") || requests.Load()-before != 5 || len(warnings) != 0 {
+				t.Errorf("all-unmerged forge: status %q, %d requests, warnings %q", status, requests.Load()-before, warnings)
+			}
+		})
+	}
+	if s, _ := CheckRecentPRModels(context.Background(), t.TempDir(), http.DefaultClient, ForgeTarget{}); !strings.HasPrefix(s, "not checked") {
+		t.Errorf("no policy status %q", s)
+	}
 	root := t.TempDir()
 	tiersPolicy(t, root, []string{"claude:opus"}, []string{"codex:gpt-6-sol"}, []string{"gemini:gemini-4-hydrogen"})
-	status, warnings := CheckRecentPRModels(context.Background(), root, srv.Client(), ForgeTarget{Provider: "github", BaseURL: srv.URL, Owner: "o", Repo: "r", Token: "tok"})
-	if status != "read 2 merged pull requests" {
-		t.Errorf("status %q", status)
+	if s, _ := CheckRecentPRModels(context.Background(), root, http.DefaultClient, ForgeTarget{Provider: "github", BaseURL: "http://example.com", Owner: "o", Repo: "r", Token: "tok"}); s != "not checked: forge base URL is not HTTPS" {
+		t.Errorf("plain-http forge status %q", s)
 	}
-	want := []string{"PR #7 names codex:gpt-6.2-astra", "PR #7 names gemini:gemini-9-ultra"}
-	if len(warnings) != len(want) {
-		t.Fatalf("want %d warnings, got %q", len(want), warnings)
+}
+
+// spec: model-review / Doctor checks the model table
+func TestCheckProviderModelsNoKey(t *testing.T) {
+	for _, k := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"} {
+		t.Setenv(k, "")
 	}
-	for i, w := range want {
-		if !strings.HasPrefix(warnings[i], w) {
-			t.Errorf("warning %d = %q, want prefix %q", i, warnings[i], w)
+	root := t.TempDir()
+	tiersPolicy(t, root, []string{"claude:opus"}, []string{"codex:gpt-6-sol"}, []string{"gemini:gemini-4-hydrogen"})
+	status, warnings := CheckProviderModels(context.Background(), root, http.DefaultClient, ModelEndpoints{}, time.Now())
+	for _, p := range modelProviders {
+		if status[p] != "not checked: no key" {
+			t.Errorf("%s status %q", p, status[p])
 		}
 	}
-	if s, _ := CheckRecentPRModels(context.Background(), root, srv.Client(), ForgeTarget{Provider: "github", BaseURL: "http://example.com", Owner: "o", Repo: "r", Token: "tok"}); s != "not checked: forge base URL is not HTTPS" {
-		t.Errorf("plain-http forge status %q", s)
+	if len(warnings) != 0 {
+		t.Errorf("warnings %q", warnings)
+	}
+	if _, err := os.Stat(filepath.Join(root, modelsCachePath)); !os.IsNotExist(err) {
+		t.Errorf("a run with no key wrote the cache: %v", err)
+	}
+}
+
+// spec: model-review / Doctor checks the model table
+func TestModelFamily(t *testing.T) {
+	for _, tc := range []struct {
+		id, stem string
+		version  []int
+	}{
+		{"gpt-6.2-astra", "gpt-astra", []int{6, 2}},
+		{"GPT-6 Astra", "gpt-astra", []int{6}},
+		{"claude-haiku-4-5-20251001", "claude-haiku", []int{4, 5}},
+		{"gpt-4o", "gpt-4o", nil},
+		{"opus", "opus", nil},
+	} {
+		stem, v := modelFamily(tc.id)
+		if stem != tc.stem || !slices.Equal(v, tc.version) {
+			t.Errorf("modelFamily(%q) = %q %v, want %q %v", tc.id, stem, v, tc.stem, tc.version)
+		}
 	}
 }
