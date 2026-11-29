@@ -1,5 +1,5 @@
 # Proposal: sync-comment-budget-507
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-29) sha256:d8e2cb1a080a
 
 ## Track
 
