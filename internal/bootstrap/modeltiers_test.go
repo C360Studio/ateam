@@ -381,7 +381,7 @@ func TestCheckRecentPRModelsMergeOrder(t *testing.T) {
 		// 20 merges this morning, then pull requests last updated before the oldest of them: page 2 cannot hold a
 		// later merge, so the scan stops after one request. One time carries a zone offset, as Gitea may send.
 		t.Run(tc.provider+" proof stops the scan", func(t *testing.T) {
-			pages := func(page, size int) []map[string]any {
+			pages := func(_, size int) []map[string]any {
 				var out []map[string]any
 				for i := range size {
 					switch {
