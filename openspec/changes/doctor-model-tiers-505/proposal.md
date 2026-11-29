@@ -1,4 +1,5 @@
 # Proposal: doctor-model-tiers-505
+Approved-by: Coby Leuschke (2026-11-29) sha256:1fc8988a710a
 
 ## Track
 
