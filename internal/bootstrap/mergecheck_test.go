@@ -1182,8 +1182,8 @@ func TestMergeCheckWorkflowPinned(t *testing.T) {
 		checks string
 		probe  map[string]string
 	}{
-		".github": {"Required,Merge check", githubProbePermissions},
-		".gitea":  {"CI / Required (pull_request),Merge check / Merge check (pull_request)", mergeCheckPermissions},
+		".github": {"Required,Merge check,Gate files", githubProbePermissions},
+		".gitea":  {"CI / Required (pull_request),Merge check / Merge check (pull_request),Gate files / Gate files (pull_request)", mergeCheckPermissions},
 	} {
 		data, err := os.ReadFile(filepath.Join(repoRoot(t), forge, "workflows", "merge-check.yml"))
 		if err != nil {
@@ -1202,7 +1202,7 @@ func TestMergeCheckWorkflowPinnedSensitivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := string(data)
-	const checks = "Required,Merge check"
+	const checks = "Required,Merge check,Gate files"
 	for _, tc := range []struct {
 		name, old, repl string
 		wants           []string
@@ -1224,7 +1224,7 @@ func TestMergeCheckWorkflowPinnedSensitivity(t *testing.T) {
 		{"probe checks scope dropped", "      # The head's Merge check check run (#359).\n      checks: read\n", "", []string{"job awaiting is missing checks: read"}},
 		{"name kept on a draft", "    name: " + mergeCheckName + "\n", "    name: Merge check\n", []string{"is named Merge check"}},
 		{"name kept while awaiting", "    name: " + mergeCheckName + "\n", "    name: " + draftName("Merge check") + "\n", []string{"awaiting job leaves no"}},
-		{"a check dropped from the list", "ATEAM_REQUIRED_CHECKS: Required,Merge check", "ATEAM_REQUIRED_CHECKS: Required", []string{`ATEAM_REQUIRED_CHECKS is "Required"`}},
+		{"a check dropped from the list", "ATEAM_REQUIRED_CHECKS: Required,Merge check,Gate files", "ATEAM_REQUIRED_CHECKS: Required,Merge check", []string{`ATEAM_REQUIRED_CHECKS is "Required,Merge check"`}},
 		{"write permission", "      pull-requests: read\n", "      pull-requests: write\n", []string{"pull-requests: write"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

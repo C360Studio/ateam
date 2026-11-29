@@ -128,6 +128,7 @@ func TestGateFilesCheck(t *testing.T) {
 		{name: "workflow without label", files: names(".github/workflows/ci.yml"), reported: -1, wantCode: 1, wantOut: ".github/workflows/ci.yml"},
 		{name: "gitea workflow without label", files: names(".gitea/workflows/ci.yml"), reported: -1, wantCode: 1, wantOut: ".gitea/workflows/ci.yml"},
 		{name: "review package without label", files: names("internal/review/compare.go"), reported: -1, wantCode: 1, wantOut: "internal/review/compare.go"},
+		{name: "merge check command entry without label", files: names("internal/review/gatecmd/gatecmd.go"), reported: -1, wantCode: 1, wantOut: "internal/review/gatecmd/gatecmd.go"},
 		{name: "host manifest without label", files: names(".agents/hosts/herdr.toml"), reported: -1, wantCode: 1, wantOut: ".agents/hosts/herdr.toml"},
 		{name: "this script without label", files: names("scripts/gate-files.sh"), reported: -1, wantCode: 1, wantOut: "scripts/gate-files.sh"},
 		{name: "renamed away from a gate path", files: []gateFile{{Filename: "scripts/old-check.sh", PreviousFilename: "scripts/merge-check.sh"}}, reported: -1, wantCode: 1, wantOut: "scripts/merge-check.sh"},
@@ -205,13 +206,14 @@ func TestGateFilesWorkflowTrigger(t *testing.T) {
 	// which GitHub's default event policy blocks in public repositories; it checks
 	// out no head ref and holds no write permission, and the merge-check job still
 	// builds and runs from the base commit (#140). #143: the Gitea twins hold to the same.
+	// #466: both list edited, so retargeting a pull request's base reruns the check.
 	for _, forge := range []string{".github", ".gitea"} {
 		data, err := os.ReadFile(filepath.Join(repoRoot(t), forge, "workflows", "gate-files.yml"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		wf := string(data)
-		for _, want := range []string{"\non:\n  pull_request:\n", "labeled, unlabeled", "runs-on: ubuntu-24.04", "persist-credentials: false", "run: scripts/gate-files.sh \"$PR_NUMBER\"", "  contents: read\n  pull-requests: read\n"} {
+		for _, want := range []string{"\non:\n  pull_request:\n", "    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]\n", "runs-on: ubuntu-24.04", "persist-credentials: false", "run: scripts/gate-files.sh \"$PR_NUMBER\"", "  contents: read\n  pull-requests: read\n"} {
 			if !strings.Contains(wf, want) {
 				t.Fatalf("%s gate-files.yml lacks %q", forge, want)
 			}
@@ -265,8 +267,8 @@ func TestGiteaWorkflowsTwinGitHub(t *testing.T) {
 				"      pull-requests: read\n    outputs:\n"},
 			{"          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n        run: |\n",
 				"          GITEA_TOKEN: ${{ github.token }}\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n        run: |\n"},
-			{"          # Every check the main ruleset must require, so dropping one fails here.\n          ATEAM_REQUIRED_CHECKS: Required,Merge check\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n",
-				"          # Every context main's branch protection must require, so dropping one\n          # fails here.\n          ATEAM_REQUIRED_CHECKS: CI / Required (pull_request),Merge check / Merge check (pull_request)\n" +
+			{"          # Every check the main ruleset must require, so dropping one fails here.\n          ATEAM_REQUIRED_CHECKS: Required,Merge check,Gate files\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n",
+				"          # Every context main's branch protection must require, so dropping one\n          # fails here.\n          ATEAM_REQUIRED_CHECKS: CI / Required (pull_request),Merge check / Merge check (pull_request),Gate files / Gate files (pull_request)\n" +
 					"          # Gitea: the job token only, no extra secret. It cannot read the branch\n" +
 					"          # protection rule, so the up-to-date setting prints strict=unverified.\n" +
 					"          GITEA_TOKEN: ${{ github.token }}\n"},
@@ -280,8 +282,6 @@ func TestGiteaWorkflowsTwinGitHub(t *testing.T) {
 				"# pull_request, not pull_request_target (#360), as in the GitHub twin\n# .github/workflows/gate-files.yml (#143). So this\n"},
 			{"pull request is the control. It stays fail-closed on the name: the main\n# ruleset requires a check named Gate files, so a pull request that deletes the\n",
 				"pull request is the control. It stays fail-closed on the name: branch\n# protection requires Gate files / Gate files (pull_request), so one that deletes the\n"},
-			{"    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]\n",
-				"    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]\n"},
 			{"    # Skipped and renamed on a draft, so a draft head carries no Gate files check\n    # run for GitHub to count as passing (#250). Removing a label still runs it\n    # on a draft, so revoking gate-change-approved replaces an earlier pass at\n    # the same head before the PR can be marked ready again.\n    name: ${{ github.event.pull_request.draft && github.event.action != 'unlabeled' && 'Gate files (draft, skipped)' || 'Gate files' }}\n    if: ${{ !github.event.pull_request.draft || github.event.action == 'unlabeled' }}\n",
 				"    # Skipped and renamed on a WIP pull request, so a rerun of a WIP run never\n    # posts a skipped Gate files status; a label change still runs it under its\n    # required name: Gitea reports adding and removing a label as label_updated\n    # (label_cleared for all), so revoking gate-change-approved fails it (#257).\n    name: ${{ github.event.pull_request.draft && github.event.action != 'label_updated' && github.event.action != 'label_cleared' && 'Gate files (draft, skipped)' || 'Gate files' }}\n    if: ${{ !github.event.pull_request.draft || github.event.action == 'label_updated' || github.event.action == 'label_cleared' }}\n"},
 		}},

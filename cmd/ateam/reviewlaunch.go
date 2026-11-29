@@ -20,6 +20,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/c360studio/ateam/internal/review"
+	"github.com/c360studio/ateam/internal/review/gatecmd"
 	"github.com/c360studio/ateam/internal/state"
 )
 
@@ -138,7 +139,7 @@ type launchSpec struct {
 
 // readPullBody reads a pull request's description and head; tests substitute it.
 var readPullBody = func(ctx context.Context, root string, pr int) (string, string, error) {
-	cfg, _, err := gateForge(ctx, root, false)
+	cfg, _, err := gatecmd.Forge(ctx, root, false)
 	if err != nil {
 		return "", "", err
 	}
@@ -333,7 +334,7 @@ func cachedRecord(ctx context.Context, root string, pr int) *review.RecordCommen
 // requestForge is the forge readPullBody reads the PR from, "github" or "gitea", or "" when none resolves; tests
 // substitute it.
 var requestForge = func(ctx context.Context, root string) string {
-	cfg, _, err := gateForge(ctx, root, false)
+	cfg, _, err := gatecmd.Forge(ctx, root, false)
 	if err != nil {
 		return ""
 	}

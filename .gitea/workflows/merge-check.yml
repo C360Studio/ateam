@@ -102,7 +102,7 @@ jobs:
           ATEAM: ${{ runner.temp }}/ateam
           # Every context main's branch protection must require, so dropping one
           # fails here.
-          ATEAM_REQUIRED_CHECKS: CI / Required (pull_request),Merge check / Merge check (pull_request)
+          ATEAM_REQUIRED_CHECKS: CI / Required (pull_request),Merge check / Merge check (pull_request),Gate files / Gate files (pull_request)
           # Gitea: the job token only, no extra secret. It cannot read the branch
           # protection rule, so the up-to-date setting prints strict=unverified.
           GITEA_TOKEN: ${{ github.token }}

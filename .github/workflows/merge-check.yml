@@ -103,7 +103,7 @@ jobs:
         env:
           ATEAM: ${{ runner.temp }}/ateam
           # Every check the main ruleset must require, so dropping one fails here.
-          ATEAM_REQUIRED_CHECKS: Required,Merge check
+          ATEAM_REQUIRED_CHECKS: Required,Merge check,Gate files
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
