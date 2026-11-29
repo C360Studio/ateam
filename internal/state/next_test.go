@@ -242,6 +242,39 @@ printf '[]'
 	}
 }
 
+// gh issue list returns at most an issue's first 100 comments (#472). With 99 the list is whole and its last comment's
+// Depends on: line counts; with 100 more may exist, so the issue is unread and next names nothing.
+//
+// spec: harness / Shared computed next issue
+func TestGitHubSyncFullCommentListMarksDependenciesUnread(t *testing.T) {
+	for _, tc := range []struct {
+		comments   int
+		wantUnread bool
+		wantNext   string // computeNext's None reason; "" when it names #2
+	}{
+		{comments: 99, wantUnread: false},
+		{comments: 100, wantUnread: true, wantNext: NextDepsUnread},
+	} {
+		bodies := strings.Repeat(`{"body":"chatter"},`, tc.comments-1) + `{"body":"Depends on: #1"}`
+		installForgeCLI(t, "gh", `case "$*" in
+*"issue list --state open"*comments*) printf '[{"number":2,"title":"two","state":"OPEN","body":"","milestone":{"title":"A","description":"Order: #2"},"comments":[`+bodies+`]}]'; exit 0;;
+esac
+printf '[]'
+`)
+		cards, err := SyncForgeBoard(context.Background(), t.TempDir(), ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cards) != 1 || cards[0].CommentsUnread != tc.wantUnread || !reflect.DeepEqual(cards[0].DependsOn, []int{1}) {
+			t.Fatalf("%d comments: cards = %+v, want issue #2 unread=%v with DependsOn [1]", tc.comments, cards, tc.wantUnread)
+		}
+		got := computeNext(cards, "github")
+		if got.None != tc.wantNext || (tc.wantNext == "" && got.Number != 2) {
+			t.Fatalf("%d comments: next = %+v, want None %q", tc.comments, got, tc.wantNext)
+		}
+	}
+}
+
 // spec: harness / Shared computed next issue
 func TestGiteaSyncFillsNextFields(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

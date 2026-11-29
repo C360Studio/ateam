@@ -679,12 +679,19 @@ func fetchTeaCLICards(ctx context.Context, root string) ([]BoardCard, error) {
 
 // ghCommentTimeout bounds the open-issues-with-comments call when the caller set no deadline. A variable so a test
 // can prove comment expansion without racing the bound on a loaded machine (#188).
-var ghCommentTimeout = 2500 * time.Millisecond
+// shortcut: one call within 5s covers about 150 open issues at semengine's comment density (2.6s for 78 issues on
+// 2026-11-29), page or split the call when a repository's comments call nears 5s.
+var ghCommentTimeout = 5 * time.Second
+
+// ghListCommentCap is how many comments per issue gh issue list --json comments returns at most (its GraphQL query
+// asks for the first 100; gh 2.97.0 gave 100 for an issue gh issue view gave 231).
+const ghListCommentCap = 100
 
 // ghCommentBudget is the sub-timeout for the open-issues-with-comments call: half of any parent deadline, so the
 // comment-free fallback keeps the other half, and never more than ghCommentTimeout, so a hung call under a long
-// deadline (the UI's 10s sync) still falls back quickly. On this repository the call takes about 0.8s, which the old
-// fixed 750ms cap under the 3s pickup budget cut off on most syncs (#162).
+// deadline (`ateam state sync`'s 20s) still falls back within 5s. The 2.5s cap before #507 cut off every sync on a
+// 78-issue repository whose call takes about 2.6s (its comment-free list takes about 0.7s); the 750ms cap before
+// #162 cut off this repository's 0.8s call.
 func ghCommentBudget(ctx context.Context) time.Duration {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -746,7 +753,11 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 				return fmt.Errorf("parse gh issue list JSON: %w", err)
 			}
 			for i := range openIssues {
-				openIssues[i].CommentsUnread = commentsUnread
+				// gh issue list returns at most an issue's first ghListCommentCap comments, so a full list may have
+				// dropped a later Depends on: line, and next must not hand out the issue (#472). Exactly the cap is
+				// counted too: the list cannot tell it from more.
+				_, count := parseIssueComments(openIssues[i].Comments)
+				openIssues[i].CommentsUnread = commentsUnread || count >= ghListCommentCap
 			}
 			return nil
 		},
