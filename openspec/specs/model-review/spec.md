@@ -3,9 +3,7 @@
 ## Purpose
 
 Define explicit project model routing, stronger independent review, scoped owner exceptions and current evidence validation across GitHub and Gitea.
-
 ## Requirements
-
 ### Requirement: Stronger independent reviewer
 
 On the dormant `review route` / `review check` path, ATeam SHALL require a reviewer run that contributed no implementation and whose actual model is explicitly approved as stronger than every implementation model in the governing project policy. Reasoning effort SHALL be recorded separately and SHALL NOT substitute for model superiority. Same-provider review SHALL be permitted by default; configured cross-provider review SHALL be an additional constraint.
@@ -441,3 +439,28 @@ The merge check SHALL classify a path under `.claude/skills/review-pr/` as code,
 
 - **WHEN** the record says `reviewed-by: codex (GPT-6 Astra, High)` and the description `reviewed-by: codex (gpt-6-astra, high)`
 - **THEN** the run check passes
+
+### Requirement: Doctor checks the model table
+
+`ateam doctor` SHALL warn, never fail, when `.agents/review-policy.json` tiers disagree with ateam's reference table, omit a reference entry, or cannot rank a model named in host config. `ateam doctor --models` SHALL also check provider model lists with keys from the environment, cached 24 hours, and models on recent merged PRs. Plain `doctor` SHALL make no network call.
+
+#### Scenario: Tier disagreement
+
+- **WHEN** the policy lists `codex:gpt-6-sol` under `frontier` and the reference lists it under `workhorse`
+- **THEN** doctor warns naming the model and both tiers, `--check` still passes, and the policy file is unchanged
+
+#### Scenario: Unranked host-config model
+
+- **WHEN** a Claude, Codex or Gemini settings file names a model that no tier ranks
+- **THEN** doctor warns naming the model and the file, and skips `inherit` and missing files
+
+#### Scenario: Newer family member from the provider
+
+- **WHEN** `doctor --models` runs with a provider key, the provider serves `gpt-6.2-astra`, and the policy lists only `codex:gpt-6-astra`
+- **THEN** doctor warns that `gpt-6.2-astra` is unlisted beside `gpt-6-astra`, writes the served IDs and no key to `.ateam/models.json`, and a second run within 24 hours makes no request
+
+#### Scenario: No provider key
+
+- **WHEN** `doctor --models` runs with no key for a provider
+- **THEN** that provider is reported `not checked: no key` and the other checks still run
+
