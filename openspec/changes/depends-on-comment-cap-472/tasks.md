@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves the proposal (`Approved-by: Coby Leuschke (2026-11-29) sha256:3cc9c88c9896`).
 
 ## 2. Implementation
 

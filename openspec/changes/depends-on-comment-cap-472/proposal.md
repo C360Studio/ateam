@@ -1,5 +1,5 @@
 # Proposal: depends-on-comment-cap-472
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-29) sha256:3cc9c88c9896
 
 ## Track
 
