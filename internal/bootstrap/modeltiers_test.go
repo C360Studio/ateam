@@ -343,3 +343,82 @@ func TestModelFamily(t *testing.T) {
 		}
 	}
 }
+
+// spec: model-review / Doctor checks the model table
+func TestCheckRecentPRModelsMergeOrder(t *testing.T) {
+	pr := func(n int, model, merged, updated string) map[string]any {
+		m := map[string]any{"number": n, "body": "implemented-by: codex (" + model + ", high)", "updated_at": updated, "merged_at": nil}
+		if merged != "" {
+			m["merged_at"] = merged
+		}
+		return m
+	}
+	for _, tc := range []struct{ provider, path, sizeParam string }{
+		{"github", "/repos/o/r/pulls", "per_page"},
+		{"gitea", "/api/v1/repos/o/r/pulls", "limit"},
+	} {
+		// A full first page of 20 January merges commented on today hides PR #900, merged this morning, on page 2.
+		t.Run(tc.provider+" old merges updated today", func(t *testing.T) {
+			pages := func(page, size int) []map[string]any {
+				if page == 2 {
+					return []map[string]any{pr(900, "gpt-6.2-astra", "2026-11-29T10:00:00Z", "2026-11-29T10:00:00Z")}
+				}
+				var out []map[string]any
+				for i := range size {
+					merged := ""
+					if i < 20 {
+						merged = "2026-01-01T00:00:00Z"
+					}
+					out = append(out, pr(100+i, "gpt-6-sol", merged, "2026-11-29T11:00:00Z"))
+				}
+				return out
+			}
+			status, warnings, requests := runMergeOrder(t, tc.path, tc.sizeParam, tc.provider, pages)
+			if status != "read 20 merged pull requests" || requests != 2 || len(warnings) != 1 || !strings.HasPrefix(warnings[0], "PR #900 names codex:gpt-6.2-astra") {
+				t.Errorf("recent merge omitted: status %q, %d requests, warnings %q", status, requests, warnings)
+			}
+		})
+		// 20 merges this morning, then pull requests last updated before the oldest of them: page 2 cannot hold a
+		// later merge, so the scan stops after one request. One time carries a zone offset, as Gitea may send.
+		t.Run(tc.provider+" proof stops the scan", func(t *testing.T) {
+			pages := func(page, size int) []map[string]any {
+				var out []map[string]any
+				for i := range size {
+					switch {
+					case i == 0:
+						out = append(out, pr(100, "gpt-9-nova", "2026-11-29T12:00:00+02:00", "2026-11-29T10:30:00Z"))
+					case i < 20:
+						out = append(out, pr(100+i, "gpt-6-sol", "2026-11-29T10:00:00Z", "2026-11-29T10:00:00Z"))
+					default:
+						out = append(out, pr(100+i, "gpt-6-sol", "", "2026-11-29T09:00:00Z"))
+					}
+				}
+				return out
+			}
+			status, warnings, requests := runMergeOrder(t, tc.path, tc.sizeParam, tc.provider, pages)
+			if status != "read 20 merged pull requests" || requests != 1 || len(warnings) != 1 || !strings.HasPrefix(warnings[0], "PR #100 names codex:gpt-9-nova") {
+				t.Errorf("status %q, %d requests, warnings %q; want one request and the PR #100 warning", status, requests, warnings)
+			}
+		})
+	}
+}
+
+func runMergeOrder(t *testing.T, path, sizeParam, provider string, pages func(page, size int) []map[string]any) (string, []string, int32) {
+	t.Helper()
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		requests.Add(1)
+		size, _ := strconv.Atoi(r.URL.Query().Get(sizeParam))
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		_ = json.NewEncoder(w).Encode(pages(page, size))
+	}))
+	defer srv.Close()
+	root := t.TempDir()
+	tiersPolicy(t, root, []string{"claude:opus"}, []string{"codex:gpt-6-sol"}, []string{"gemini:gemini-4-hydrogen"})
+	status, warnings := CheckRecentPRModels(context.Background(), root, srv.Client(), ForgeTarget{Provider: provider, BaseURL: srv.URL, Owner: "o", Repo: "r"})
+	return status, warnings, requests.Load()
+}

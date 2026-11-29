@@ -316,15 +316,19 @@ func CheckRecentPRModels(ctx context.Context, root string, client *http.Client, 
 const maxPRPages = 5
 
 type mergedPR struct {
-	Number   int     `json:"number"`
-	Body     string  `json:"body"`
-	MergedAt *string `json:"merged_at"`
+	Number    int     `json:"number"`
+	Body      string  `json:"body"`
+	MergedAt  *string `json:"merged_at"`
+	UpdatedAt string  `json:"updated_at"`
+	merged    time.Time
 }
 
-// listMergedPRs pages through closed pull requests, newest update first, until it holds recentPRCount merged ones,
-// a page comes back short, or maxPRPages is reached (capped). Neither forge lists merged pull requests on their own,
-// and a run of closed-unmerged ones can fill whole pages. The result is sorted by merge time, newest first; a merge
-// updates a pull request, so the most recent merges sit in the pages read.
+// listMergedPRs returns the recentPRCount most recently merged pull requests, newest first. Neither forge lists
+// merged pull requests on their own, so it pages through closed ones, newest update first. Holding recentPRCount
+// merges is not enough to stop: an old merge updated today (a comment) sorts ahead of a merge from this morning.
+// A pull request's update time is never earlier than its merge time, so once the last pull request read was updated
+// before the oldest merge kept, no unread one can have merged later, and the scan stops. A short page also ends it;
+// reaching maxPRPages without either proof sets capped.
 func listMergedPRs(ctx context.Context, client *http.Client, f ForgeTarget, api string) (merged []mergedPR, capped bool, err error) {
 	perPage := 100
 	if f.Provider == "gitea" {
@@ -351,19 +355,34 @@ func listMergedPRs(ctx context.Context, client *http.Client, f ForgeTarget, api 
 		if err := getJSON(client, req, &pulls); err != nil {
 			return nil, false, err
 		}
+		var lastUpdated time.Time
 		for _, pr := range pulls {
-			if pr.MergedAt != nil && *pr.MergedAt != "" {
-				merged = append(merged, pr)
+			// Gitea may answer with a zone offset, so times are parsed rather than compared as text.
+			if u, err := time.Parse(time.RFC3339, pr.UpdatedAt); err == nil {
+				lastUpdated = u
+			} else {
+				lastUpdated = time.Time{} // unknown: no proof from this page
 			}
+			if pr.MergedAt == nil || *pr.MergedAt == "" {
+				continue
+			}
+			m, err := time.Parse(time.RFC3339, *pr.MergedAt)
+			if err != nil {
+				continue
+			}
+			pr.merged = m
+			merged = append(merged, pr)
 		}
-		if len(merged) >= recentPRCount || len(pulls) < perPage {
+		slices.SortStableFunc(merged, func(a, b mergedPR) int { return b.merged.Compare(a.merged) })
+		if len(merged) > recentPRCount {
+			merged = merged[:recentPRCount]
+		}
+		if len(pulls) < perPage {
 			break
 		}
-	}
-	// RFC 3339 UTC timestamps from one forge sort as strings.
-	slices.SortStableFunc(merged, func(a, b mergedPR) int { return strings.Compare(*b.MergedAt, *a.MergedAt) })
-	if len(merged) > recentPRCount {
-		merged = merged[:recentPRCount]
+		if len(merged) == recentPRCount && !lastUpdated.IsZero() && lastUpdated.Before(merged[recentPRCount-1].merged) {
+			break
+		}
 	}
 	return merged, capped, nil
 }
