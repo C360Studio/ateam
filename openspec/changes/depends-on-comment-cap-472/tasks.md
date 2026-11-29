@@ -7,7 +7,7 @@
 ## 2. Implementation
 
 - [x] 2.1 Mark a full comment list unread (premise: `internal/state/forge.go:736-750` sets `CommentsUnread` only when the comments call fails; `parseIssueComments` (`forge.go:354`) returns the count). Accept: an open issue whose `comments` array holds 100 entries gets `CommentsUnread` and `computeNext` returns `NextDepsUnread`; one holding 99 with `Depends on: #1` among them keeps `DependsOn [1]` and is not unread; `task mutate:check` detection for the check removed and for `>= 100` changed to `> 100`. Done: `ghListCommentCap` in `forge.go`; `TestGitHubSyncFullCommentListMarksDependenciesUnread`; `task mutate:check` detection for the check removed, `>=` to `>`, and the cap lowered to 99.
-- [ ] 2.2 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+- [x] 2.2 `task verify`, `ateam doctor --check`, `ateam bench --selftest`. Done at 257e304: all exit 0.
 
 ## 3. Close
 
