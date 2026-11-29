@@ -434,7 +434,7 @@ func (g *gateRun) review(ctx context.Context) (bool, error) {
 	}
 	recSHA := ""
 	if g.findings == 0 {
-		recSHA, err = g.record(ctx, pull, files, lines.reviewer)
+		recSHA, err = g.record(ctx, pull, files, lines.reviewer, lines.run)
 		if err != nil {
 			return false, err
 		}
@@ -517,6 +517,9 @@ func gateContent(content, encoding *string) ([]byte, bool) {
 
 type gateLines struct {
 	reviewer string
+	// run is the description's reviewed-by: run (agent:model:effort) once the
+	// policy exists, "" without one: the run the record must name (#467).
+	run string
 }
 
 // reviewLines checks the implemented-by: and reviewed-by: lines and, once the
@@ -622,11 +625,20 @@ func (g *gateRun) reviewLines(pull gatePull) (gateLines, error) {
 	if g.findings == 0 && hasPolicy {
 		if !checkImpl {
 			g.say("strength: skipped: pull request by a bot names no implemented-by: line, so no implementer run is compared")
+			// The record is still compared with this line's run (#467), so a
+			// group that reads as no run (`codex ( , )`) must not skip that check.
+			if len(gateRuns(first(rev, "reviewed-by:"))) != 1 {
+				g.finding("the reviewed-by: group must hold exactly one model, effort pair, which the review record is compared with", "reviewed-by: "+ragents+" (<model>"+effortHint+")")
+			}
 		} else if err := g.strength(policy, impl, rev, wantline); err != nil {
 			return gateLines{}, err
 		}
 	}
-	return gateLines{reviewer: ragents}, nil
+	lines := gateLines{reviewer: ragents}
+	if runs := gateRuns(first(rev, "reviewed-by:")); hasPolicy && len(runs) > 0 {
+		lines.run = runs[0]
+	}
+	return lines, nil
 }
 
 // strength reads each line's parenthesised group as model, effort pairs and
@@ -687,8 +699,9 @@ func (g *gateRun) strength(policy []byte, impl, rev []string, wantline string) e
 }
 
 // record finds the latest review record comment and fails any later content
-// commit; it returns the recorded commit.
-func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, reviewer string) (string, error) {
+// commit; it returns the recorded commit. When run is set, the record names
+// that run on its reviewed-by: line.
+func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, reviewer, run string) (string, error) {
 	commits, total, err := g.src.commits(ctx, g.pr, pull)
 	if err != nil {
 		return "", err
@@ -718,6 +731,9 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 		return "", nil
 	}
 	recSHA := commits[idx].SHA
+	if run != "" {
+		g.recordRun(recSHA, recBody, run)
+	}
 	// A rejecting record is a finding, not "no record" (#201); the freshness
 	// check below still runs so every reason to re-review is named at once.
 	if what := gateVerdict(recBody); what != "" {
@@ -749,6 +765,31 @@ func (g *gateRun) record(ctx context.Context, pull gatePull, files []gateFile, r
 		}
 	}
 	return recSHA, nil
+}
+
+// recordRun fails a record whose reviewed-by: run is not the description's:
+// strength was compared for the line's run, so the record must be that run's
+// (#467, design D2, D3). The record is the one already chosen, so a mismatch
+// never lets an older record count.
+func (g *gateRun) recordRun(recSHA, body, run string) {
+	want, err := ParseRunSpec(run)
+	if err != nil {
+		// Strength skips a bot's pull request with no implemented-by: line
+		// (#456), so nothing else has read the run.
+		g.finding(fmt.Sprintf("the description's reviewed-by: run cannot be compared with the review record (at %s): %v", recSHA, err), "reviewed-by: <agent> (<model>, <effort>)")
+		return
+	}
+	rec, _ := ParseRecordComment(body)
+	line := "the review record's reviewed-by: " + describe(want) + ", the run the description's reviewed-by: line names"
+	if rec.Agent == "" || rec.Model == "" {
+		g.finding(fmt.Sprintf("the latest review record (at %s) names no reviewed-by: run, and the description's reviewed-by: line names %s; under %s the record names the run that wrote it", recSHA, describe(want), gatePolicy), line)
+		return
+	}
+	got := Run{Provider: rec.Agent, Model: rec.Model, Effort: rec.Effort}
+	if got.Provider != want.Provider || loose(got.Model) != loose(want.Model) || !strings.EqualFold(got.Effort, want.Effort) {
+		g.finding(fmt.Sprintf("the latest review record (at %s) names reviewed-by: %s, and the description's reviewed-by: line names %s; strength was compared for the line's run, not the record's", recSHA, describe(got), describe(want)),
+			line+", or a description line naming the record's run")
+	}
 }
 
 // flakes is the known-flake check, the last step of a pull-request run.
@@ -795,13 +836,14 @@ func (g *gateRun) flakes(ctx context.Context, failed bool) error {
 
 // gateIsDoc reports a document name: it ends in .md, or starts with openspec/
 // and ends in .yml, .yaml, or .json, and is not under .claude/agents/,
-// .agents/contracts/, or .agents/skills/review-pr/. Every other name is code:
+// .agents/contracts/, .agents/skills/review-pr/, or .claude/skills/review-pr/
+// (the adapter Claude loads for /review-pr, #467). Every other name is code:
 // the reviewer's instructions need a review like the contract does (#325).
 func gateIsDoc(name string) bool {
 	doc := strings.HasSuffix(name, ".md") ||
 		(strings.HasPrefix(name, "openspec/") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")))
 	return doc && !strings.HasPrefix(name, ".claude/agents/") && !strings.HasPrefix(name, ".agents/contracts/") &&
-		!strings.HasPrefix(name, ".agents/skills/review-pr/")
+		!strings.HasPrefix(name, ".agents/skills/review-pr/") && !strings.HasPrefix(name, ".claude/skills/review-pr/")
 }
 
 // gateNames lists every name and previous name once, sorted.

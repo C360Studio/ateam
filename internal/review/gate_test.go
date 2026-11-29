@@ -77,6 +77,20 @@ type gateWorld struct {
 	// headChecks are job results at head: GitHub check runs, Gitea commit
 	// statuses with the context "Merge check / <name> (pull_request)".
 	headChecks []worldCheck
+	// policy, when set, is the review policy file's content (#467).
+	policy string
+}
+
+// worldPolicy writes w.policy and returns its path, or a missing file's path.
+func worldPolicy(t *testing.T, w gateWorld) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "review-policy.json")
+	if w.policy != "" {
+		if err := os.WriteFile(path, []byte(w.policy), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
 }
 
 // worldCheck is one job result; an empty conclusion is still running.
@@ -252,7 +266,7 @@ func runGitHub(t *testing.T, w gateWorld) (int, string) {
 	}
 	bases := writeGHAnswers(t, dir, w, answers, errs)
 	var out bytes.Buffer
-	code := Gate(context.Background(), &out, ForgeConfig{Provider: "github"}, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: filepath.Join(dir, "no-policy.json"), Checks: w.checks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
+	code := Gate(context.Background(), &out, ForgeConfig{Provider: "github"}, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.checks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
 	if w.calls != nil {
 		for argv, base := range bases {
 			if b, err := os.ReadFile(base + ".calls"); err == nil {
@@ -480,7 +494,7 @@ func runGitea(t *testing.T, w gateWorld) (int, string) {
 	srv := giteaServer(t, w)
 	var out bytes.Buffer
 	cfg := ForgeConfig{Provider: "gitea", BaseURL: srv.URL, Owner: gateOwner, Repo: gateRepo, Token: gateToken}
-	code := Gate(context.Background(), &out, cfg, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: filepath.Join(t.TempDir(), "no-policy.json"), Checks: w.giteaChecks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
+	code := Gate(context.Background(), &out, cfg, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.giteaChecks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
 	// Messages name API paths, never the forge host (owner ruling 6 on #143).
 	if host := strings.TrimPrefix(srv.URL, "http://"); strings.Contains(out.String(), host) {
 		t.Errorf("gitea output names the forge host %s\n%s", host, out.String())
@@ -1231,6 +1245,77 @@ func TestGateRetryStopsOnContext(t *testing.T) {
 	err := gateRetry(ctx, func() error { calls++; return errors.New("HTTP 500") }, func(error) bool { return true })
 	if err == nil || calls != 1 {
 		t.Fatalf("gateRetry = %v after %d calls, want the error after 1", err, calls)
+	}
+}
+
+// spec: model-review / Review record run and the Claude review-pr adapter
+func TestGateRecordRun(t *testing.T) {
+	// The policy ranks codex:gpt-6-astra at frontier with high in the high band;
+	// the expected lines are the #467 reproduction and the D1-D3 wording.
+	const policy = `{"version":1,
+"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"],"workhorse":["codex:gpt-5.4"],"light":[]},
+"effort_bands":{"claude":{"low":["low"],"mid":["medium"],"high":["high","xhigh"]},"codex":{"low":["low"],"mid":["medium"],"high":["high","xhigh"]},"gemini":{"low":["low"],"mid":["medium"],"high":["high"]}}}`
+	const body = "implemented-by: claude (opus, high)\nreviewed-by: codex (gpt-6-astra, high)\n"
+	record := func(line string) string { return line + "\nReviewed at " + shaA[:7] + "\nVerdict: APPROVE" }
+	const differs = "the latest review record (at " + shaA + ") names reviewed-by: "
+	const noRun = "the latest review record (at " + shaA + ") names no reviewed-by: run, and the description's reviewed-by: line names codex (gpt-6-astra, high)"
+	for _, tc := range []struct {
+		name  string
+		world func(w *gateWorld)
+		want  forgeWant
+	}{
+		{"record names the line's run, case and spaces folded", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex (GPT-6 Astra, High)")} },
+			forgeWant{0, []string{"strength: pass", "merge-check: ok"}}},
+		{"record by a weaker run than the line claims (#467)", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex (gpt-5.4, low)")} },
+			forgeWant{1, []string{differs + "codex (gpt-5.4, low), and the description's reviewed-by: line names codex (gpt-6-astra, high)"}}},
+		{"same model, another effort in the same band", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex (gpt-6-astra, xhigh)")} },
+			forgeWant{1, []string{differs + "codex (gpt-6-astra, xhigh)"}}},
+		{"record names no run", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex")} },
+			forgeWant{1, []string{noRun}}},
+		{"heading-only record", func(w *gateWorld) { w.comments = []string{record("### Independent Cross-Agent Review")} },
+			forgeWant{1, []string{noRun}}},
+		{"a later mismatching record is not passed over for an older match", func(w *gateWorld) {
+			w.comments = []string{record("reviewed-by: codex (gpt-6-astra, high)"), record("reviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a quoted run is not the record's (#457)", func(w *gateWorld) {
+			w.comments = []string{record("> reviewed-by: codex (gpt-6-astra, high)\nreviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a bot's pull request is compared too", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt-6-astra, high)\n", []string{record("reviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a bot's line whose group reads as no run (review round 1)", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex ( , )\n", []string{record("reviewed-by: codex")}
+		}, forgeWant{1, []string{"the reviewed-by: group must hold exactly one model, effort pair, which the review record is compared with"}}},
+		{"a bot's line with two runs", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt-6-astra, high, gpt-5.4, low)\n", []string{record("reviewed-by: codex (gpt-6-astra, high)")}
+		}, forgeWant{1, []string{"the reviewed-by: group must hold exactly one model, effort pair"}}},
+		{"a bot's line whose run cannot be read", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt:6, high)\n", []string{record("reviewed-by: codex (gpt-6-astra, high)")}
+		}, forgeWant{1, []string{"the description's reviewed-by: run cannot be compared with the review record (at " + shaA + ")"}}},
+		{"without a policy the line's run is not compared", func(w *gateWorld) {
+			w.policy, w.comments = "", []string{record("reviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{0, []string{"merge-check: ok"}}},
+		{"the Claude review-pr adapter is code", func(w *gateWorld) {
+			w.policy, w.files, w.comments = "", []string{".claude/skills/review-pr/SKILL.md"}, nil
+		},
+			forgeWant{1, []string{"code file: .claude/skills/review-pr/SKILL.md", "no review record comment names reviewed-by: codex"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := healthyWorld()
+			w.body, w.policy = body, policy
+			tc.world(&w)
+			for forge, run := range map[string]func(*testing.T, gateWorld) (int, string){"github": runGitHub, "gitea": runGitea} {
+				code, out := run(t, w)
+				if code != tc.want.code {
+					t.Errorf("%s: exit %d, want %d\n%s", forge, code, tc.want.code, out)
+				}
+				for _, l := range tc.want.lines {
+					if !strings.Contains(out, l) {
+						t.Errorf("%s: output lacks %q\n%s", forge, l, out)
+					}
+				}
+			}
+		})
 	}
 }
 
