@@ -6,7 +6,7 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 Raise the comment-call cap (premise: `internal/state/forge.go:682` sets `ghCommentTimeout = 2500 * time.Millisecond`; `ghCommentBudget` (`forge.go:688-694`) returns `min(time.Until(deadline)/2, ghCommentTimeout)`; pickup syncs each forge under 10 s (`internal/state/state.go:2678`)). Accept: under a 10 s deadline the budget is between 4.9 and 5 s; a fake `gh` whose comments call sleeps 3 s under a 10 s deadline yields an open issue with its `Depends on:` read and `CommentsUnread` false; `task mutate:check` detection with the cap set back to 2.5 s.
+- [x] 2.1 Raise the comment-call cap (premise: `internal/state/forge.go:682` sets `ghCommentTimeout = 2500 * time.Millisecond`; `ghCommentBudget` (`forge.go:688-694`) returns `min(time.Until(deadline)/2, ghCommentTimeout)`; pickup syncs each forge under 10 s (`internal/state/state.go:2678`)). Accept: under a 10 s deadline the budget is between 4.9 and 5 s; a fake `gh` whose comments call sleeps 3 s under a 10 s deadline yields an open issue with its `Depends on:` read and `CommentsUnread` false; `task mutate:check` detection with the cap set back to 2.5 s.
 - [ ] 2.2 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
 
 ## 3. Close

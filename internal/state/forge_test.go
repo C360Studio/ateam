@@ -543,11 +543,40 @@ func TestGitHubCommentBudgetIsHalfTheParentDeadline(t *testing.T) {
 	if got := ghCommentBudget(ctx); got < 1400*time.Millisecond || got > 1500*time.Millisecond {
 		t.Fatalf("budget under a 3s deadline = %v, want about 1.5s", got)
 	}
-	// A long deadline must not stretch a hung call: the UI syncs under 10s.
-	long, cancelLong := context.WithTimeout(context.Background(), 10*time.Second)
+	// Pickup and the UI sync each forge under 10s: the call gets about 5s, enough for a 78-issue repository's 2.6s
+	// call that the 2.5s cap before #507 cut off.
+	pickup, cancelPickup := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelPickup()
+	if got := ghCommentBudget(pickup); got < 4900*time.Millisecond || got > 5*time.Second {
+		t.Fatalf("budget under a 10s deadline = %v, want about 5s", got)
+	}
+	// A long deadline must not stretch a hung call: ateam state sync runs under 20s.
+	long, cancelLong := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancelLong()
-	if got := ghCommentBudget(long); got != ghCommentTimeout {
-		t.Fatalf("budget under a 10s deadline = %v, want the ghCommentTimeout cap %v", got, ghCommentTimeout)
+	if got := ghCommentBudget(long); got != 5*time.Second {
+		t.Fatalf("budget under a 20s deadline = %v, want the 5s cap", got)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
+func TestGitHubSyncReadsA3sCommentsCallUnderThePickupDeadline(t *testing.T) {
+	// semengine's open-issues-with-comments call takes about 2.6s (#507). One taking 3s under pickup's 10s deadline must
+	// be read with its Depends on: line, not dropped to the comment-free fallback that marks every issue unread. The
+	// real ghCommentTimeout is left in place: the 2.5s cap before #507 fails this test.
+	installForgeCLI(t, "gh", `case "$*" in
+*"issue list --state open"*comments*) sleep 3; printf '[{"number":2,"title":"two","state":"OPEN","body":"","comments":[{"body":"Depends on: #1"}]}]'; exit 0;;
+*"issue list --state open"*) printf '[{"number":2,"title":"two","state":"OPEN","body":""}]'; exit 0;;
+esac
+printf '[]'
+`)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cards, err := SyncForgeBoard(ctx, t.TempDir(), ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 1 || cards[0].CommentsUnread || !reflect.DeepEqual(cards[0].DependsOn, []int{1}) {
+		t.Fatalf("cards = %+v, want issue #2 read with DependsOn [1]", cards)
 	}
 }
 
