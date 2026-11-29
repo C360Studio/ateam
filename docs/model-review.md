@@ -69,6 +69,8 @@ The operator starts the native client with the indicated exact model and effort.
 
 After installing a newer ATeam binary, run `ateam init` without `--force` and inspect its diff, then run `ateam doctor --check`. Initialization adds missing canonical contracts and preserves existing files; it does not migrate custom instructions or enable model review. Do not use `--force` as a general repair command: it overwrites generated files.
 
+`model_tiers` goes stale as providers ship models, and nothing else tells you: a model in no tier passes the merge gate only as unranked, and a model in the wrong tier passes as that tier. `ateam doctor` warns when your tiers disagree with ateam's reference table or lack its entries, and when a host settings file names a model no tier ranks. Run `ateam doctor --models` after a provider release: it lists each provider's models with the key in your environment and warns on a newer member of a family you list (`gpt-6.2-astra` beside `codex:gpt-6-astra`) and on a listed ID the provider no longer serves, which can be a model offered only through a subscription client. The result is cached in `.ateam/models.json` for 24 hours; delete the file to ask again. Doctor never edits the policy: fix it in a gate-approved pull request (#505).
+
 | Symptom | Resolution |
 | --- | --- |
 | Missing or drifted canonical contract, even without policy | Use `ateam init` to add missing contracts. For existing customized contracts, reconcile the canonical obligations explicitly while retaining project additions; doctor does not repair them. |
