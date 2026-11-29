@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -104,7 +105,13 @@ func reviewCompare(root string, args []string) int {
 		}
 		reviewers = runSpecs{run}
 	}
-	data, err := readReviewFile(filepath.Join(root, ".agents", "review-policy.json"))
+	data, source, differs, err := readRankingPolicy(root)
+	if source != "" {
+		fmt.Println("compare: policy: " + source)
+	}
+	if differs {
+		fmt.Println("compare: note: this checkout's .agents/review-policy.json differs from the default branch's; ruling by the default branch's, which the merge check reads")
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Println("compare: skipped: no policy")
 		if len(recordFindings) > 0 {
@@ -151,6 +158,27 @@ func readImplementationRecord(path string) (review.Run, bool, []string, error) {
 	}
 	run, ok, findings := review.CheckImplementationRecord(record, approval)
 	return run, ok, findings, nil
+}
+
+// readRankingPolicy returns the review policy compare and request rank runs by (#509): the default branch's
+// committed copy, which the merge check judges by once the branch merges, so a claim branch cut before a policy
+// change gets main's answer. Only when no default-branch ref resolves is the checkout's file read. source names
+// what was read ("" when git failed), differs reports a checkout file whose bytes are not the branch copy's, and
+// a policy missing from the source is os.ErrNotExist.
+func readRankingPolicy(root string) (data []byte, source string, differs bool, err error) {
+	local, localErr := readReviewFile(filepath.Join(root, ".agents", "review-policy.json"))
+	bp, err := state.DefaultBranchPolicy(context.Background(), root)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if bp == nil {
+		return local, "working tree", false, localErr
+	}
+	source = bp.Ref + " (" + bp.Commit[:12] + ")"
+	if bp.Data == nil {
+		return nil, source, false, os.ErrNotExist
+	}
+	return bp.Data, source, localErr == nil && !bytes.Equal(local, bp.Data), nil
 }
 
 func readReviewFile(path string) ([]byte, error) {

@@ -175,7 +175,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		return 2
 	}
 	var policy review.Policy
-	data, err := readReviewFile(filepath.Join(root, ".agents", "review-policy.json"))
+	data, _, _, err := readRankingPolicy(root)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:

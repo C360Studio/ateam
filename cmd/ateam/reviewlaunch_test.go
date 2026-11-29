@@ -824,3 +824,42 @@ func TestReviewRequestRoundsStopScopesForge(t *testing.T) {
 		})
 	}
 }
+
+// spec: model-review / Compare and request read the default branch's policy
+func TestReviewRequestRanksByDefaultBranchPolicy(t *testing.T) {
+	prev := readPullBody
+	readPullBody = func(context.Context, string, int) (string, string, error) {
+		return "", "fedcba9876543210fedcba9876543210fedcba98", nil
+	}
+	defer func() { readPullBody = prev }()
+	tiers := func(codex string) string {
+		return `{"version":1,"cross_provider":true,"review_launch":"manual","model_tiers":{"frontier":["claude:opus","` + codex + `","gemini:gemini-4-argon"]},` +
+			`"effort_bands":{"claude":{"high":["high"]},"codex":{"high":["xhigh"]},"gemini":{"high":["high"]}}}`
+	}
+	root := t.TempDir()
+	gitRun(t, root, "init", "-q", "-b", "main")
+	writeLaunchFile(t, root, ".agents/review-policy.json", tiers("codex:gpt-6-astra"))
+	gitRun(t, root, "add", ".agents/review-policy.json")
+	gitRun(t, root, "commit", "-q", "-m", "stale policy")
+	old := gitRun(t, root, "rev-parse", "HEAD")
+	writeLaunchFile(t, root, ".agents/review-policy.json", tiers("codex:gpt-6.2-astra"))
+	gitRun(t, root, "commit", "-q", "-am", "rank the new astra")
+	gitRun(t, root, "checkout", "-q", "-b", "claude/stale", old)
+	var out bytes.Buffer
+	rec := &recorder{}
+	args := []string{"--implementer", "claude:opus:high", "42"}
+	if code := reviewRequest(context.Background(), root, args, envOf(nil), &out, rec.run); code != 0 {
+		t.Fatalf("exit %d, want 0\n%s", code, out.String())
+	}
+	var spec launchSpec
+	if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+		t.Fatalf("output is not one JSON object: %v\n%s", err, out.String())
+	}
+	var eligible []string
+	for _, c := range spec.Eligible {
+		eligible = append(eligible, c.Agent+":"+c.Model+":"+c.Effort)
+	}
+	if want := []string{"codex:gpt-6.2-astra:xhigh", "gemini:gemini-4-argon:high"}; !reflect.DeepEqual(eligible, want) {
+		t.Fatalf("eligible = %v, want main's ranking %v", eligible, want)
+	}
+}
