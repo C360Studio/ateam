@@ -15,4 +15,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: merge `main`, archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so; ask the owner for `gate-change-approved` on the live head last.
+- [x] 3.1 After the approving review record: merge `main`, archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so; ask the owner for `gate-change-approved` on the live head last.
