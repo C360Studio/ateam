@@ -649,7 +649,7 @@ func statusIsDoc(name string) bool {
 	doc := strings.HasSuffix(name, ".md") ||
 		(strings.HasPrefix(name, "openspec/") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")))
 	return doc && !strings.HasPrefix(name, ".claude/agents/") && !strings.HasPrefix(name, ".agents/contracts/") &&
-		!strings.HasPrefix(name, ".agents/skills/review-pr/")
+		!strings.HasPrefix(name, ".agents/skills/review-pr/") && !strings.HasPrefix(name, ".claude/skills/review-pr/")
 }
 
 // statusPublishLimit caps concurrent PR publications in a sync, as giteaCommentFetchLimit caps comment reads.

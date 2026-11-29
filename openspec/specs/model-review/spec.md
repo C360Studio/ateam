@@ -350,3 +350,94 @@ The reviewer contract SHALL define the findings that block approval and require 
 #### Scenario: Fenced line ignored
 - **WHEN** the only continue line sits inside a code fence
 - **THEN** it does not lift the stop
+
+### Requirement: Every implementing run on the implemented-by line
+
+The merge check SHALL read every `<agent> (<model>, <effort>)` group on the `implemented-by:` line as implementing runs, the first at the line start, and SHALL compare the reviewer with each of them. An agent named on the line without its own group SHALL be a finding. When the policy sets `cross_provider: true`, the reviewer SHALL be an agent that none of the groups names. `ateam review request` SHALL read the line the same way.
+
+#### Scenario: Two implementing agents
+
+- **WHEN** the description says `implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)` and `reviewed-by: claude (sonnet, low)`
+- **THEN** the merge check fails: under `cross_provider: true` naming claude as an implementing agent and gemini as the one to review, and without it naming the reviewer as weaker than codex's run
+
+#### Scenario: Agent named without its run
+
+- **WHEN** the `implemented-by:` line names an agent outside every `(<model>, <effort>)` group, as in `claude (opus, high) with codex`
+- **THEN** the merge check fails naming that agent and the group it needs
+
+#### Scenario: No agent left to review
+
+- **WHEN** the policy sets `cross_provider: true` and the `implemented-by:` line names claude, codex and gemini
+- **THEN** the merge check fails saying no agent other than the implementing ones can review
+
+#### Scenario: Request reads every run
+
+- **WHEN** `ateam review request` reads a description naming claude and codex runs under `cross_provider: true`
+- **THEN** `eligible` lists only gemini models not below either run's tier, at the higher band
+
+### Requirement: Bot-authored pull requests
+
+A pull request the forge types as authored by a bot (`user.type` `Bot`) SHALL be excused only from carrying an `implemented-by:` line. When its description carries one, the merge check SHALL apply every check it applies to any author: format findings, strength once the policy exists, and the different-agent rule under `cross_provider: true`. Without the line it SHALL still need `reviewed-by:` and a review record, and under a policy the check SHALL print that strength was skipped.
+
+#### Scenario: Bot names a weaker reviewer
+
+- **WHEN** a bot-authored pull request says `implemented-by: claude (opus, high)` and `reviewed-by: claude (haiku, low)` under a tiers policy
+- **THEN** the merge check fails naming the reviewer as weaker than the implementing run, or, when the policy sets `cross_provider: true`, naming claude as an implementing agent another agent must review
+
+#### Scenario: Bot names no implementer
+
+- **WHEN** a bot-authored pull request has no `implemented-by:` line, one valid `reviewed-by:` line and a review record, under a policy
+- **THEN** the merge check reports no review finding and prints that the strength comparison was skipped
+
+#### Scenario: Bot line without a model
+
+- **WHEN** a bot-authored pull request says `implemented-by: claude` with no model
+- **THEN** the merge check fails asking for the implementing model, as for any author
+
+### Requirement: Quoted dissent and malformed later records
+
+The merge check SHALL NOT read a line whose first non-blank character is `>` when it identifies a review record's agent, designated commit, verdict, model or effort; pickup and `ateam review notify` SHALL read records the same way. A comment later than the chosen record that names the reviewer on a `reviewed-by:` line or the review heading and carries a `Verdict:` line, quoted or not, yet is not a record by the reviewer designating one pull request commit, SHALL be a finding.
+
+#### Scenario: Quoted dissent keeps the rejection
+
+- **WHEN** a codex record with `Verdict: APPROVE` at the head is followed by a codex record with `Verdict: REQUEST CHANGES` at the head that quotes `> reviewed-by: gemini (…)` and `> Verdict: APPROVE`
+- **THEN** the merge check fails naming `Verdict: REQUEST CHANGES` on GitHub and Gitea
+
+#### Scenario: Quoted older head
+
+- **WHEN** the later rejecting record quotes `> Head: <an older commit of the pull request>`
+- **THEN** the merge check fails naming `Verdict: REQUEST CHANGES`
+
+#### Scenario: Malformed later record
+
+- **WHEN** a comment after the chosen record names `reviewed-by: codex` and has a `Verdict:` line but names a second agent unquoted, designates two commits, or designates a commit outside the pull request
+- **THEN** the merge check fails naming that comment and why it is not a record
+
+#### Scenario: Quoting approval passes
+
+- **WHEN** the latest record approves the head and quotes another reviewer's rejection as dissent
+- **THEN** the merge check accepts it
+
+### Requirement: Review record run and the Claude review-pr adapter
+
+The merge check SHALL classify a path under `.claude/skills/review-pr/` as code, as it does `.agents/skills/review-pr/`. When the review policy exists, the merge check SHALL fail unless the chosen review record's `reviewed-by:` run names the same model and effort as the pull request description's `reviewed-by:` run, and SHALL fail a chosen record that names no run.
+
+#### Scenario: Claude adapter edit is code
+
+- **WHEN** a pull request changes only `.claude/skills/review-pr/SKILL.md`
+- **THEN** the merge check names it a code file and requires a review record on GitHub and Gitea
+
+#### Scenario: Record run differs from the description
+
+- **WHEN** the policy exists, the description says `reviewed-by: codex (gpt-6-astra, high)` and the record at the head says `reviewed-by: codex (gpt-5.4, low)`
+- **THEN** the merge check fails naming both runs on GitHub and Gitea
+
+#### Scenario: Record names no run
+
+- **WHEN** the policy exists and the chosen record is `reviewed-by: codex` with no group, or only the review heading
+- **THEN** the merge check fails naming the run the record must carry
+
+#### Scenario: Matching record passes
+
+- **WHEN** the record says `reviewed-by: codex (GPT-6 Astra, High)` and the description `reviewed-by: codex (gpt-6-astra, high)`
+- **THEN** the run check passes

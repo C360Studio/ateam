@@ -77,6 +77,20 @@ type gateWorld struct {
 	// headChecks are job results at head: GitHub check runs, Gitea commit
 	// statuses with the context "Merge check / <name> (pull_request)".
 	headChecks []worldCheck
+	// policy, when set, is the review policy file's content (#467).
+	policy string
+}
+
+// worldPolicy writes w.policy and returns its path, or a missing file's path.
+func worldPolicy(t *testing.T, w gateWorld) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "review-policy.json")
+	if w.policy != "" {
+		if err := os.WriteFile(path, []byte(w.policy), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
 }
 
 // worldCheck is one job result; an empty conclusion is still running.
@@ -252,7 +266,7 @@ func runGitHub(t *testing.T, w gateWorld) (int, string) {
 	}
 	bases := writeGHAnswers(t, dir, w, answers, errs)
 	var out bytes.Buffer
-	code := Gate(context.Background(), &out, ForgeConfig{Provider: "github"}, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: filepath.Join(dir, "no-policy.json"), Checks: w.checks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
+	code := Gate(context.Background(), &out, ForgeConfig{Provider: "github"}, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.checks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
 	if w.calls != nil {
 		for argv, base := range bases {
 			if b, err := os.ReadFile(base + ".calls"); err == nil {
@@ -480,7 +494,7 @@ func runGitea(t *testing.T, w gateWorld) (int, string) {
 	srv := giteaServer(t, w)
 	var out bytes.Buffer
 	cfg := ForgeConfig{Provider: "gitea", BaseURL: srv.URL, Owner: gateOwner, Repo: gateRepo, Token: gateToken}
-	code := Gate(context.Background(), &out, cfg, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: filepath.Join(t.TempDir(), "no-policy.json"), Checks: w.giteaChecks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
+	code := Gate(context.Background(), &out, cfg, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.giteaChecks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
 	// Messages name API paths, never the forge host (owner ruling 6 on #143).
 	if host := strings.TrimPrefix(srv.URL, "http://"); strings.Contains(out.String(), host) {
 		t.Errorf("gitea output names the forge host %s\n%s", host, out.String())
@@ -887,6 +901,99 @@ func TestGateVerdict(t *testing.T) {
 	}
 }
 
+// spec: model-review / Quoted dissent and malformed later records
+// spec: openspec/specs/harness/spec.md#Requirement: Merge check requires an approving review verdict
+func TestGateQuotedRecord(t *testing.T) {
+	// #457: a later record quoting dissent keeps its own verdict, and a later
+	// comment naming the reviewer and a verdict never drops out silently.
+	contentCommit := worldCommit{sha: shaContent, message: "fix: adjust script", parents: []string{shaA}, files: []string{"scripts/x.sh"}}
+	record := func(sha, rest string) string {
+		return "reviewed-by: codex (gpt-6, high)\nReviewed at " + sha[:7] + "\n" + rest
+	}
+	rejected := "review finding: the latest review record (at " + shaContent + ") says Verdict: REQUEST CHANGES"
+	malformed := func(n, of int, why string) string {
+		return fmt.Sprintf("review finding: comment %d of %d, after the review record at %s, names reviewed-by: codex and a Verdict: line but is not a review record: %s", n, of, shaContent, why)
+	}
+	const notRecord = "is not a review record"
+	const twoCommits = "it designates more than one commit, or one that is not exactly one commit of this pull request"
+	approve := record(shaContent, "Verdict: APPROVE")
+	for _, tc := range []struct {
+		name     string
+		comments []string
+		code     int
+		want     []string
+		without  []string
+	}{
+		{name: "quoted dissent keeps the rejection",
+			comments: []string{approve, record(shaContent, "Verdict: REQUEST CHANGES\nDissent:\n> reviewed-by: gemini (gemini-3-pro, high)\n> Verdict: APPROVE")},
+			code:     1, want: []string{rejected}, without: []string{notRecord}},
+		{name: "quoted older head",
+			comments: []string{approve, record(shaContent, "Verdict: REQUEST CHANGES\n> Head: "+shaA[:7])},
+			code:     1, want: []string{rejected}, without: []string{notRecord}},
+		{name: "quoting approval passes",
+			comments: []string{record(shaA, "Verdict: REQUEST CHANGES"), record(shaContent, "Verdict: APPROVE\n> reviewed-by: gemini (gemini-3-pro, high)\n> Head: "+shaA[:7]+"\n> Verdict: REQUEST CHANGES")},
+			code:     0, want: []string{"reviewing agent: codex (record at " + shaContent + ")", "merge-check: ok"}},
+		{name: "second agent unquoted",
+			comments: []string{approve, record(shaContent, "reviewed-by: gemini (gemini-3-pro, high)\nVerdict: REQUEST CHANGES")},
+			code:     1, want: []string{malformed(2, 2, "outside quotations and code fences it names more than one reviewing agent, or none")}},
+		{name: "two designated commits",
+			comments: []string{approve, record(shaContent, "Head: "+shaA[:7]+"\nVerdict: REQUEST CHANGES")},
+			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "commit outside the pull request",
+			comments: []string{approve, record(shaMainTip, "Verdict: REQUEST CHANGES"), "thanks"},
+			code:     1, want: []string{malformed(2, 3, twoCommits)}},
+		{name: "no designated commit",
+			comments: []string{approve, "reviewed-by: codex (gpt-6, high)\nVerdict: REQUEST CHANGES"},
+			code:     1, want: []string{malformed(2, 2, "it designates no reviewed commit outside quotations and code fences")}},
+		{name: "quoted own reviewer line",
+			comments: []string{approve, "> reviewed-by: codex (gpt-6, high)\nReviewed at " + shaContent[:7] + "\nVerdict: REQUEST CHANGES"},
+			code:     1, want: []string{malformed(2, 2, "outside quotations and code fences it names more than one reviewing agent, or none")}},
+		{name: "quoted verdict in a malformed comment",
+			comments: []string{approve, record(shaContent, "Head: "+shaA[:7]+"\n> > Verdict: REQUEST CHANGES")},
+			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "another agent's record quoting the reviewer",
+			comments: []string{approve, "reviewed-by: gemini (gemini-3-pro, high)\nReviewed at " + shaContent[:7] + "\nVerdict: REQUEST CHANGES\n> reviewed-by: codex (gpt-6, high)"},
+			code:     1, want: []string{malformed(2, 2, "outside quotations and code fences it is a record by gemini")}},
+		{name: "anonymous heading with two commits",
+			comments: []string{approve, "### Independent Cross-Agent Review\nReviewed at " + shaContent[:7] + "\nHead: " + shaA[:7] + "\nVerdict: REQUEST CHANGES"},
+			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "later handoff without a verdict",
+			comments: []string{approve, "Constraints: implemented-by: claude (opus, high); reviewed-by: codex (gpt-6, high). Head: " + shaA[:7]},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+		{name: "later fenced record",
+			comments: []string{approve, "```\n" + record(shaA, "Head: "+shaContent[:7]+"\nVerdict: REQUEST CHANGES") + "\n```"},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+		{name: "malformed comment before the record",
+			comments: []string{record(shaContent, "Head: "+shaA[:7]+"\nVerdict: REQUEST CHANGES"), approve},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+		{name: "later record by another agent",
+			comments: []string{approve, "reviewed-by: gemini (gemini-3-pro, high)\nReviewed at " + shaContent[:7] + "\nVerdict: REQUEST CHANGES"},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := healthyWorld()
+			w.commits = append(w.commits, contentCommit)
+			w.comments = tc.comments
+			for forge, run := range map[string]func(*testing.T, gateWorld) (int, string){"github": runGitHub, "gitea": runGitea} {
+				code, out := run(t, w)
+				if code != tc.code {
+					t.Errorf("%s: exit %d, want %d\n%s", forge, code, tc.code, out)
+				}
+				for _, l := range tc.want {
+					if !strings.Contains(out, l) {
+						t.Errorf("%s: output lacks %q\n%s", forge, l, out)
+					}
+				}
+				for _, l := range tc.without {
+					if strings.Contains(out, l) {
+						t.Errorf("%s: output has %q\n%s", forge, l, out)
+					}
+				}
+			}
+		})
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Merge check notes an unapproved OpenSpec change
 // spec: harness / Judge approvals under the hold-my-beer opt-in
 func TestGateApprovalNote(t *testing.T) {
@@ -1138,5 +1245,248 @@ func TestGateRetryStopsOnContext(t *testing.T) {
 	err := gateRetry(ctx, func() error { calls++; return errors.New("HTTP 500") }, func(error) bool { return true })
 	if err == nil || calls != 1 {
 		t.Fatalf("gateRetry = %v after %d calls, want the error after 1", err, calls)
+	}
+}
+
+// spec: model-review / Review record run and the Claude review-pr adapter
+func TestGateRecordRun(t *testing.T) {
+	// The policy ranks codex:gpt-6-astra at frontier with high in the high band;
+	// the expected lines are the #467 reproduction and the D1-D3 wording.
+	const policy = `{"version":1,
+"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"],"workhorse":["codex:gpt-5.4"],"light":[]},
+"effort_bands":{"claude":{"low":["low"],"mid":["medium"],"high":["high","xhigh"]},"codex":{"low":["low"],"mid":["medium"],"high":["high","xhigh"]},"gemini":{"low":["low"],"mid":["medium"],"high":["high"]}}}`
+	const body = "implemented-by: claude (opus, high)\nreviewed-by: codex (gpt-6-astra, high)\n"
+	record := func(line string) string { return line + "\nReviewed at " + shaA[:7] + "\nVerdict: APPROVE" }
+	const differs = "the latest review record (at " + shaA + ") names reviewed-by: "
+	const noRun = "the latest review record (at " + shaA + ") names no reviewed-by: run, and the description's reviewed-by: line names codex (gpt-6-astra, high)"
+	for _, tc := range []struct {
+		name  string
+		world func(w *gateWorld)
+		want  forgeWant
+	}{
+		{"record names the line's run, case and spaces folded", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex (GPT-6 Astra, High)")} },
+			forgeWant{0, []string{"strength: pass", "merge-check: ok"}}},
+		{"record by a weaker run than the line claims (#467)", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex (gpt-5.4, low)")} },
+			forgeWant{1, []string{differs + "codex (gpt-5.4, low), and the description's reviewed-by: line names codex (gpt-6-astra, high)"}}},
+		{"same model, another effort in the same band", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex (gpt-6-astra, xhigh)")} },
+			forgeWant{1, []string{differs + "codex (gpt-6-astra, xhigh)"}}},
+		{"record names no run", func(w *gateWorld) { w.comments = []string{record("reviewed-by: codex")} },
+			forgeWant{1, []string{noRun}}},
+		{"heading-only record", func(w *gateWorld) { w.comments = []string{record("### Independent Cross-Agent Review")} },
+			forgeWant{1, []string{noRun}}},
+		{"a later mismatching record is not passed over for an older match", func(w *gateWorld) {
+			w.comments = []string{record("reviewed-by: codex (gpt-6-astra, high)"), record("reviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a quoted run is not the record's (#457)", func(w *gateWorld) {
+			w.comments = []string{record("> reviewed-by: codex (gpt-6-astra, high)\nreviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a bot's pull request is compared too", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt-6-astra, high)\n", []string{record("reviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{1, []string{differs + "codex (gpt-5.4, low)"}}},
+		{"a bot's line whose group reads as no run (review round 1)", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex ( , )\n", []string{record("reviewed-by: codex")}
+		}, forgeWant{1, []string{"the reviewed-by: group must hold exactly one model, effort pair, which the review record is compared with"}}},
+		{"a bot's line with two runs", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt-6-astra, high, gpt-5.4, low)\n", []string{record("reviewed-by: codex (gpt-6-astra, high)")}
+		}, forgeWant{1, []string{"the reviewed-by: group must hold exactly one model, effort pair"}}},
+		{"a bot's line whose run cannot be read", func(w *gateWorld) {
+			w.bot, w.body, w.comments = true, "reviewed-by: codex (gpt:6, high)\n", []string{record("reviewed-by: codex (gpt-6-astra, high)")}
+		}, forgeWant{1, []string{"the description's reviewed-by: run cannot be compared with the review record (at " + shaA + ")"}}},
+		{"without a policy the line's run is not compared", func(w *gateWorld) {
+			w.policy, w.comments = "", []string{record("reviewed-by: codex (gpt-5.4, low)")}
+		}, forgeWant{0, []string{"merge-check: ok"}}},
+		{"the Claude review-pr adapter is code", func(w *gateWorld) {
+			w.policy, w.files, w.comments = "", []string{".claude/skills/review-pr/SKILL.md"}, nil
+		},
+			forgeWant{1, []string{"code file: .claude/skills/review-pr/SKILL.md", "no review record comment names reviewed-by: codex"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := healthyWorld()
+			w.body, w.policy = body, policy
+			tc.world(&w)
+			for forge, run := range map[string]func(*testing.T, gateWorld) (int, string){"github": runGitHub, "gitea": runGitea} {
+				code, out := run(t, w)
+				if code != tc.want.code {
+					t.Errorf("%s: exit %d, want %d\n%s", forge, code, tc.want.code, out)
+				}
+				for _, l := range tc.want.lines {
+					if !strings.Contains(out, l) {
+						t.Errorf("%s: output lacks %q\n%s", forge, l, out)
+					}
+				}
+			}
+		})
+	}
+}
+
+// FuzzGateGroups pins the pairing the #455 fix relies on: every agent a group
+// counts or reports is one gateAgents names on the line, every run's agent is a
+// group's agent, and an agent the line names either has a run or is reported
+// as ungrouped, never neither (an empty group is no run: review round 1).
+//
+// spec: model-review / Every implementing run on the implemented-by line
+func FuzzGateGroups(f *testing.F) {
+	for _, seed := range []string{
+		" claude (sonnet, low), codex (gpt-6-astra, high)",
+		" claude (opus, high) with codex",
+		" claude (opus, high), xcodex (notes)",
+		" `Claude`(opus), `gemini` (pro, high) and Codex(gpt-6, xhigh)",
+		" claude (a, gemini (b, high)",
+		" claude () (implementation), codex-claude (x)",
+		" (author) claude",
+		" claude (sonnet, low), codex ()",
+		" claude (sonnet, low), codex ( , )",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		named := gateAgents(line)
+		grouped := gateGroupAgents(line)
+		for _, a := range grouped {
+			if !slices.Contains(named, a) {
+				t.Fatalf("%q: group agent %q is not an agent gateAgents names (%v)", line, a, named)
+			}
+		}
+		for _, a := range gateUngrouped(line) {
+			if !slices.Contains(named, a) {
+				t.Fatalf("%q: ungrouped %q is not an agent gateAgents names (%v)", line, a, named)
+			}
+		}
+		var ran []string
+		for _, r := range gateRuns(line) {
+			agent, _, _ := strings.Cut(r, ":")
+			if !slices.Contains(grouped, agent) {
+				t.Fatalf("%q: run %q has no group agent in %v", line, r, grouped)
+			}
+			ran = append(ran, agent)
+		}
+		// The group-to-run obligation (review round 1): a named agent the line
+		// accepts has a run, so none drops out of the comparison.
+		ungrouped := gateUngrouped(line)
+		for _, a := range named {
+			if !slices.Contains(ran, a) && !slices.Contains(ungrouped, a) {
+				t.Fatalf("%q: agent %q has no run and is not reported (runs %v, ungrouped %v)", line, a, gateRuns(line), ungrouped)
+			}
+		}
+	})
+}
+
+// TestGateEveryImplementingAgent runs reviewLines in process on the #455 lines:
+// the second group is a run for the strength comparison and the different-agent
+// rule, and an agent the line names counts only with a group of its own.
+//
+// spec: model-review / Every implementing run on the implemented-by line
+func TestGateEveryImplementingAgent(t *testing.T) {
+	tiers := func(cross bool) string {
+		return fmt.Sprintf(`{"version":1,
+"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"],"workhorse":["claude:sonnet","gemini:gemini-4-argon"]},
+"effort_bands":{"claude":{"low":["low"],"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}},
+"cross_provider":%t}`, cross)
+	}
+	const two = "implemented-by: claude (sonnet, low), codex (gpt-6-astra, high)\n"
+	for _, tc := range []struct {
+		name, body, policy, says string
+		findings                 int
+	}{
+		{"same agent as the first", two + "reviewed-by: claude (sonnet, low)\n", tiers(true), "the reviewed-by: line names claude, which the implemented-by: line names; another agent (gemini) reviews; the line to write: reviewed-by: gemini", 1},
+		{"same agent as the second", two + "reviewed-by: codex (gpt-6-astra, high)\n", tiers(true), "the reviewed-by: line names codex, which the implemented-by: line names; another agent (gemini) reviews", 1},
+		{"weaker than the second run", two + "reviewed-by: claude (sonnet, low)\n", tiers(false), "reviewer claude (sonnet, low) is workhorse tier, weaker than implementer codex (gpt-6-astra, high) at frontier tier", 1},
+		{"agent without a group", "implemented-by: claude (opus, high) with codex\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "the implemented-by: line names codex with no (<model>, <effort>) group of its own", 1},
+		{"no agent left", "implemented-by: claude (opus, high), gemini (gemini-4-argon, high), codex (gpt-6-astra, high)\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "no other agent is left to review", 1},
+		// Review round 1: an empty later group is no run, so its agent is not accounted for.
+		{"empty later group", "implemented-by: claude (sonnet, low), codex ()\nreviewed-by: claude (sonnet, low)\n", tiers(false), "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one", 1},
+		{"blank later group", "implemented-by: claude (sonnet, low), codex ( \t )\nreviewed-by: gemini (gemini-4-argon, high)\n", tiers(true), "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one", 1},
+		{"comma-only later group", "implemented-by: claude (sonnet, low), codex ( , )\nreviewed-by: claude (sonnet, low)\n", tiers(false), "the implemented-by: line names codex with no (<model>, <effort>) group of its own, or an empty one", 1},
+		{"both runs compared and passed", two + "reviewed-by: claude (opus, high)\n", tiers(false), "strength: pass", 0},
+		{"a name inside a word is no agent", "implemented-by: claude (opus, high), xcodex (notes)\nreviewed-by: codex (gpt-6-astra, high)\n", tiers(true), "strength: pass", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := filepath.Join(t.TempDir(), "review-policy.json")
+			if err := os.WriteFile(policy, []byte(tc.policy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			g := &gateRun{out: &out, opts: GateOptions{PolicyPath: policy}}
+			if _, err := g.reviewLines(gatePull{Body: tc.body}); err != nil {
+				t.Fatalf("reviewLines: %v", err)
+			}
+			if g.findings != tc.findings || !strings.Contains(out.String(), tc.says) {
+				t.Fatalf("%d findings, want %d naming %q:\n%s", g.findings, tc.findings, tc.says, out.String())
+			}
+		})
+	}
+	runs, err := Implementers("Summary.\nimplemented-by: claude (sonnet, low), `Codex` (gpt-6-astra, high)\n")
+	if err != nil || len(runs) != 2 || runs[1] != (Run{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}) {
+		t.Fatalf("Implementers = %+v, %v; want claude and codex runs", runs, err)
+	}
+	for _, body := range []string{
+		"implemented-by: claude (opus, high) after codex\n",
+		"implemented-by: claude (sonnet, low), codex ()\n",
+		"implemented-by: claude (sonnet, low), codex (   )\n",
+		"implemented-by: claude (sonnet, low), codex (,)\n",
+	} {
+		if runs, err := Implementers(body); err == nil || !strings.Contains(err.Error(), "names codex with no") {
+			t.Fatalf("Implementers(%q) = %+v, %v; want an error naming codex", body, runs, err)
+		}
+	}
+}
+
+// TestGateBotAuthor runs reviewLines in process over bot or not, line or none,
+// policy or none and cross_provider on or off: a bot is excused only from
+// carrying an implemented-by: line, and a line that is there is judged as for
+// any author (#456). Examples suffice: the inputs are four booleans, each
+// combination that changes the outcome is a row.
+//
+// spec: model-review / Bot-authored pull requests
+func TestGateBotAuthor(t *testing.T) {
+	tiers := func(cross bool) string {
+		return fmt.Sprintf(`{"version":1,
+"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"],"light":["claude:haiku"]},
+"effort_bands":{"claude":{"low":["low"],"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}},
+"cross_provider":%t}`, cross)
+	}
+	const (
+		weak    = "implemented-by: claude (opus, high)\nreviewed-by: claude (haiku, low)\n"
+		noImpl  = "reviewed-by: codex (gpt-6-astra, high)\n"
+		skipped = "strength: skipped: pull request by a bot names no implemented-by: line"
+	)
+	for _, tc := range []struct {
+		name, body, policy, says string
+		bot                      bool
+		findings                 int
+	}{
+		{"bot weaker reviewer", weak, tiers(false), "reviewer claude (haiku, low) is light tier, weaker than implementer claude (opus, high) at frontier tier", true, 1},
+		{"bot same agent under cross_provider", weak, tiers(true), "the reviewed-by: line names claude, which the implemented-by: line names; another agent (codex or gemini) reviews", true, 1},
+		{"bot line without a model", "implemented-by: claude\n" + noImpl, tiers(false), "the implemented-by: line must name the implementing model", true, 1},
+		{"bot line without a model, no policy", "implemented-by: claude\n" + noImpl, "", "the implemented-by: line must name the implementing model", true, 1},
+		{"bot two lines", "implemented-by: claude (opus, high)\nimplemented-by: codex (gpt-6-astra, high)\n" + noImpl, "", "2 lines start implemented-by:", true, 1},
+		{"bot no line under a policy", noImpl, tiers(true), skipped, true, 0},
+		{"bot no line, no policy", noImpl, "", "", true, 0},
+		{"person no line", noImpl, tiers(false), "no line starts implemented-by:", false, 1},
+		{"person weaker reviewer", weak, tiers(false), "weaker than implementer claude (opus, high)", false, 1},
+		{"bot stronger reviewer passes", "implemented-by: claude (opus, high)\n" + noImpl, tiers(true), "strength: pass", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "review-policy.json")
+			if tc.policy != "" {
+				if err := os.WriteFile(path, []byte(tc.policy), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			g := &gateRun{out: &out, opts: GateOptions{PolicyPath: path}}
+			if _, err := g.reviewLines(gatePull{Bot: tc.bot, Body: tc.body}); err != nil {
+				t.Fatalf("reviewLines: %v", err)
+			}
+			if g.findings != tc.findings || !strings.Contains(out.String(), tc.says) {
+				t.Fatalf("%d findings, want %d naming %q:\n%s", g.findings, tc.findings, tc.says, out.String())
+			}
+			if tc.policy == "" && strings.Contains(out.String(), "strength:") {
+				t.Fatalf("no policy, yet a strength line:\n%s", out.String())
+			}
+			if (tc.name == "bot no line under a policy") != strings.Contains(out.String(), skipped) {
+				t.Fatalf("skipped note printed %v, want only for a bot with no line under a policy:\n%s", strings.Contains(out.String(), skipped), out.String())
+			}
+		})
 	}
 }
