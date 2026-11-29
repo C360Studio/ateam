@@ -351,3 +351,53 @@ func TestReviewCompareReviewerRecord(t *testing.T) {
 		}
 	}
 }
+
+// spec: model-review / Compare and request read the default branch's policy
+func TestReviewComparePolicySource(t *testing.T) {
+	// Hand-written oracle: astra is frontier on main's policy and unranked on the stale one, so the
+	// exit code alone says which file ruled; the policy line says which ref.
+	const bands = `"effort_bands":{"claude":{"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}}}`
+	stale := `{"version":1,"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra"]},` + bands
+	ranked := `{"version":1,"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra","codex:gpt-6.2-astra"]},` + bands
+	args := []string{"compare", "--implementer", "claude:opus:high", "--reviewer", "codex:gpt-6.2-astra:high"}
+	const note = "compare: note: this checkout's .agents/review-policy.json differs from the default branch's"
+	root := t.TempDir()
+	gitRun(t, root, "init", "-q", "-b", "main")
+	gitRun(t, root, "commit", "-q", "--allow-empty", "-m", "no policy")
+	empty := gitRun(t, root, "rev-parse", "HEAD")
+	writeLaunchFile(t, root, ".agents/review-policy.json", stale)
+	gitRun(t, root, "add", ".agents/review-policy.json")
+	gitRun(t, root, "commit", "-q", "-m", "stale policy")
+	old := gitRun(t, root, "rev-parse", "HEAD")
+	writeLaunchFile(t, root, ".agents/review-policy.json", ranked)
+	gitRun(t, root, "commit", "-q", "-am", "rank astra")
+	fresh := gitRun(t, root, "rev-parse", "HEAD")
+	// A claim branch cut before the policy change, as in #509.
+	gitRun(t, root, "checkout", "-q", "-b", "claude/stale", old)
+
+	run := func() (int, string) { return captureStdout(t, func() int { return runReview(root, args) }) }
+	code, out := run()
+	if code != 0 || !strings.Contains(out, "compare: policy: refs/heads/main ("+fresh[:12]+")\n") || !strings.Contains(out, note) {
+		t.Fatalf("stale branch, fresh local main: exit %d\n%s\nwant 0 ruled by refs/heads/main %s with the differs note", code, out, fresh[:12])
+	}
+	// origin's copy comes before the local branch: here it is the stale one, so astra is refused,
+	// and the checkout holds the same bytes, so there is no note.
+	gitRun(t, root, "update-ref", "refs/remotes/origin/main", old)
+	code, out = run()
+	if code != 1 || !strings.Contains(out, "compare: policy: refs/remotes/origin/main ("+old[:12]+")\n") || strings.Contains(out, note) {
+		t.Fatalf("origin/main stale: exit %d\n%s\nwant 1 ruled by refs/remotes/origin/main %s without the note", code, out, old[:12])
+	}
+	// The first resolving ref has no policy: no policy, whatever the checkout holds.
+	gitRun(t, root, "update-ref", "refs/remotes/origin/main", empty)
+	code, out = run()
+	if code != 0 || !strings.Contains(out, "compare: policy: refs/remotes/origin/main ("+empty[:12]+")\n") || !strings.Contains(out, "compare: skipped: no policy") {
+		t.Fatalf("origin/main without a policy: exit %d\n%s\nwant 0 skipped", code, out)
+	}
+	// No default-branch ref at all: the checkout's file rules and the line says so.
+	bare := t.TempDir()
+	writeLaunchFile(t, bare, ".agents/review-policy.json", stale)
+	code, out = captureStdout(t, func() int { return runReview(bare, args) })
+	if code != 1 || !strings.Contains(out, "compare: policy: working tree\n") || strings.Contains(out, note) {
+		t.Fatalf("no git: exit %d\n%s\nwant 1 ruled by the working tree", code, out)
+	}
+}
