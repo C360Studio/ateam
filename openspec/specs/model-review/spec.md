@@ -236,7 +236,7 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **THEN** policy validation rejects it naming the two accepted values
 
 ### Requirement: Review request spec
-`ateam review request <pr>` SHALL print one JSON object naming the PR, its head sha, the prompt `/review-pr <n>`, the implementer runs, the eligible reviewer runs, the detected host, `return_to`, and a `launch` field of `manual`, `printed`, or `executed`. It SHALL execute a host manifest `launch` command only when `review_launch` is `agent`, as an argument array without a shell.
+`ateam review request <pr>` SHALL print one JSON object naming the PR, its head sha, the reviewer's prompt (`$review-pr <n>` for codex, else `/review-pr <n>`), the implementer runs, the eligible reviewer runs, the detected host, `return_to`, and a `launch` field of `manual`, `printed`, or `executed`. It SHALL execute a host manifest `launch` command only when `review_launch` is `agent`, as an argument array without a shell.
 
 #### Scenario: Eligible runs
 - **WHEN** the policy ranks the implementers
@@ -272,6 +272,11 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **WHEN** `--implementer` is given and the command runs from a checkout whose `HEAD` is not the PR's head
 - **THEN** `head_sha` is the PR's head read from the forge
 - **AND** when the PR cannot be read the command exits 2 naming its head and prints nothing
+
+#### Scenario: Prompt follows the reviewer's agent
+- **WHEN** the `--reviewer` run, or the first eligible run when none is given, is codex
+- **THEN** `prompt` and every expanded `{prompt}` are `$review-pr <n>`
+- **AND** for a claude or gemini reviewer, or when no run is eligible, they are `/review-pr <n>`
 
 ### Requirement: Review notify text
 `ateam review notify` SHALL send only the fixed text `review record for PR #<n> landed at <sha>; run ateam state sync, then ateam state pickup`, followed by `; to re-review after fixes run ateam review request --reviewer-session <id> --return-to <return_to> <n>` when the reviewer's own session is known, to the launch spec's `return_to` through the host manifest's `notify` command. It SHALL print the host tool when there is no `notify` and send nothing on `cli`.
@@ -489,3 +494,29 @@ The merge check SHALL classify a path under `.claude/skills/review-pr/` as code,
 
 - **WHEN** `review request` runs in a branch checkout with a stale policy and a reviewer that only `origin/main`'s policy ranks
 - **THEN** that reviewer is eligible
+
+### Requirement: Reviewer notify commands name the host
+
+Every `ateam review notify` command that `ateam review request` hands a reviewer SHALL begin `ATEAM_HOST=<host> <ateam command> review notify`, where `<host>` is the detected host and `<ateam command>` is `ateam_command` from `.agents/ateam.json`, else `ateam`. A host manifest's launch text SHALL get it from the `{notify}` placeholder, and the re-review text SHALL use it for both of its notify commands.
+
+#### Scenario: Configured command under herdr
+
+- **WHEN** `ATEAM_HOST=herdr`, `.agents/ateam.json` sets `ateam_command` to `scripts/ateam`, and the herdr manifest's launch tool holds `{notify}`
+- **THEN** the printed tool text holds `ATEAM_HOST=herdr scripts/ateam review notify`
+
+#### Scenario: No settings file
+
+- **WHEN** `.agents/ateam.json` does not exist and the detected host is `enjoy`
+- **THEN** `{notify}` expands to `ATEAM_HOST=enjoy ateam review notify`
+
+#### Scenario: Re-review text
+
+- **WHEN** `ateam review request --reviewer-session <id>` sends the re-review text on host `herdr` with `ateam_command` set to `scripts/ateam`
+- **THEN** both the record command and the decline command in the text begin `ATEAM_HOST=herdr scripts/ateam review notify`
+
+#### Scenario: Shipped manifests
+
+- **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/herdr.toml`, or `.agents/hosts/t3code.toml` expands `[launch] tool`
+- **THEN** the text holds the expanded `{notify}` and no bare `ateam review notify`
+- **AND** herdr's finish line passes the new pane's id as `--from`
+

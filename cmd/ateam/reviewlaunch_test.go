@@ -163,6 +163,59 @@ func TestLoadHostManifest(t *testing.T) {
 	})
 }
 
+// The prompt is the review-pr skill in the reviewer agent's own syntax: codex rejects /review-pr as an
+// unknown command and runs repository skills as $review-pr (#514). The wrong behaviour this catches is a
+// prompt fixed for every agent, or one taken from the first eligible run when --reviewer names another.
+// spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
+func TestReviewRequestPromptPerAgent(t *testing.T) {
+	prev := readPullBody
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", "fedcba98", nil }
+	defer func() { readPullBody = prev }()
+	const manifest = "[launch]\ncommand = [\"hostctl\", \"--prompt={prompt}\"]\n"
+	for _, tc := range []struct {
+		name, policy, impl, reviewer string
+		manifest                     bool
+		prompt                       string
+	}{
+		// cross_provider puts codex first for a claude implementer; --reviewer gemini overrides it.
+		{"codex-first-eligible", `"cross_provider":true,`, "claude:opus:high", "", true, "$review-pr 42"},
+		{"gemini-reviewer-over-codex-first", `"cross_provider":true,`, "claude:opus:high", "gemini:gemini-4-argon:high", true, "/review-pr 42"},
+		// Without cross_provider claude is first; --reviewer codex overrides it.
+		{"claude-first-eligible", "", "claude:opus:high", "", true, "/review-pr 42"},
+		{"codex-reviewer-over-claude-first", "", "claude:opus:high", "codex:gpt-6-astra:xhigh", true, "$review-pr 42"},
+		// A manual request with no manifest prints the prompt for the first eligible run.
+		{"no-manifest-codex-first", `"cross_provider":true,`, "claude:opus:high", "", false, "$review-pr 42"},
+		{"no-manifest-nothing-eligible", `"cross_provider":true,`, "claude:mystery:high", "", false, "/review-pr 42"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,`+tc.policy+launchTiers+`}`)
+			if tc.manifest {
+				writeLaunchFile(t, root, ".agents/hosts/fake.toml", manifest)
+			}
+			args := []string{"--implementer", tc.impl, "--return-to", "conv-9"}
+			if tc.reviewer != "" {
+				args = append(args, "--reviewer", tc.reviewer)
+			}
+			var out bytes.Buffer
+			if code := reviewRequest(context.Background(), root, append(args, "42"), envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, (&recorder{}).run); code != 0 {
+				t.Fatalf("exit %d, want 0", code)
+			}
+			var spec launchSpec
+			if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+				t.Fatalf("output is not one JSON object: %v\n%s", err, out.String())
+			}
+			var want []string
+			if tc.manifest {
+				want = []string{"hostctl", "--prompt=" + tc.prompt}
+			}
+			if spec.Prompt != tc.prompt || !reflect.DeepEqual(spec.Command, want) {
+				t.Fatalf("prompt %q, command %q; want %q and %q", spec.Prompt, spec.Command, tc.prompt, want)
+			}
+		})
+	}
+}
+
 // spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
 // spec: openspec/specs/model-review/spec.md#Requirement: Review launch policy
 // spec: model-review / Every implementing run on the implemented-by line
@@ -177,15 +230,17 @@ func TestReviewRequest(t *testing.T) {
 		name, policy string
 		args         []string
 		eligible     []string
+		prompt       string
 		launch       string
 		ran          bool
 	}{
-		{"cross-manual", `"cross_provider":true,"review_launch":"manual",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "manual", false},
-		{"cross-absent-is-manual", `"cross_provider":true,`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "manual", false},
-		{"cross-agent", `"cross_provider":true,"review_launch":"agent",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "executed", true},
-		{"same-manual", `"review_launch":"manual",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "manual", false},
-		{"same-agent", `"review_launch":"agent",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "executed", true},
-		{"agent-dry-run", `"cross_provider":true,"review_launch":"agent",`, []string{"--dry-run"}, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "printed", false},
+		// The first eligible run is the reviewer, so codex first takes $review-pr and claude first /review-pr (#514).
+		{"cross-manual", `"cross_provider":true,"review_launch":"manual",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "manual", false},
+		{"cross-absent-is-manual", `"cross_provider":true,`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "manual", false},
+		{"cross-agent", `"cross_provider":true,"review_launch":"agent",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "executed", true},
+		{"same-manual", `"review_launch":"manual",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "/review-pr 42", "manual", false},
+		{"same-agent", `"review_launch":"agent",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "/review-pr 42", "executed", true},
+		{"agent-dry-run", `"cross_provider":true,"review_launch":"agent",`, []string{"--dry-run"}, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "printed", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -205,11 +260,11 @@ func TestReviewRequest(t *testing.T) {
 			for _, c := range spec.Eligible {
 				eligible = append(eligible, c.Agent+":"+c.Model+":"+c.Effort)
 			}
-			if spec.PR != 42 || spec.Prompt != "/review-pr 42" || spec.Host != "fake" || spec.ReturnTo != "conv 9" || spec.Launch != tc.launch || !reflect.DeepEqual(eligible, tc.eligible) {
-				t.Fatalf("spec = %+v; want launch %q and eligible %v", spec, tc.launch, tc.eligible)
+			if spec.PR != 42 || spec.Prompt != tc.prompt || spec.Host != "fake" || spec.ReturnTo != "conv 9" || spec.Launch != tc.launch || !reflect.DeepEqual(eligible, tc.eligible) {
+				t.Fatalf("spec = %+v; want prompt %q, launch %q and eligible %v", spec, tc.prompt, tc.launch, tc.eligible)
 			}
 			e := spec.Eligible[0]
-			want := []string{"hostctl", "start", "--agent", e.Agent, "--model=" + e.Model, "--effort", e.Effort, "--prompt", "/review-pr 42", "--sha", spec.HeadSHA, "--back", "conv 9"}
+			want := []string{"hostctl", "start", "--agent", e.Agent, "--model=" + e.Model, "--effort", e.Effort, "--prompt", tc.prompt, "--sha", spec.HeadSHA, "--back", "conv 9"}
 			if !reflect.DeepEqual(spec.Command, want) {
 				t.Fatalf("command = %q, want %q", spec.Command, want)
 			}
@@ -555,7 +610,7 @@ func TestReviewRequestRereview(t *testing.T) {
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	reviewer := review.RecordComment{SHA: older[:7], Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-	tail := " (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ateam review notify --record <record file> --from conv-7 --return-to impl-1 42; if your context is past your handoff threshold, run ateam review notify --decline --return-to impl-1 42 instead"
+	tail := " (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ATEAM_HOST=fake ateam review notify --record <record file> --from conv-7 --return-to impl-1 42; if your context is past your handoff threshold, run ATEAM_HOST=fake ateam review notify --decline --return-to impl-1 42 instead"
 	msg := "PR #42 moved to " + prHead + " after your REQUEST CHANGES at 0123456; check out " + prHead + " detached, confirm each finding of your record is closed, review 0123456.." + prHead + tail
 	// After APPROVE there is no blocking finding to confirm closed (#452).
 	approveMsg := "PR #42 moved to " + prHead + " after your APPROVE at 0123456; check out " + prHead + " detached, review 0123456.." + prHead + tail
@@ -632,6 +687,102 @@ func TestReviewRequestRereview(t *testing.T) {
 			})
 			if code != 2 || len(rec.calls) != 0 {
 				t.Fatalf("exit %d, calls %q; want 2 and none", code, rec.calls)
+			}
+		})
+	}
+}
+
+// spec: model-review / Reviewer notify commands name the host
+func TestReviewerNotifyCommand(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	onGitHub(t)
+	prev := readPullBody
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	defer func() { readPullBody = prev }()
+	// request runs review request on host with the given settings file ("" for none) and returns its spec.
+	request := func(t *testing.T, host, settings, manifest string, extra ...string) (launchSpec, *recorder) {
+		t.Helper()
+		root := t.TempDir()
+		writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+		writeLaunchFile(t, root, ".agents/hosts/"+host+".toml", manifest)
+		if settings != "" {
+			writeLaunchFile(t, root, ".agents/ateam.json", settings)
+		}
+		reviewer := review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
+		data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: &reviewer}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeLaunchFile(t, root, ".ateam/state.json", string(data))
+		rec := &recorder{}
+		var out bytes.Buffer
+		args := append([]string{"--implementer", "claude:opus:high", "--return-to", "impl-1"}, extra...)
+		if code := reviewRequest(context.Background(), root, append(args, "42"), envOf(map[string]string{"ATEAM_HOST": host}), &out, rec.run); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		var spec launchSpec
+		if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+			t.Fatalf("output is not one JSON object: %v\n%s", err, out.String())
+		}
+		return spec, rec
+	}
+	toolManifest := "[launch]\ntool = \"start {agent}; finish with {notify} --record <record file> --return-to {return_to} {pr}\"\n"
+	wrapper := `{"version":1,"ateam_command":"scripts/ateam"}`
+
+	t.Run("configured command under herdr", func(t *testing.T) {
+		spec, _ := request(t, "herdr", wrapper, toolManifest)
+		if want := "finish with ATEAM_HOST=herdr scripts/ateam review notify --record <record file> --return-to impl-1 42"; !strings.HasSuffix(spec.Tool, want) {
+			t.Fatalf("tool %q; want it to end %q", spec.Tool, want)
+		}
+	})
+	t.Run("no settings file", func(t *testing.T) {
+		spec, _ := request(t, "enjoy", "", toolManifest)
+		if want := "finish with ATEAM_HOST=enjoy ateam review notify --record"; !strings.Contains(spec.Tool, want) {
+			t.Fatalf("tool %q; want %q", spec.Tool, want)
+		}
+	})
+	t.Run("re-review text", func(t *testing.T) {
+		notify := "[notify]\ncommand = [\"herdr\", \"agent\", \"prompt\", \"{return_to}\"]\n"
+		spec, rec := request(t, "herdr", wrapper, notify, "--reviewer-session", "w1:p3")
+		if spec.Rereview != "same-session" || len(rec.calls) != 1 {
+			t.Fatalf("rereview %q, calls %q; want one same-session send", spec.Rereview, rec.calls)
+		}
+		msg := rec.calls[0][len(rec.calls[0])-1]
+		for _, want := range []string{
+			"then run ATEAM_HOST=herdr scripts/ateam review notify --record <record file> --from w1:p3 --return-to impl-1 42;",
+			"run ATEAM_HOST=herdr scripts/ateam review notify --decline --return-to impl-1 42 instead",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("re-review text %q; want %q", msg, want)
+			}
+		}
+	})
+	t.Run("invalid settings file", func(t *testing.T) {
+		root := t.TempDir()
+		writeLaunchFile(t, root, ".agents/hosts/herdr.toml", toolManifest)
+		writeLaunchFile(t, root, ".agents/ateam.json", `{"version":1,"ateam_command":"scripts/ateam; id"}`)
+		rec := &recorder{}
+		var out bytes.Buffer
+		code, stderr := captureBenchError(t, func() int {
+			return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--return-to", "impl-1", "42"}, envOf(map[string]string{"ATEAM_HOST": "herdr"}), &out, rec.run)
+		})
+		if code != 2 || out.Len() != 0 || len(rec.calls) != 0 || !strings.Contains(stderr, ".agents/ateam.json") || !strings.Contains(stderr, "ateam_command") {
+			t.Fatalf("exit %d, stdout %q, calls %q, stderr %q; want 2 naming .agents/ateam.json and ateam_command, nothing printed or run", code, out.String(), rec.calls, stderr)
+		}
+	})
+	for _, host := range []string{"enjoy", "t3code", "herdr"} {
+		t.Run("shipped-"+host, func(t *testing.T) {
+			shipped, err := loadHostManifest(filepath.Join("..", ".."), host)
+			if err != nil || shipped == nil {
+				t.Fatalf("shipped %s manifest = %+v, %v", host, shipped, err)
+			}
+			expanded := expandArgs([]string{shipped.Launch.Tool}, map[string]string{"pr": "42", "return_to": "impl-1", "notify": notifyCommand(host, "scripts/ateam")})[0]
+			want := "ATEAM_HOST=" + host + " scripts/ateam review notify --record <record file> "
+			if !strings.Contains(expanded, want) || strings.Count(expanded, "review notify") != 1 {
+				t.Fatalf("shipped %s launch tool has no %q, or names review notify elsewhere:\n%s", host, want, expanded)
+			}
+			if host == "herdr" && !strings.Contains(expanded, "--record <record file> --from <new pane id> --return-to impl-1 42") {
+				t.Fatalf("shipped herdr launch tool does not pass the reviewer its pane:\n%s", expanded)
 			}
 		})
 	}
