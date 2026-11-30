@@ -1,0 +1,15 @@
+# Tasks: per-agent-review-prompt-514
+
+## 1. Approval
+
+- [x] 1.1 Owner approves the proposal.
+
+## 2. Implementation
+
+- [x] 2.1 Build the prompt from the reviewer agent (premise: `cmd/ateam/reviewlaunch.go:206` hard-codes `/review-pr %d`; `chooseReviewer` at `:384` takes `--reviewer`, else `eligible[0]`; `{prompt}` expands at `:246`). Accept: codex `--reviewer` or codex first-eligible prints `prompt` `$review-pr <n>` and expands `{prompt}` to it; claude and gemini reviewers and an empty `eligible` give `/review-pr <n>`; `task mutate:check` detection with the codex branch removed.
+- [x] 2.2 `docs/adoption.md:294` names the per-agent prompt.
+- [x] 2.3 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+
+## 3. Close
+
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
