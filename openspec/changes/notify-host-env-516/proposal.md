@@ -1,5 +1,5 @@
 # Proposal: notify-host-env-516
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-30) sha256:66185871cd41
 
 ## Decisions you are making by approving
 
