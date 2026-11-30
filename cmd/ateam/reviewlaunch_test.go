@@ -163,6 +163,59 @@ func TestLoadHostManifest(t *testing.T) {
 	})
 }
 
+// The prompt is the review-pr skill in the reviewer agent's own syntax: codex rejects /review-pr as an
+// unknown command and runs repository skills as $review-pr (#514). The wrong behaviour this catches is a
+// prompt fixed for every agent, or one taken from the first eligible run when --reviewer names another.
+// spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
+func TestReviewRequestPromptPerAgent(t *testing.T) {
+	prev := readPullBody
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", "fedcba98", nil }
+	defer func() { readPullBody = prev }()
+	const manifest = "[launch]\ncommand = [\"hostctl\", \"--prompt={prompt}\"]\n"
+	for _, tc := range []struct {
+		name, policy, impl, reviewer string
+		manifest                     bool
+		prompt                       string
+	}{
+		// cross_provider puts codex first for a claude implementer; --reviewer gemini overrides it.
+		{"codex-first-eligible", `"cross_provider":true,`, "claude:opus:high", "", true, "$review-pr 42"},
+		{"gemini-reviewer-over-codex-first", `"cross_provider":true,`, "claude:opus:high", "gemini:gemini-4-argon:high", true, "/review-pr 42"},
+		// Without cross_provider claude is first; --reviewer codex overrides it.
+		{"claude-first-eligible", "", "claude:opus:high", "", true, "/review-pr 42"},
+		{"codex-reviewer-over-claude-first", "", "claude:opus:high", "codex:gpt-6-astra:xhigh", true, "$review-pr 42"},
+		// A manual request with no manifest prints the prompt for the first eligible run.
+		{"no-manifest-codex-first", `"cross_provider":true,`, "claude:opus:high", "", false, "$review-pr 42"},
+		{"no-manifest-nothing-eligible", `"cross_provider":true,`, "claude:mystery:high", "", false, "/review-pr 42"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,`+tc.policy+launchTiers+`}`)
+			if tc.manifest {
+				writeLaunchFile(t, root, ".agents/hosts/fake.toml", manifest)
+			}
+			args := []string{"--implementer", tc.impl, "--return-to", "conv-9"}
+			if tc.reviewer != "" {
+				args = append(args, "--reviewer", tc.reviewer)
+			}
+			var out bytes.Buffer
+			if code := reviewRequest(context.Background(), root, append(args, "42"), envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, (&recorder{}).run); code != 0 {
+				t.Fatalf("exit %d, want 0", code)
+			}
+			var spec launchSpec
+			if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+				t.Fatalf("output is not one JSON object: %v\n%s", err, out.String())
+			}
+			var want []string
+			if tc.manifest {
+				want = []string{"hostctl", "--prompt=" + tc.prompt}
+			}
+			if spec.Prompt != tc.prompt || !reflect.DeepEqual(spec.Command, want) {
+				t.Fatalf("prompt %q, command %q; want %q and %q", spec.Prompt, spec.Command, tc.prompt, want)
+			}
+		})
+	}
+}
+
 // spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
 // spec: openspec/specs/model-review/spec.md#Requirement: Review launch policy
 // spec: model-review / Every implementing run on the implemented-by line
@@ -177,15 +230,17 @@ func TestReviewRequest(t *testing.T) {
 		name, policy string
 		args         []string
 		eligible     []string
+		prompt       string
 		launch       string
 		ran          bool
 	}{
-		{"cross-manual", `"cross_provider":true,"review_launch":"manual",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "manual", false},
-		{"cross-absent-is-manual", `"cross_provider":true,`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "manual", false},
-		{"cross-agent", `"cross_provider":true,"review_launch":"agent",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "executed", true},
-		{"same-manual", `"review_launch":"manual",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "manual", false},
-		{"same-agent", `"review_launch":"agent",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "executed", true},
-		{"agent-dry-run", `"cross_provider":true,"review_launch":"agent",`, []string{"--dry-run"}, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "printed", false},
+		// The first eligible run is the reviewer, so codex first takes $review-pr and claude first /review-pr (#514).
+		{"cross-manual", `"cross_provider":true,"review_launch":"manual",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "manual", false},
+		{"cross-absent-is-manual", `"cross_provider":true,`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "manual", false},
+		{"cross-agent", `"cross_provider":true,"review_launch":"agent",`, nil, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "executed", true},
+		{"same-manual", `"review_launch":"manual",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "/review-pr 42", "manual", false},
+		{"same-agent", `"review_launch":"agent",`, nil, []string{"claude:opus:high", "codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "/review-pr 42", "executed", true},
+		{"agent-dry-run", `"cross_provider":true,"review_launch":"agent",`, []string{"--dry-run"}, []string{"codex:gpt-6-astra:xhigh", "gemini:gemini-4-argon:high"}, "$review-pr 42", "printed", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -205,11 +260,11 @@ func TestReviewRequest(t *testing.T) {
 			for _, c := range spec.Eligible {
 				eligible = append(eligible, c.Agent+":"+c.Model+":"+c.Effort)
 			}
-			if spec.PR != 42 || spec.Prompt != "/review-pr 42" || spec.Host != "fake" || spec.ReturnTo != "conv 9" || spec.Launch != tc.launch || !reflect.DeepEqual(eligible, tc.eligible) {
-				t.Fatalf("spec = %+v; want launch %q and eligible %v", spec, tc.launch, tc.eligible)
+			if spec.PR != 42 || spec.Prompt != tc.prompt || spec.Host != "fake" || spec.ReturnTo != "conv 9" || spec.Launch != tc.launch || !reflect.DeepEqual(eligible, tc.eligible) {
+				t.Fatalf("spec = %+v; want prompt %q, launch %q and eligible %v", spec, tc.prompt, tc.launch, tc.eligible)
 			}
 			e := spec.Eligible[0]
-			want := []string{"hostctl", "start", "--agent", e.Agent, "--model=" + e.Model, "--effort", e.Effort, "--prompt", "/review-pr 42", "--sha", spec.HeadSHA, "--back", "conv 9"}
+			want := []string{"hostctl", "start", "--agent", e.Agent, "--model=" + e.Model, "--effort", e.Effort, "--prompt", tc.prompt, "--sha", spec.HeadSHA, "--back", "conv 9"}
 			if !reflect.DeepEqual(spec.Command, want) {
 				t.Fatalf("command = %q, want %q", spec.Command, want)
 			}
