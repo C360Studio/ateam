@@ -205,15 +205,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 	host, envReturn := detectHost(getenv)
 	spec := launchSpec{PR: pr, HeadSHA: head, Implementers: implementers,
 		Eligible: policy.EligibleReviewers(implementers), Host: host, ReturnTo: envReturn, Launch: review.LaunchManual}
-	// The prompt follows the run chooseReviewer launches: --reviewer, else the first eligible run.
-	var promptAgent string
-	switch {
-	case len(reviewers) == 1:
-		promptAgent = reviewers[0].Provider
-	case len(spec.Eligible) > 0:
-		promptAgent = spec.Eligible[0].Agent
-	}
-	spec.Prompt = reviewPrompt(promptAgent, pr)
+	spec.Prompt = reviewPrompt(reviewers, spec.Eligible, pr)
 	if *returnTo != "" {
 		spec.ReturnTo = *returnTo
 	}
@@ -389,7 +381,15 @@ func roundsStop(c *state.BoardCard) string {
 
 // reviewPrompt is the review-pr skill invocation the reviewer's agent accepts: codex runs
 // repository skills as $name and answers /review-pr with "Unrecognized command" (#514).
-func reviewPrompt(agent string, pr int) string {
+// The reviewer is the run chooseReviewer launches: --reviewer, else the first eligible run.
+func reviewPrompt(override []review.Run, eligible []review.Candidate, pr int) string {
+	var agent string
+	switch {
+	case len(override) == 1:
+		agent = override[0].Provider
+	case len(eligible) > 0:
+		agent = eligible[0].Agent
+	}
 	if agent == "codex" {
 		return fmt.Sprintf("$review-pr %d", pr)
 	}
