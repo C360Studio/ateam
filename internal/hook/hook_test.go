@@ -1317,3 +1317,60 @@ func TestLeaseFromElsewhereKeepsWriterLease(t *testing.T) {
 		})
 	}
 }
+
+// spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
+func TestCodexHookOutputCarriesOnlyHookSpecificOutput(t *testing.T) {
+	// Codex rejects a top-level additionalContext ("hook returned invalid
+	// session start JSON output", #513), so its stdout must decode strictly
+	// into the documented nested shape and nothing else.
+	type codexOracle struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	cases := []struct {
+		event, payload, wantEvent string
+	}{
+		{"session-start", `{"hook_event_name":"SessionStart","source":"startup"}`, "SessionStart"},
+		{"before-prompt", `{"hook_event_name":"UserPromptSubmit","prompt":"/ponytail on"}`, "UserPromptSubmit"},
+	}
+	for _, tc := range cases {
+		out, err := HandleWithAgent(t.TempDir(), tc.event, "codex", strings.NewReader(tc.payload))
+		if err != nil {
+			t.Fatalf("codex %s: %v", tc.event, err)
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var got codexOracle
+		if err := dec.Decode(&got); err != nil {
+			t.Fatalf("codex %s stdout %s is not hookSpecificOutput only: %v", tc.event, raw, err)
+		}
+		if got.HookSpecificOutput.HookEventName != tc.wantEvent || !strings.Contains(got.HookSpecificOutput.AdditionalContext, "PONYTAIL MODE [on]") {
+			t.Fatalf("codex %s stdout = %s, want hookEventName %s with the ladder", tc.event, raw, tc.wantEvent)
+		}
+	}
+
+	// Claude and Gemini keep both keys (#513 leaves them unchanged).
+	for _, agent := range []string{"claude", "gemini"} {
+		out, err := HandleWithAgent(t.TempDir(), "session-start", agent, strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatalf("%s session-start: %v", agent, err)
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := keys["additionalContext"]; !ok || len(keys) != 2 || keys["hookSpecificOutput"] == nil {
+			t.Fatalf("%s session-start stdout = %s, want additionalContext and hookSpecificOutput", agent, raw)
+		}
+	}
+}
