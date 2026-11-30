@@ -9,7 +9,7 @@
 - [x] 2.1 Trust refusal (D2). Premise: `cmd/ateam/reviewlaunch.go:233-245`, `internal/bootstrap/codextrust.go:17-66`. Accept: host herdr, codex reviewer, checkout whose codex hooks read `untrusted` → exit 2 naming the checkout, `codex`, and `--reviewer`, no tool text; `--dry-run` → same line on stderr, exit 0; `trusted`, a claude reviewer, or host enjoy → no refusal; `task mutate:check` detection on the condition.
 - [x] 2.2 Manifest flags (D1). Premise: `.agents/hosts/herdr.toml:14`. Accept: a test reads the shipped manifest and finds `-a never`, `-s workspace-write`, `sandbox_workspace_write.network_access=true`, and the `--add-dir` roots in the codex clause; the claude and gemini clauses unchanged; the comment block names #515.
 - [x] 2.3 Spec delta (this change's `specs/model-review/spec.md`), `docs/adoption.md` herdr paragraph; `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
-- [ ] 2.4 After #518 and #520 merge: merge `main`, keep their `{prompt}` and finish-line edits on `herdr.toml:14`, rerun 2.2's test.
+- [x] 2.4 After #518 and #520 merge: merge `main`, keep their `{prompt}` and finish-line edits on `herdr.toml:14`, rerun 2.2's test.
 - [ ] 2.5 One live herdr codex review launch from this branch, recorded on the PR, or named as skipped with the reason.
 
 ## 3. Close
