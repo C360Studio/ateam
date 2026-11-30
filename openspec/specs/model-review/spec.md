@@ -236,7 +236,7 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **THEN** policy validation rejects it naming the two accepted values
 
 ### Requirement: Review request spec
-`ateam review request <pr>` SHALL print one JSON object naming the PR, its head sha, the prompt `/review-pr <n>`, the implementer runs, the eligible reviewer runs, the detected host, `return_to`, and a `launch` field of `manual`, `printed`, or `executed`. It SHALL execute a host manifest `launch` command only when `review_launch` is `agent`, as an argument array without a shell.
+`ateam review request <pr>` SHALL print one JSON object naming the PR, its head sha, the reviewer's prompt (`$review-pr <n>` for codex, else `/review-pr <n>`), the implementer runs, the eligible reviewer runs, the detected host, `return_to`, and a `launch` field of `manual`, `printed`, or `executed`. It SHALL execute a host manifest `launch` command only when `review_launch` is `agent`, as an argument array without a shell.
 
 #### Scenario: Eligible runs
 - **WHEN** the policy ranks the implementers
@@ -272,6 +272,11 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **WHEN** `--implementer` is given and the command runs from a checkout whose `HEAD` is not the PR's head
 - **THEN** `head_sha` is the PR's head read from the forge
 - **AND** when the PR cannot be read the command exits 2 naming its head and prints nothing
+
+#### Scenario: Prompt follows the reviewer's agent
+- **WHEN** the `--reviewer` run, or the first eligible run when none is given, is codex
+- **THEN** `prompt` and every expanded `{prompt}` are `$review-pr <n>`
+- **AND** for a claude or gemini reviewer, or when no run is eligible, they are `/review-pr <n>`
 
 ### Requirement: Review notify text
 `ateam review notify` SHALL send only the fixed text `review record for PR #<n> landed at <sha>; run ateam state sync, then ateam state pickup`, followed by `; to re-review after fixes run ateam review request --reviewer-session <id> --return-to <return_to> <n>` when the reviewer's own session is known, to the launch spec's `return_to` through the host manifest's `notify` command. It SHALL print the host tool when there is no `notify` and send nothing on `cli`.
