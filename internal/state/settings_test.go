@@ -27,6 +27,9 @@ func TestLoadSettingsMissingFile(t *testing.T) {
 	if err != nil || ok || !reflect.DeepEqual(s, Settings{}) {
 		t.Fatalf("missing file: got (%+v, %v, %v), want zero settings, ok=false, nil error", s, ok, err)
 	}
+	if got := s.Command(); got != "ateam" {
+		t.Fatalf("missing file: Command() = %q, want the default ateam", got)
+	}
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Committed team settings file
@@ -51,6 +54,14 @@ func TestLoadSettings(t *testing.T) {
 		{name: "bad ateam version v01.2.3", body: `{"version":1,"ateam_version":"v01.2.3"}`, wantErr: "ateam_version is"},
 		{name: "bad ateam version v0.4.0-rc.01", body: `{"version":1,"ateam_version":"v0.4.0-rc.01"}`, wantErr: "ateam_version is"},
 		{name: "bad ateam version v0.3.9+b", body: `{"version":1,"ateam_version":"v0.3.9+b"}`, wantErr: "ateam_version is"},
+		{name: "ateam command wrapper", body: `{"version":1,"ateam_command":"scripts/ateam"}`, want: Settings{Version: 1, AteamCommand: "scripts/ateam"}},
+		{name: "ateam command hidden dir", body: `{"version":1,"ateam_command":".tools/bin/ateam"}`, want: Settings{Version: 1, AteamCommand: ".tools/bin/ateam"}},
+		{name: "ateam command with blank", body: `{"version":1,"ateam_command":"go run ./cmd/ateam"}`, wantErr: "ateam_command"},
+		{name: "ateam command with quote", body: `{"version":1,"ateam_command":"'ateam"}`, wantErr: "ateam_command"},
+		{name: "ateam command with variable", body: `{"version":1,"ateam_command":"$CLAUDE_PROJECT_DIR/scripts/ateam"}`, wantErr: "ateam_command"},
+		{name: "ateam command option-like", body: `{"version":1,"ateam_command":"-ateam"}`, wantErr: "ateam_command"},
+		{name: "ateam command 128 bytes", body: `{"version":1,"ateam_command":"` + strings.Repeat("a", 128) + `"}`, want: Settings{Version: 1, AteamCommand: strings.Repeat("a", 128)}},
+		{name: "ateam command too long", body: `{"version":1,"ateam_command":"` + strings.Repeat("a", 129) + `"}`, wantErr: "ateam_command"},
 		{name: "merge", body: `{"version":1,"merge_method":"merge"}`, want: Settings{Version: 1, MergeMethod: "merge"}},
 		{name: "squash", body: `{"version":1,"merge_method":"squash"}`, want: Settings{Version: 1, MergeMethod: "squash"}},
 		{name: "nested branch", body: `{"version":1,"default_branch":"release/v1"}`, want: Settings{Version: 1, DefaultBranch: "release/v1"}},

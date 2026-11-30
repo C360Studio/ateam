@@ -1155,7 +1155,7 @@ When `ATEAM_ROLE=review` is set in its environment, `ateam hook` SHALL NOT write
 - **THEN** the three events write the lease as before
 
 ### Requirement: Committed team settings file
-`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
+`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
 
 #### Scenario: Missing file
 - **WHEN** `.agents/ateam.json` does not exist
@@ -1194,6 +1194,12 @@ When `ATEAM_ROLE=review` is set in its environment, `ateam hook` SHALL NOT write
 - **AND** an empty list is an error that says to omit the key to auto-detect
 - **AND** when it is unset, forge detection and board edits behave as before
 - **AND** once it is removed, or the file is deleted or invalid, the next refresh restores the board-edited list it replaced, else detects the forge again
+
+#### Scenario: Configured ateam command
+- **WHEN** `ateam_command` is set
+- **THEN** it is one word of letters, digits, `_`, `.`, `/` and `-`, not starting with `-`, and the notify commands handed to a reviewer use it
+- **AND** a value with a blank, a quote or `$` is an invalid file
+- **AND** when it is unset, those commands say `ateam`
 
 ### Requirement: Doctor checks a declared ateam pin
 
