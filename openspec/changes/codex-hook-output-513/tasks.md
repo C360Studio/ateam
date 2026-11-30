@@ -10,7 +10,8 @@
 - [x] 2.2 `docs/hook-flow.md:37` names the codex shape.
 - [x] 2.3 File the codex PreCompact follow-up issue with the binary evidence. Done: #519.
 - [ ] 2.4 One live `codex exec` prompt in this worktree with the patched binary; record whether the hook error is gone.
-- [ ] 2.5 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+  Not run yet: `ateam doctor --check` reports codex has not trusted this worktree's project hooks; the owner's question is on PR #517.
+- [x] 2.5 `task verify`, `ateam doctor --check`, `ateam bench --selftest`. Done at 62dc64f: all exit 0.
 
 ## 3. Close
 
