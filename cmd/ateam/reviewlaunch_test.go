@@ -863,3 +863,88 @@ func TestReviewRequestRanksByDefaultBranchPolicy(t *testing.T) {
 		t.Fatalf("eligible = %v, want main's ranking %v", eligible, want)
 	}
 }
+
+// spec: model-review / Codex reviewer launch under herdr
+func TestReviewRequestCodexHookTrust(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	prevBody, prevTrust := readPullBody, codexHookTrust
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
+	herdr := map[string]string{"HERDR_ENV": "1", "HERDR_PANE_ID": "p-1"}
+	for _, tc := range []struct {
+		name, trust, reviewer string
+		env                   map[string]string
+		dryRun                bool
+		code                  int
+		warn                  bool
+	}{
+		{"herdr-codex-untrusted", "untrusted", "codex:gpt-6-astra:xhigh", herdr, false, 2, true},
+		{"dry-run-warns", "untrusted", "codex:gpt-6-astra:xhigh", herdr, true, 0, true},
+		{"herdr-codex-trusted", "trusted", "codex:gpt-6-astra:xhigh", herdr, false, 0, false},
+		{"herdr-codex-not-checked", "not checked: no /x/config.toml", "codex:gpt-6-astra:xhigh", herdr, false, 0, false},
+		{"herdr-claude-untrusted", "untrusted", "claude:opus:high", herdr, false, 0, false},
+		{"other-host-codex-untrusted", "untrusted", "codex:gpt-6-astra:xhigh", map[string]string{"ATEAM_HOST": "fake"}, false, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+			writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			var checked string
+			codexHookTrust = func(r string) (string, []string) { checked = r; return tc.trust, nil }
+			args := []string{"--implementer", "claude:opus:high", "--reviewer", tc.reviewer, "--return-to", "impl-1"}
+			if tc.dryRun {
+				args = append(args, "--dry-run")
+			}
+			var out bytes.Buffer
+			rec := &recorder{}
+			code, stderr := captureBenchError(t, func() int {
+				return reviewRequest(context.Background(), root, append(args, "42"), envOf(tc.env), &out, rec.run)
+			})
+			if code != tc.code || len(rec.calls) != 0 || (code == 2) != (out.Len() == 0) {
+				t.Fatalf("exit %d, calls %q, output %q; want %d, none, output only on success", code, rec.calls, out.String(), tc.code)
+			}
+			// The refusal names the checkout the reviewer pane opens in and both ways out.
+			for _, want := range []string{"codex has not trusted the project hooks in " + root, "run codex there once", "non-codex --reviewer"} {
+				if tc.warn != strings.Contains(stderr, want) {
+					t.Fatalf("stderr %q; want %q present=%t", stderr, want, tc.warn)
+				}
+			}
+			if tc.warn && checked != root {
+				t.Fatalf("trust read for %q, want the checkout %q", checked, root)
+			}
+		})
+	}
+}
+
+// spec: model-review / Codex reviewer launch under herdr
+func TestShippedHerdrManifestCodexFlags(t *testing.T) {
+	m, err := loadHostManifest(filepath.Join("..", ".."), "herdr")
+	if err != nil || m == nil {
+		t.Fatalf("shipped herdr manifest: %v, %v", m, err)
+	}
+	tool := m.Launch.Tool
+	start, end := strings.Index(tool, "codex -m M"), strings.Index(tool, ", gemini -m M")
+	if start < 0 || end < start {
+		t.Fatalf("no codex clause between claude and gemini in %q", tool)
+	}
+	codex := tool[start:end]
+	for _, want := range []string{
+		"-c model_reasoning_effort=E", "-a never", "-s workspace-write", "-c sandbox_workspace_write.network_access=true",
+		"--add-dir C ", "--add-dir R/.worktrees", "--add-dir R/.ateam", "git rev-parse --path-format=absolute --git-common-dir",
+		"go env GOCACHE", "go env GOMODCACHE",
+	} {
+		if !strings.Contains(codex, want) {
+			t.Errorf("codex clause %q lacks %q", codex, want)
+		}
+	}
+	// The other agents' flags are unchanged: unattended flags are codex's alone.
+	for _, want := range []string{"claude takes --model M --effort E, codex", ", gemini -m M (no CLI effort flag)>"} {
+		if !strings.Contains(tool, want) {
+			t.Errorf("launch tool lacks %q", want)
+		}
+	}
+	if strings.Count(tool, "-a never") != 1 {
+		t.Errorf("launch tool names -a never outside the codex clause: %q", tool)
+	}
+}

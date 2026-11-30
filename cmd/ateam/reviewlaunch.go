@@ -19,6 +19,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/c360studio/ateam/internal/bootstrap"
 	"github.com/c360studio/ateam/internal/review"
 	"github.com/c360studio/ateam/internal/review/gatecmd"
 	"github.com/c360studio/ateam/internal/state"
@@ -146,6 +147,9 @@ var readPullBody = func(ctx context.Context, root string, pr int) (string, strin
 	return review.ReadPullBody(ctx, cfg, pr)
 }
 
+// codexHookTrust reads whether Codex trusts a checkout's project hooks; tests substitute it.
+var codexHookTrust = bootstrap.CodexHookTrust
+
 // reviewRequest prints the launch spec for a cross-agent review of a pull
 // request and, only under review_launch: agent with a manifest launch command,
 // runs it. Exit 0 printed or executed, 1 the launch failed, 2 unusable input.
@@ -236,12 +240,12 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 			return 2
 		}
-		// A launch that names {return_to} with none known starts a reviewer that can never notify back (#306).
-		if spec.ReturnTo == "" && strings.Contains(manifest.Launch.Tool+strings.Join(manifest.Launch.Command, " "), "{return_to}") {
-			fmt.Fprintf(os.Stderr, "ateam review: request: host %s needs --return-to <your session id>; the reviewer cannot notify you otherwise\n", host)
-			if !*dryRun {
-				return 2
-			}
+		blockers := launchBlockers(manifest, host, spec.ReturnTo, reviewer.Provider, root)
+		for _, why := range blockers {
+			fmt.Fprintln(os.Stderr, "ateam review: request: "+why)
+		}
+		if len(blockers) > 0 && !*dryRun {
+			return 2
 		}
 		values := map[string]string{"pr": strconv.Itoa(pr), "prompt": spec.Prompt, "sha": head, "return_to": spec.ReturnTo,
 			"agent": reviewer.Provider, "model": reviewer.Model, "effort": reviewer.Effort}
@@ -263,6 +267,24 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		}
 	}
 	return encodeSpec(out, spec)
+}
+
+// launchBlockers names each reason the launch would start a reviewer that cannot finish; review request
+// refuses on any of them, and --dry-run only prints them.
+func launchBlockers(m *hostManifest, host, returnTo, provider, root string) []string {
+	var why []string
+	// A launch that names {return_to} with none known starts a reviewer that can never notify back (#306).
+	if returnTo == "" && strings.Contains(m.Launch.Tool+strings.Join(m.Launch.Command, " "), "{return_to}") {
+		why = append(why, fmt.Sprintf("host %s needs --return-to <your session id>; the reviewer cannot notify you otherwise", host))
+	}
+	// herdr reports codex ready and accepts the prompt while codex shows its hooks-trust dialog, and the
+	// prompt is lost, so the reviewer sits idle (#515). Only a definite untrusted refuses.
+	if host == "herdr" && provider == "codex" {
+		if status, _ := codexHookTrust(root); status == "untrusted" {
+			why = append(why, fmt.Sprintf("codex has not trusted the project hooks in %s, so herdr would lose the review prompt behind codex's trust dialog; run codex there once and approve its hooks, or rerun with a non-codex --reviewer", root))
+		}
+	}
+	return why
 }
 
 func encodeSpec(out io.Writer, spec launchSpec) int {
