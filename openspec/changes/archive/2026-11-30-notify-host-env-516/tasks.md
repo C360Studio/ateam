@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit; on the coordinator's message merge `main`, then ask the owner for gate-change approval at the live head, last.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit; on the coordinator's message merge `main`, then ask the owner for gate-change approval at the live head, last. Done: approving record at e81ab18 (codex gpt-6-astra high); main 0115e95 merged first (428b2a1, none of the PR's files); archived here; gate-change approval owed by the owner at the live head.
