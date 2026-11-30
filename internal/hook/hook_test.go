@@ -1374,3 +1374,95 @@ func TestCodexHookOutputCarriesOnlyHookSpecificOutput(t *testing.T) {
 		}
 	}
 }
+
+// spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
+func TestCodexPreCompactPrintsOnlySystemMessage(t *testing.T) {
+	// Codex 0.171.0's pre-compact.command.output schema allows only continue,
+	// stopReason, suppressOutput and systemMessage (additionalProperties false),
+	// so a hookSpecificOutput there fails the hook (#519).
+	type codexPreCompactOracle struct {
+		SystemMessage string `json:"systemMessage"`
+	}
+	decodeCodex := func(t *testing.T, out Output) string {
+		t.Helper()
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var got codexPreCompactOracle
+		if err := dec.Decode(&got); err != nil {
+			t.Fatalf("codex pre-compact stdout %s is not systemMessage only: %v", raw, err)
+		}
+		if !out.HasPayload() {
+			t.Fatalf("codex pre-compact output %s would not be printed", raw)
+		}
+		return got.SystemMessage
+	}
+
+	dir := t.TempDir()
+	headsDir := filepath.Join(dir, ".git", "refs", "heads")
+	if err := os.MkdirAll(headsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(headsDir, "main"), []byte("9f11a42000000000000000000000000000000000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Save path.
+	out, err := HandleWithAgent(dir, "pre-compact", "codex", strings.NewReader(`{"hook_event_name":"PreCompact","session_id":"sess-codex"}`))
+	if err != nil {
+		t.Fatalf("codex pre-compact: %v", err)
+	}
+	if msg := decodeCodex(t, out); !strings.HasPrefix(msg, "Auto-handoff checkpoint saved before compaction:\nGoal: UNKNOWN — Auto-saved before context compaction") {
+		t.Fatalf("codex pre-compact systemMessage = %q, want the saved checkpoint", msg)
+	}
+
+	// Held-slot path: another session's deliberate handoff in codex@main.
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetHandoff(state.Handoff{
+		Goal:          "Session A deliberate goal",
+		Addresses:     "branch main, SHA 9f11a42",
+		DoneWhen:      "done",
+		Agent:         "codex",
+		Branch:        "main",
+		CheckpointSHA: "9f11a42",
+		SessionID:     "session-A",
+	})
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	out, err = HandleWithAgent(dir, "pre-compact", "codex", strings.NewReader(`{"hook_event_name":"PreCompact","session_id":"session-B"}`))
+	if err != nil {
+		t.Fatalf("codex pre-compact held slot: %v", err)
+	}
+	if msg := decodeCodex(t, out); msg != "No auto-handoff saved before compaction: handoff slot codex@main is held by session-A and was not overwritten. Reconcile via /pickup." {
+		t.Fatalf("codex held-slot systemMessage = %q", msg)
+	}
+
+	// Claude and Gemini keep both context keys on PreCompact (#519 leaves them unchanged).
+	for _, agent := range []string{"claude", "gemini"} {
+		out, err := HandleWithAgent(t.TempDir(), "pre-compact", agent, strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatalf("%s pre-compact: %v", agent, err)
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := keys["additionalContext"]; !ok || len(keys) != 2 || out.HookSpecific == nil || out.HookSpecific.HookEventName != "PreCompact" {
+			t.Fatalf("%s pre-compact stdout = %s, want additionalContext and hookSpecificOutput PreCompact", agent, raw)
+		}
+	}
+}
