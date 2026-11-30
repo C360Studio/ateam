@@ -1,5 +1,5 @@
 # Proposal: codex-hook-output-513
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-30) sha256:273eacfa33f4
 
 ## Track
 
