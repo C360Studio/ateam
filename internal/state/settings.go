@@ -35,6 +35,7 @@ type Settings struct {
 	CommitStatuses *bool          `json:"commit_statuses,omitempty"`
 	Forges         []ForgeConfig  `json:"forges,omitempty"`
 	AteamVersion   string         `json:"ateam_version,omitempty"`
+	AteamCommand   string         `json:"ateam_command,omitempty"`
 	Queue          *QueueSettings `json:"queue,omitempty"`
 }
 
@@ -49,6 +50,18 @@ func (s Settings) queueMaxMilestoneIssues() int {
 		return s.Queue.MaxMilestoneIssues
 	}
 	return DefaultQueueMaxMilestoneIssues
+}
+
+// ateamCommandRe bounds ateam_command to one shell word (#516): it enters another session's prompt as command text,
+// so a blank, quote or $ could change what that session runs, and a leading - would read as a flag.
+var ateamCommandRe = regexp.MustCompile(`^[A-Za-z0-9_./][A-Za-z0-9_./-]{0,127}$`)
+
+// Command is ateam_command, the command reviewers are told to run (#516), or "ateam" when the key is absent.
+func (s Settings) Command() string {
+	if s.AteamCommand != "" {
+		return s.AteamCommand
+	}
+	return "ateam"
 }
 
 // branchNameRe bounds default_branch to plain ref characters, so it can never read as a git option or a range.
@@ -102,6 +115,9 @@ func parseSettings(data []byte) (Settings, error) {
 	}
 	if v := s.AteamVersion; v != "" && !IsReleaseTag(v) {
 		return Settings{}, fmt.Errorf("ateam_version is %q, not one release such as v0.3.9", v)
+	}
+	if c := s.AteamCommand; c != "" && !ateamCommandRe.MatchString(c) {
+		return Settings{}, fmt.Errorf("ateam_command %q must be one word of letters, digits, _ . / and -, not starting with -", c)
 	}
 	if s.Queue != nil && s.Queue.MaxMilestoneIssues <= 0 {
 		return Settings{}, fmt.Errorf("queue.max_milestone_issues must be a positive integer, got %d", s.Queue.MaxMilestoneIssues)

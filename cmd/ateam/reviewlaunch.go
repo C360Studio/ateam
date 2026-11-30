@@ -109,7 +109,7 @@ func loadHostManifest(root, host string) (*hostManifest, error) {
 // a value holding "{sha}" is never expanded again and no argument is split.
 func expandArgs(argv []string, values map[string]string) []string {
 	pairs := make([]string, 0, 2*len(values))
-	for _, k := range []string{"pr", "prompt", "sha", "agent", "model", "effort", "return_to"} {
+	for _, k := range []string{"pr", "prompt", "sha", "agent", "model", "effort", "return_to", "notify"} {
 		pairs = append(pairs, "{"+k+"}", values[k])
 	}
 	r := strings.NewReplacer(pairs...)
@@ -216,6 +216,16 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 		return 2
 	}
+	// Only a manifest hands the reviewer a notify command, so only then can a bad settings file matter.
+	var notify string
+	if manifest != nil {
+		settings, _, err := state.LoadSettings(root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
+			return 2
+		}
+		notify = notifyCommand(host, settings.Command())
+	}
 	if *reviewerSession != "" {
 		// return_to enters the reviewer's prompt as command text, so it takes the session grammar.
 		if spec.ReturnTo != "" && !sessionID.MatchString(spec.ReturnTo) {
@@ -224,7 +234,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		}
 		spec.Rereview = "fresh"
 		if !*fresh {
-			spec.Rereview = rereview(ctx, root, &spec, policy, manifest, *reviewerSession, *dryRun, run)
+			spec.Rereview = rereview(ctx, root, &spec, policy, manifest, *reviewerSession, notify, *dryRun, run)
 		}
 		if spec.Rereview == "same-session" {
 			return encodeSpec(out, spec)
@@ -244,7 +254,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			}
 		}
 		values := map[string]string{"pr": strconv.Itoa(pr), "prompt": spec.Prompt, "sha": head, "return_to": spec.ReturnTo,
-			"agent": reviewer.Provider, "model": reviewer.Model, "effort": reviewer.Effort}
+			"agent": reviewer.Provider, "model": reviewer.Model, "effort": reviewer.Effort, "notify": notify}
 		if len(manifest.Launch.Command) > 0 {
 			spec.Command = expandArgs(manifest.Launch.Command, values)
 		}
@@ -282,7 +292,7 @@ func encodeSpec(out io.Writer, spec launchSpec) int {
 // commit (an approved PR whose catch-up merge touched its files needs a new record, #452),
 // to a reviewer run the merge gate still accepts against these implementers.
 // The notify command runs, as a launch command does, only under review_launch: agent.
-func rereview(ctx context.Context, root string, spec *launchSpec, policy review.Policy, m *hostManifest, session string, dryRun bool, run launchRunner) string {
+func rereview(ctx context.Context, root string, spec *launchSpec, policy review.Policy, m *hostManifest, session, notify string, dryRun bool, run launchRunner) string {
 	rec := cachedRecord(ctx, root, spec.PR)
 	switch {
 	case rec == nil:
@@ -300,7 +310,7 @@ func rereview(ctx context.Context, root string, spec *launchSpec, policy review.
 	if _, err := chooseReviewer(policy, spec.Implementers, []review.Run{prev}, spec.Eligible); err != nil {
 		return "previous reviewer: " + err.Error()
 	}
-	msg := rereviewText(spec.PR, rec.Verdict, rec.SHA, spec.HeadSHA, session, spec.ReturnTo)
+	msg := rereviewText(spec.PR, rec.Verdict, rec.SHA, spec.HeadSHA, session, spec.ReturnTo, notify)
 	if len(m.Notify.Command) > 0 {
 		spec.Command = append(expandArgs(m.Notify.Command, map[string]string{"pr": strconv.Itoa(spec.PR), "sha": spec.HeadSHA, "return_to": session}), msg)
 		if policy.ReviewLaunch == review.LaunchAgent {
@@ -433,13 +443,22 @@ func returnFlag(id string) string {
 // rereviewText is the whole message a re-review sends the reviewing session
 // (#372): fixed text over validated ids and a verdict rereview checked, never anything
 // from the record body. An APPROVE record has no blocking finding to close (#452).
-func rereviewText(pr int, verdict, recordSHA, head, session, returnTo string) string {
+// notify is notifyCommand's prefix for both commands it names (#516).
+func rereviewText(pr int, verdict, recordSHA, head, session, returnTo, notify string) string {
 	confirm := " confirm each finding of your record is closed,"
 	if verdict == "APPROVE" {
 		confirm = ""
 	}
-	return fmt.Sprintf("PR #%d moved to %s after your %s at %s; check out %s detached,%s review %s..%s (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ateam review notify --record <record file> --from %s --return-to %s %d; if your context is past your handoff threshold, run ateam review notify --decline --return-to %s %d instead",
-		pr, head, verdict, recordSHA, head, confirm, recordSHA, head, session, returnTo, pr, returnTo, pr)
+	return fmt.Sprintf("PR #%d moved to %s after your %s at %s; check out %s detached,%s review %s..%s (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run %s --record <record file> --from %s --return-to %s %d; if your context is past your handoff threshold, run %s --decline --return-to %s %d instead",
+		pr, head, verdict, recordSHA, head, confirm, recordSHA, head, notify, session, returnTo, pr, notify, returnTo, pr)
+}
+
+// notifyCommand starts every notify command handed to a reviewer (#516): the host by name, because a
+// reviewer shell that keeps only core variables (codex's inherit = "core") resolves to cli and sends
+// nothing, and the repo's ateam command, because a pinned repo may keep ateam off PATH behind a wrapper.
+// host passed loadHostManifest's hostName check and ateam the settings' one-word check.
+func notifyCommand(host, ateam string) string {
+	return "ATEAM_HOST=" + host + " " + ateam + " review notify"
 }
 
 // sessionID bounds a session id that enters another session's prompt.
