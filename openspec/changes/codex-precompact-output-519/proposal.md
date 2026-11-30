@@ -1,5 +1,5 @@
 # Proposal: codex-precompact-output-519
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-30) sha256:209abd9dc83d
 
 ## Track
 
