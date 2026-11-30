@@ -45,7 +45,10 @@ type Output struct {
 	Reason            string          `json:"reason,omitempty"`
 	HookSpecific      *SpecificOutput `json:"hookSpecificOutput,omitempty"`
 	InjectSteps       []InjectStep    `json:"injectSteps,omitempty"`
-	EmitEmptyObject   bool            `json:"-"`
+	// SystemMessage is shown to the user, not the model. Codex PreCompact
+	// accepts only continue, stopReason, suppressOutput and systemMessage (#519).
+	SystemMessage   string `json:"systemMessage,omitempty"`
+	EmitEmptyObject bool   `json:"-"`
 	// NestedContextOnly encodes the context only inside hookSpecificOutput.
 	// The Go value keeps AdditionalContext, which in-process readers such as
 	// the bench fixtures use.
@@ -63,7 +66,7 @@ func (o Output) MarshalJSON() ([]byte, error) {
 
 // HasPayload reports whether the hook output should be encoded as JSON to stdout.
 func (o Output) HasPayload() bool {
-	return o.AdditionalContext != "" || o.Decision != "" || o.HookSpecific != nil || len(o.InjectSteps) > 0 || o.EmitEmptyObject
+	return o.AdditionalContext != "" || o.Decision != "" || o.HookSpecific != nil || len(o.InjectSteps) > 0 || o.SystemMessage != "" || o.EmitEmptyObject
 }
 
 // SpecificOutput provides compatibility with Claude/Gemini hookSpecificOutput wrappers.
@@ -444,8 +447,14 @@ func buildOutputForAgent(agent, eventName, contextText string) Output {
 			},
 		}
 	}
+	isCodex := strings.EqualFold(strings.TrimSpace(agent), "codex")
+	if isCodex && eventName == "PreCompact" {
+		// Codex 0.171.0's pre-compact.command.output schema sets
+		// additionalProperties false and has no hookSpecificOutput (#519).
+		return Output{SystemMessage: contextText}
+	}
 	out := buildOutput(eventName, contextText)
-	if strings.EqualFold(strings.TrimSpace(agent), "codex") {
+	if isCodex {
 		// Codex validates hook output strictly and fails the hook on the
 		// top-level key ("hook returned invalid session start JSON output",
 		// #513), dropping the context; it reads only hookSpecificOutput.
