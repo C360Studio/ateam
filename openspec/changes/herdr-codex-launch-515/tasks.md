@@ -10,7 +10,7 @@
 - [x] 2.2 Manifest flags (D1). Premise: `.agents/hosts/herdr.toml:14`. Accept: a test reads the shipped manifest and finds `-a never`, `-s workspace-write`, `sandbox_workspace_write.network_access=true`, and the `--add-dir` roots in the codex clause; the claude and gemini clauses unchanged; the comment block names #515.
 - [x] 2.3 Spec delta (this change's `specs/model-review/spec.md`), `docs/adoption.md` herdr paragraph; `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
 - [x] 2.4 After #518 and #520 merge: merge `main`, keep their `{prompt}` and finish-line edits on `herdr.toml:14`, rerun 2.2's test.
-- [ ] 2.5 One live herdr codex review launch from this branch, recorded on the PR, or named as skipped with the reason.
+- [x] 2.5 One live herdr codex review launch from this branch, recorded on the PR, or named as skipped with the reason.
 
 ## 3. Close
 
