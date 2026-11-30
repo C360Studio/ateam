@@ -211,20 +211,10 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 	if spec.Eligible == nil {
 		spec.Eligible = []review.Candidate{}
 	}
-	manifest, err := loadHostManifest(root, host)
+	manifest, notify, err := loadReviewHost(root, host)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 		return 2
-	}
-	// Only a manifest hands the reviewer a notify command, so only then can a bad settings file matter.
-	var notify string
-	if manifest != nil {
-		settings, _, err := state.LoadSettings(root)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
-			return 2
-		}
-		notify = notifyCommand(host, settings.Command())
 	}
 	if *reviewerSession != "" {
 		// return_to enters the reviewer's prompt as command text, so it takes the session grammar.
@@ -451,6 +441,20 @@ func rereviewText(pr int, verdict, recordSHA, head, session, returnTo, notify st
 	}
 	return fmt.Sprintf("PR #%d moved to %s after your %s at %s; check out %s detached,%s review %s..%s (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run %s --record <record file> --from %s --return-to %s %d; if your context is past your handoff threshold, run %s --decline --return-to %s %d instead",
 		pr, head, verdict, recordSHA, head, confirm, recordSHA, head, notify, session, returnTo, pr, notify, returnTo, pr)
+}
+
+// loadReviewHost is loadHostManifest plus the notify command the manifest hands a reviewer.
+// Only a manifest hands one, so only then can a bad .agents/ateam.json fail the request.
+func loadReviewHost(root, host string) (*hostManifest, string, error) {
+	m, err := loadHostManifest(root, host)
+	if err != nil || m == nil {
+		return m, "", err
+	}
+	settings, _, err := state.LoadSettings(root)
+	if err != nil {
+		return nil, "", err
+	}
+	return m, notifyCommand(host, settings.Command()), nil
 }
 
 // notifyCommand starts every notify command handed to a reviewer (#516): the host by name, because a
