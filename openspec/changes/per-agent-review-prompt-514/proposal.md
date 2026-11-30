@@ -1,5 +1,5 @@
 # Proposal: per-agent-review-prompt-514
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-30) sha256:113916ad74be
 
 ## Track
 
