@@ -46,6 +46,19 @@ type Output struct {
 	HookSpecific      *SpecificOutput `json:"hookSpecificOutput,omitempty"`
 	InjectSteps       []InjectStep    `json:"injectSteps,omitempty"`
 	EmitEmptyObject   bool            `json:"-"`
+	// NestedContextOnly encodes the context only inside hookSpecificOutput.
+	// The Go value keeps AdditionalContext, which in-process readers such as
+	// the bench fixtures use.
+	NestedContextOnly bool `json:"-"`
+}
+
+// MarshalJSON drops the top-level additionalContext when NestedContextOnly is set.
+func (o Output) MarshalJSON() ([]byte, error) {
+	type wire Output
+	if o.NestedContextOnly {
+		o.AdditionalContext = ""
+	}
+	return json.Marshal(wire(o))
 }
 
 // HasPayload reports whether the hook output should be encoded as JSON to stdout.
@@ -431,7 +444,14 @@ func buildOutputForAgent(agent, eventName, contextText string) Output {
 			},
 		}
 	}
-	return buildOutput(eventName, contextText)
+	out := buildOutput(eventName, contextText)
+	if strings.EqualFold(strings.TrimSpace(agent), "codex") {
+		// Codex validates hook output strictly and fails the hook on the
+		// top-level key ("hook returned invalid session start JSON output",
+		// #513), dropping the context; it reads only hookSpecificOutput.
+		out.NestedContextOnly = true
+	}
+	return out
 }
 
 func detectModeSwitch(prompt string) (state.DisciplineMode, bool) {
