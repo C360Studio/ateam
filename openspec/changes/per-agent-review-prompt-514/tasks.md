@@ -8,7 +8,7 @@
 
 - [x] 2.1 Build the prompt from the reviewer agent (premise: `cmd/ateam/reviewlaunch.go:206` hard-codes `/review-pr %d`; `chooseReviewer` at `:384` takes `--reviewer`, else `eligible[0]`; `{prompt}` expands at `:246`). Accept: codex `--reviewer` or codex first-eligible prints `prompt` `$review-pr <n>` and expands `{prompt}` to it; claude and gemini reviewers and an empty `eligible` give `/review-pr <n>`; `task mutate:check` detection with the codex branch removed.
 - [x] 2.2 `docs/adoption.md:294` names the per-agent prompt.
-- [ ] 2.3 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+- [x] 2.3 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
 
 ## 3. Close
 
