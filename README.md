@@ -62,6 +62,10 @@ go build -o bin/ateam ./cmd/ateam
 
 Put `./bin/ateam` on the `PATH` of your agents, for example `ln -sf "$PWD/bin/ateam" ~/.local/bin/ateam`. Prefer `task build`: it stamps the release and commit that `ateam version` prints.
 
+### Hosts
+
+ATeam needs only one agent CLI (Claude Code, Codex CLI, Gemini CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy, herdr and T3 Code are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/adoption.md#optional-review-launch-hosts)).
+
 ## Quick start
 
 Run these in the repository you want agents to work in. A repository that already has its own instructions or hooks should follow the [brownfield guide](docs/brownfield.md) instead.
