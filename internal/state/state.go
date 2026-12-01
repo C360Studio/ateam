@@ -2,6 +2,7 @@
 package state
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -696,6 +697,10 @@ func resolveAgentFromEnv() string {
 	if strings.TrimSpace(os.Getenv("GEMINI_SESSION_ID")) != "" {
 		return "gemini"
 	}
+	// Antigravity exports ANTIGRAVITY_AGENT=1 to its tool shells, matching ateam hook --agent agy (#540).
+	if strings.TrimSpace(os.Getenv("ANTIGRAVITY_AGENT")) != "" {
+		return "agy"
+	}
 	return ""
 }
 
@@ -1370,9 +1375,10 @@ func ResolveClientPID() int {
 }
 
 // ResolveEnvSessionID returns the first non-empty session identifier configured in process environment variables.
-// Claude Code exports CLAUDE_CODE_SESSION_ID to its tools' shells, the same id it gives hooks on stdin (#293).
+// Claude Code exports CLAUDE_CODE_SESSION_ID to its tools' shells, the same id it gives hooks on stdin (#293);
+// Antigravity exports ANTIGRAVITY_CONVERSATION_ID (#540).
 func ResolveEnvSessionID() string {
-	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID"} {
+	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v
 		}
@@ -2361,6 +2367,29 @@ func (st *State) WorktreePRStatus(wt Worktree) string {
 	return status
 }
 
+// ateamModule is the module path whose checkout the binary's build commit can be compared against.
+// Go module paths are case-sensitive, so the match is exact.
+const ateamModule = "github.com/c360studio/ateam"
+
+// IsAteamCheckout reports whether root's go.mod declares the ateam module. It line-scans the file
+// without spawning a subprocess, so the session-start hook stays inside its latency budget (#150).
+func IsAteamCheckout(root string) bool {
+	f, err := os.Open(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "module")
+		if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
+			continue
+		}
+		return strings.Trim(strings.TrimSpace(rest), `"`) == ateamModule
+	}
+	return false
+}
+
 // PopulateMCPProvenance records the running MCP server's build revision alongside the on-disk ./bin/ateam revision and computes any staleness target SHA.
 func (st *State) PopulateMCPProvenance(ctx context.Context, root, mcpLabel string) {
 	if st == nil {
@@ -2384,7 +2413,8 @@ func (st *State) PopulateMCPProvenance(ctx context.Context, root, mcpLabel strin
 		return
 	}
 	headSHA := strings.TrimSpace(st.Git.HeadSHA)
-	if headSHA != "" && headSHA != "uncommitted" {
+	// Outside the ateam checkout HEAD is the adopter's commit, which no ateam build is made from (#150, #535).
+	if headSHA != "" && headSHA != "uncommitted" && IsAteamCheckout(root) {
 		if mcpShort == "" || mcpShort == "unknown" || mcpShort == "dev" {
 			if diskShort != "" && diskShort != "unknown" && diskShort != "dev" {
 				st.MCPStaleTarget = diskShort

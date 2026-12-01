@@ -2,7 +2,6 @@
 package bootstrap
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1202,27 +1201,10 @@ func DiskBuildStatus(ctx context.Context, root string) (string, []string) {
 	return label, nil
 }
 
-// ateamModule is the module path whose checkout the binary's build commit can be compared against.
-// Go module paths are case-sensitive, so the match is exact.
-const ateamModule = "github.com/c360studio/ateam"
-
-// IsAteamCheckout reports whether root's go.mod declares the ateam module. It line-scans the file
-// without spawning a subprocess, so the session-start hook stays inside its latency budget (#150).
+// IsAteamCheckout reports whether root's go.mod declares the ateam module (#150). The scan lives in
+// state so MCP pickup can use it too (#535).
 func IsAteamCheckout(root string) bool {
-	f, err := os.Open(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "module")
-		if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
-			continue
-		}
-		return strings.Trim(strings.TrimSpace(rest), `"`) == ateamModule
-	}
-	return false
+	return state.IsAteamCheckout(root)
 }
 
 // BuildProvenanceNotApplicable is the doctor build_provenance value outside the ateam checkout.
