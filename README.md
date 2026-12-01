@@ -35,8 +35,8 @@ Ponytail modes change injected guidance, not model settings or agent compliance.
 Go alone installs a tagged release; no clone, Node, or Task is needed:
 
 ```bash
-go install github.com/c360studio/ateam/cmd/ateam@v0.4.7
-ateam version   # ateam v0.4.7 (module)
+go install github.com/c360studio/ateam/cmd/ateam@v0.4.11
+ateam version   # ateam v0.4.11 (module)
 ```
 
 `(module)` marks a `go install` of a tag. Such a binary has every command and hook, but its embedded board UI is empty, so `ateam serve` serves only the JSON API; build from source for the board. GitHub releases carry no prebuilt binaries. To pin one release per repository, point hooks at a repository-local binary, or start sessions below the checkout root, read [pinning a release](docs/adoption.md#pinning-a-release-per-repository).
