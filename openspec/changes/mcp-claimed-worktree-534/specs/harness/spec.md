@@ -14,6 +14,11 @@
 - **WHEN** `dir` is a subdirectory of a checkout, another repository, or a missing path
 - **THEN** the tool returns `isError: true` naming `dir`, and the cache and `writer.json` are unchanged
 
+#### Scenario: Registered worktree path reused by another repository
+
+- **WHEN** a linked worktree was moved with a plain rename and an unrelated repository was created at its old path, which the repository's worktree registration still names
+- **THEN** a `dir` naming that path is refused before any read, write or task run, a writer lease there is not counted as one of the caller's checkouts, and the MCP server's exit cleanup leaves that repository's files in place
+
 #### Scenario: Handoff without dir while the session works in a worktree
 
 - **WHEN** no `dir` is given and the caller's writer lease is only in one linked worktree, its process alive, even when it was last refreshed more than 10 minutes ago

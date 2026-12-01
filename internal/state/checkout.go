@@ -2,22 +2,46 @@ package state
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-// CheckoutRoots returns the main checkout and every linked worktree of root's repository: the
-// candidate roots that hold a .git entry, so a bare repository's common directory is not one (#534).
+// CheckoutRoots returns the main checkout and every linked worktree of root's repository: the candidate
+// roots whose .git resolves to root's common git directory. A registration in <commondir>/worktrees names
+// a path, not a repository: after the worktree is moved with mv and another repository is created at the
+// old path, that path still appears there, and only its current common directory shows it is foreign
+// (#534 R1). A bare repository's common directory has no .git and is not a checkout.
 func CheckoutRoots(root string) []string {
 	var out []string
 	for _, r := range mcpCandidateRoots(root) {
-		if _, err := os.Lstat(filepath.Join(r, ".git")); err == nil {
+		if SameRepository(root, r) {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// SameRepository reports whether dir's .git currently resolves to the same common git directory as
+// root's, comparing symlink-resolved paths. It reads git metadata files only, no subprocess.
+func SameRepository(root, dir string) bool {
+	want, ok := canonicalCommonDir(root)
+	if !ok {
+		return false
+	}
+	got, ok := canonicalCommonDir(dir)
+	return ok && got == want
+}
+
+func canonicalCommonDir(dir string) (string, bool) {
+	cd, ok := GitCommonDir(dir)
+	if !ok {
+		return "", false
+	}
+	if resolved, err := filepath.EvalSymlinks(cd); err == nil {
+		return resolved, true
+	}
+	return filepath.Clean(cd), true
 }
 
 // ResolveCheckout returns the checkout root of root's repository that dir names; a relative dir is read

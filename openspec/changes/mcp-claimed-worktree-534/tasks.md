@@ -11,6 +11,10 @@
 - [x] 2.3 Schema budget stays `< 300` (`TestMCPTokenBudget`, `ateam doctor`). Done: 1075 bytes, 269 tokens.
 - [x] 2.4 Docs: `.agents/skills/pickup/SKILL.md:14` and `.agents/skills/handoff/SKILL.md:14` name `dir` for a worktree session; `docs/mcp.md` tool section; harness spec delta. `task verify`, `ateam doctor --check`, `ateam bench --selftest`. Done: `docs/mcp.md` § Tool reference paragraph; both skills; evidence on the PR.
 
-## 3. Close
+## 3. Review round 1 (REQUEST CHANGES, codex gpt-6-astra high, record 7329139501 at 228a3bb)
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit; arm auto-merge on the coordinator's message.
+- [x] 3.1 R1: a stale worktree registration admitted an unrelated repository at the old path. Premise: `internal/state/checkout.go:13-18` (`CheckoutRoots` accepted any `.git`), `internal/state/state.go:432` (sibling: the MCP exit cleanup deleted `.ateam/mcp-processes.json` in every registered path). Accept: `CheckoutRoots` keeps a candidate only when its `.git` resolves to the server's common git directory (`SameRepository`), and the exit cleanup deletes only in such checkouts; regression for the move/reuse history on both tools, the lease scan and the cleanup; symlink-alias and main/linked acceptance controls. Done: `SameRepository` in `internal/state/checkout.go`, used by `CheckoutRoots` and `RegisterMCPProcess`'s cleanup; `TestMCPStateDirRefusesReusedWorktreePath`, `TestMCPStateDirAcceptsSymlinkAlias`, `TestCheckoutRootsExcludeReusedWorktreePath`; detections: identity check dropped from `CheckoutRoots` (r1, in both tests) and from the cleanup (r2). Read-only siblings left as they are: `LoadLiveMCPProcesses` and `InRepository` (doctor and hook MCP attribution, warnings only).
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record: archive this change in a document-only commit; arm auto-merge on the coordinator's message.

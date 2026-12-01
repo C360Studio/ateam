@@ -270,3 +270,74 @@ func TestMCPNoLeaseGuardWithoutASingleOtherCheckout(t *testing.T) {
 		})
 	}
 }
+
+// spec: harness / MCP state acts on the caller's checkout
+func TestMCPStateDirRefusesReusedWorktreePath(t *testing.T) {
+	// Right: after the linked worktree is moved with a plain rename and an unrelated repository is created
+	// at its old, still-registered path, both tools refuse that path before any read, write or task run,
+	// and that repository's lease is not this session's checkout. Wrong (R1): the stale registration
+	// admits it, so mode writes its cache and ateam_task runs its Taskfile.
+	mainDir, wtDir, ghLog := newWorktreeRepo(t)
+	if err := os.Rename(wtDir, wtDir+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(wtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "init", "-q", "-b", "main", wtDir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	marker := filepath.Join(wtDir, "probe.marker")
+	if err := os.WriteFile(filepath.Join(wtDir, "Taskfile.yml"), []byte("version: '3'\ntasks:\n  probe:\n    cmds:\n      - touch probe.marker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lease := writeLease(t, wtDir, "sess-534")
+
+	text, isErr := stateCall(mainDir, `{"action":"mode","mode":"off","dir":`+dirArg(wtDir)+`}`)
+	if !isErr || !strings.Contains(text, "dir ") {
+		t.Fatalf("mode with the reused path: isErr=%v, text %q", isErr, text)
+	}
+	text, isErr = execTaskTool(context.Background(), mainDir, json.RawMessage(`{"target":"probe","dir":`+dirArg(wtDir)+`}`))
+	if !isErr || !strings.Contains(text, "dir ") {
+		t.Fatalf("task with the reused path: isErr=%v, text %q", isErr, text)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("the unrelated repository's task ran: %v", err)
+	}
+	if _, err := os.Stat(state.CacheFilePath(wtDir)); !os.IsNotExist(err) {
+		t.Fatalf("a cache was written in the unrelated repository: %v", err)
+	}
+	if !bytes.Equal(readFile(t, state.WriterLeasePath(wtDir)), lease) {
+		t.Fatal("the unrelated repository's lease changed")
+	}
+
+	// Its lease names this session but is not in a checkout of this repository: no guard.
+	text, isErr = stateCall(mainDir, `{"action":"pickup"}`)
+	if isErr || strings.Contains(text, "WARNING: this session's writer lease") {
+		t.Fatalf("pickup counted the unrelated repository's lease: isErr=%v\n%s", isErr, text)
+	}
+	if _, err := os.Stat(state.CacheFilePath(wtDir)); !os.IsNotExist(err) {
+		t.Fatalf("pickup wrote a cache into the unrelated repository: %v", err)
+	}
+	text, isErr = stateCall(mainDir, `{"action":"handoff","agent":"claude","goal":"Main goal","post":false}`)
+	if isErr {
+		t.Fatalf("handoff refused on the unrelated repository's lease: %s", text)
+	}
+	if got := string(readFile(t, ghLog)); strings.Contains(got, "pr comment") {
+		t.Fatalf("post:false handoff posted a PR comment: %q", got)
+	}
+}
+
+// spec: harness / MCP state acts on the caller's checkout
+func TestMCPStateDirAcceptsSymlinkAlias(t *testing.T) {
+	// A symlink to the linked worktree names the same checkout and is accepted.
+	mainDir, wtDir, _ := newWorktreeRepo(t)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(wtDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := stateCall(mainDir, `{"action":"pickup","dir":`+dirArg(alias)+`}`)
+	if isErr || !strings.Contains(text, "branch=claude/x ") {
+		t.Fatalf("pickup with a symlink alias: isErr=%v\n%s", isErr, text)
+	}
+}
