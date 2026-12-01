@@ -1,5 +1,5 @@
 # Proposal: herdr-app-hc-537
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-01) sha256:f641e45bf9fa
 
 ## Track
 
