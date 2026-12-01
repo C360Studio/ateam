@@ -1,5 +1,5 @@
 # Proposal: codex-trust-linked-worktrees-529
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-01) sha256:19009bcf1e3b
 
 ## Track
 
