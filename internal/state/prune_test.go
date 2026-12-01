@@ -841,3 +841,36 @@ func TestPruneAndPickupStaleCacheAndWorktreeFallback(t *testing.T) {
 		}
 	})
 }
+
+// spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
+func TestPruneCallerFromAntigravityShell(t *testing.T) {
+	// #540: prune with no --agent inside agy resolved the caller as "agent" and kept every worktree.
+	clearAgentSessionEnv(t)
+	t.Setenv("ANTIGRAVITY_AGENT", "1")
+	clean := false
+	st := defaultState()
+	st.Git.Branch = "main"
+	st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}}
+	st.Cards = []BoardCard{
+		{ID: "GH-PR-1", Number: 1, Type: "pr", Column: "done", Merged: true, Branch: "agy/done", HeadSHA: "aaaaaaa"},
+		{ID: "GH-PR-2", Number: 2, Type: "pr", Column: "done", Merged: true, Branch: "gemini/done", HeadSHA: "bbbbbbb"},
+	}
+	agyWT := Worktree{Path: "/r/.worktrees/agy-done", Branch: "agy/done", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}
+	geminiWT := Worktree{Path: "/r/.worktrees/gemini-done", Branch: "gemini/done", Head: "bbbbbbb", Dirty: &clean, AheadCount: 1}
+
+	who := ResolveActiveAgentForSession("", "", "", "main", nil)
+	if who != "agy" {
+		t.Fatalf("caller in an agy shell = %q, want agy", who)
+	}
+	if remove, reason := st.PruneVerdict(agyWT, who, "/r", false); !remove || reason != "merged via #1" {
+		t.Fatalf("agy/done verdict = (%v, %q), want (true, %q)", remove, reason, "merged via #1")
+	}
+	if remove, reason := st.PruneVerdict(geminiWT, who, "/r", false); remove || reason != "owned by gemini" {
+		t.Fatalf("gemini/done verdict = (%v, %q), want (false, %q)", remove, reason, "owned by gemini")
+	}
+
+	t.Setenv("ATEAM_AGENT", "codex")
+	if who := ResolveActiveAgentForSession("", "", "", "main", nil); who != "codex" {
+		t.Fatalf("caller with ATEAM_AGENT=codex in an agy shell = %q, want codex", who)
+	}
+}

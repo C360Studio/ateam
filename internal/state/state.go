@@ -697,6 +697,10 @@ func resolveAgentFromEnv() string {
 	if strings.TrimSpace(os.Getenv("GEMINI_SESSION_ID")) != "" {
 		return "gemini"
 	}
+	// Antigravity exports ANTIGRAVITY_AGENT=1 to its tool shells, matching ateam hook --agent agy (#540).
+	if strings.TrimSpace(os.Getenv("ANTIGRAVITY_AGENT")) != "" {
+		return "agy"
+	}
 	return ""
 }
 
@@ -1371,9 +1375,10 @@ func ResolveClientPID() int {
 }
 
 // ResolveEnvSessionID returns the first non-empty session identifier configured in process environment variables.
-// Claude Code exports CLAUDE_CODE_SESSION_ID to its tools' shells, the same id it gives hooks on stdin (#293).
+// Claude Code exports CLAUDE_CODE_SESSION_ID to its tools' shells, the same id it gives hooks on stdin (#293);
+// Antigravity exports ANTIGRAVITY_CONVERSATION_ID (#540).
 func ResolveEnvSessionID() string {
-	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID"} {
+	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v
 		}
