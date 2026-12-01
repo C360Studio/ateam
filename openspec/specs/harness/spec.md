@@ -65,7 +65,13 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 #### Scenario: MCP server build provenance and stale binary warning in pickup
 
 - **WHEN** `ateam mcp` handles a `pickup` tool call or resource read
-- **THEN** it captures `state.BuildRevision()` at server startup, reports `build=<disk-sha> mcp=<server-sha>` in the `[ateam]` pickup header line (`build=absent` when there is no `./bin/ateam`, `build=unreadable` when its `--version` fails or names no build, in which case staleness is judged against checkout `HEAD`; `ateam doctor` reports the same label as `disk_build` and warns on `unreadable`), and appends `WARNING: MCP server binary is stale; restart the client to pick up <sha>` when the running server's build commit differs from the `./bin/ateam` binary on disk or from checkout `HEAD`
+- **THEN** it captures `state.BuildRevision()` at server startup, reports `build=<disk-sha> mcp=<server-sha>` in the `[ateam]` pickup header line (`build=absent` when there is no `./bin/ateam`, `build=unreadable` when its `--version` fails or names no build, in which case staleness is judged against checkout `HEAD`; `ateam doctor` reports the same label as `disk_build` and warns on `unreadable`), and appends `WARNING: MCP server binary is stale; restart the client to pick up <sha>` when the running server's build commit differs from the `./bin/ateam` binary on disk or, in the ateam checkout only, from checkout `HEAD`
+
+#### Scenario: MCP stale warning checks only the ateam checkout
+
+- **WHEN** `ateam mcp` handles a `pickup` tool call or resource read in a checkout whose root `go.mod` does not declare `module github.com/c360studio/ateam` (or that has no `go.mod`)
+- **THEN** it does not compare the server's build with checkout `HEAD`, so a `module`, `dev`, `unknown` or commit build with no `./bin/ateam` appends no `MCP server binary is stale` warning, and the `build=<disk> mcp=<server>` header is unchanged
+- **AND** when a `./bin/ateam` exists whose build differs from the server's, the warning still names that disk build
 
 #### Scenario: CLI and MCP report the release version from the build
 
