@@ -1667,7 +1667,6 @@ func TestReadDiskBinaryBuildOutlivesTheOldTwoSecondBudget(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Two-tool MCP context budget
-// spec: openspec/specs/harness/spec.md#Requirement: Two-tool MCP context budget
 func TestMCPStaleWarningChecksOnlyTheAteamCheckout(t *testing.T) {
 	// #535: outside ateam's own checkout HEAD is the adopter's commit, so a go-install
 	// ("module") build with no ./bin/ateam warned on every pickup and no restart cleared it.
@@ -1720,6 +1719,7 @@ func TestMCPStaleWarningChecksOnlyTheAteamCheckout(t *testing.T) {
 	}
 }
 
+// spec: openspec/specs/harness/spec.md#Requirement: Two-tool MCP context budget
 func TestDiskBuildFailureIsNotReportedAsTheRunningBuild(t *testing.T) {
 	// #121: a failed disk-binary read must say so, not copy the running MCP build
 	// into DiskBuild and hide the stale-binary warning.
