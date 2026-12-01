@@ -1,5 +1,5 @@
 # Proposal: mcp-claimed-worktree-534
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-01) sha256:4d4d63f9eec7
 
 ## Decisions you are making by approving
 
