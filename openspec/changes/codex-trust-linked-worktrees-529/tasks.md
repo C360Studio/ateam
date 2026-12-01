@@ -6,10 +6,10 @@
 
 ## 2. Implementation
 
-- [x] 2.1 Main-checkout lookup. Premise: `internal/bootstrap/codextrust.go:42-58` builds one prefix from `filepath.Abs(root)`; `mainCheckout` at `internal/bootstrap/bootstrap.go:1077` returns root for a main checkout or non-git dir, the main checkout for a linked worktree, "" when unreadable. Accept: a real `git worktree add` worktree whose main checkout's keys cover all four events → `trusted`, no warning; neither path → `untrusted`, warning names the worktree's path; keys under the worktree's own path → `trusted`; `task mutate:check` detection with the main-checkout prefix dropped.
+- [x] 2.1 Main-checkout lookup. Premise: `internal/bootstrap/codextrust.go:42-58` builds one prefix from `filepath.Abs(root)`; `mainCheckout` at `internal/bootstrap/bootstrap.go:1077` returns root for a main checkout or non-git dir, the main checkout for a linked worktree, "" when unreadable. Accept: a real `git worktree add` worktree whose main checkout's keys cover all four events → `trusted`, no warning; neither path → `untrusted`, warning names the worktree's path; keys under the worktree's own path → `trusted`; `task mutate:check` detection with the main-checkout prefix dropped. Done at dc5cf0c: `TestCodexHookTrustLinkedWorktree` (real `git worktree add`; main keys, own keys, events split across both, main partly trusted, neither, main checkout itself, unreadable `commondir`); `task mutate:check` detection for the lookup disabled (`false &&`) and for the event dropped from the prefix.
 - [x] 2.2 Spec delta (this change's `specs/harness/spec.md`), `docs/adoption.md:97` and `:288`.
-- [ ] 2.3 Live `ateam doctor` from this branch in this worktree recorded on the PR, or named skipped with the reason (decision 4).
-- [ ] 2.4 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+- [x] 2.3 Live `ateam doctor` from this branch in this worktree recorded on the PR, or named skipped with the reason (decision 4). Skipped: at dc5cf0c `~/.codex/config.toml` still trusts no ateam path, so `ateam doctor` here reads `untrusted` correctly and proves nothing about the fix.
+- [x] 2.4 `task verify`, `ateam doctor --check`, `ateam bench --selftest`. Done at dc5cf0c: `task verify` exit 0 (incl. `bench --selftest`), `ateam doctor --check` exit 0.
 
 ## 3. Close
 
