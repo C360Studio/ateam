@@ -1,0 +1,16 @@
+# Tasks: codex-trust-linked-worktrees-529
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves the proposal. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Implementation
+
+- [ ] 2.1 Main-checkout lookup. Premise: `internal/bootstrap/codextrust.go:42-58` builds one prefix from `filepath.Abs(root)`; `mainCheckout` at `internal/bootstrap/bootstrap.go:1077` returns root for a main checkout or non-git dir, the main checkout for a linked worktree, "" when unreadable. Accept: a real `git worktree add` worktree whose main checkout's keys cover all four events → `trusted`, no warning; neither path → `untrusted`, warning names the worktree's path; keys under the worktree's own path → `trusted`; `task mutate:check` detection with the main-checkout prefix dropped.
+- [ ] 2.2 Spec delta (this change's `specs/harness/spec.md`), `docs/adoption.md:97` and `:288`.
+- [ ] 2.3 Live `ateam doctor` from this branch in this worktree recorded on the PR, or named skipped with the reason (decision 4).
+- [ ] 2.4 `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
+
+## 3. Close
+
+- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
