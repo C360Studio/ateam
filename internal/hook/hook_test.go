@@ -1275,7 +1275,7 @@ func TestLeaseFromElsewhereKeepsWriterLease(t *testing.T) {
 	// and the prompt hooks (#287 D3); past the TTL it is taken.
 	t.Setenv("ATEAM_TASK_LEASE_FILE", "")
 	t.Setenv("ATEAM_SESSION_ID", "")
-	t.Setenv("HERDR_ENV", "")
+	t.Setenv("HC_TERMINAL_ID", "")
 	for _, tc := range []struct {
 		name      string
 		age       time.Duration

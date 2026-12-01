@@ -36,8 +36,7 @@ func TestStateWriterJSON(t *testing.T) {
 	}
 	t.Run("foreign live lease written by this binary", func(t *testing.T) {
 		dir := t.TempDir()
-		t.Setenv("HERDR_ENV", "1")
-		t.Setenv("HERDR_PANE_ID", "p1")
+		t.Setenv("HC_TERMINAL_ID", "t1")
 		lease, err := state.WriteWriterLease(dir, "codex", "foreign")
 		if err != nil {
 			t.Fatal(err)
@@ -48,7 +47,7 @@ func TestStateWriterJSON(t *testing.T) {
 		if got["state"] != "live" || got["reason"] != "" {
 			t.Fatalf("state/reason = %v/%v, want live and empty", got["state"], got["reason"])
 		}
-		if got["agent"] != "codex" || got["session_id"] != "foreign" || got["herdr_pane_id"] != "p1" || got["host"] != lease.Host {
+		if got["agent"] != "codex" || got["session_id"] != "foreign" || got["hc_terminal_id"] != "t1" || got["host"] != lease.Host {
 			t.Fatalf("stored fields not printed: %v", got)
 		}
 	})

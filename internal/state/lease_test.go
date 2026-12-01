@@ -14,7 +14,7 @@ import (
 // clearLeaseIdentityEnv pins the caller identity sources so a developer's session env cannot decide ownership.
 func clearLeaseIdentityEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HERDR_ENV", "HERDR_PANE_ID"} {
+	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ATEAM_CLIENT_PID", strconv.Itoa(os.Getpid()))
@@ -58,8 +58,8 @@ func TestOwnsWriterLease(t *testing.T) {
 		{"caller session against lease without one", &WriterLease{Agent: "claude", PID: live, LastSeen: now}, "B", "", false},
 		{"no caller session, own PID", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now}, "", "", true},
 		{"no caller session, foreign live PID", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now}, "", "", false},
-		{"no caller session, matching herdr pane", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p1"}, "", "p1", true},
-		{"no caller session, other herdr pane", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p2"}, "", "p1", false},
+		{"no caller session, matching hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t1"}, "", "t1", true},
+		{"no caller session, other hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t2"}, "", "t1", false},
 		{"dead PID", &WriterLease{Agent: "claude", SessionID: "A", PID: 999999, LastSeen: now}, "A", "", false},
 		{"stale last_seen", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now.Add(-11 * time.Minute)}, "A", "", false},
 		{"lease with no identity", &WriterLease{Agent: "claude", LastSeen: now}, "", "", false},
@@ -68,8 +68,7 @@ func TestOwnsWriterLease(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.herdr != "" {
-				t.Setenv("HERDR_ENV", "1")
-				t.Setenv("HERDR_PANE_ID", tc.herdr)
+				t.Setenv("HC_TERMINAL_ID", tc.herdr)
 			}
 			if got := ownsWriterLease(tc.lease, tc.caller); got != tc.want {
 				t.Fatalf("ownsWriterLease(%+v, %q) = %v, want %v", tc.lease, tc.caller, got, tc.want)

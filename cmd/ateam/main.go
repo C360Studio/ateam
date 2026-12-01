@@ -89,7 +89,7 @@ Usage:
 Commands:
   hook [--event <ev>] Execute <10ms normalized lifecycle hook (session-start, before-prompt, pre-compact, turn-end)
   mcp                 Start the 2-tool stdio MCP server (<300 schema tokens)
-  state <subcmd>      Inspect or mutate repo state (status, pickup, handoff, holds, debt, spec-queue, spec-check, sync, mode, board, herdr)
+  state <subcmd>      Inspect or mutate repo state (status, pickup, handoff, holds, debt, spec-queue, spec-check, sync, mode, board)
   task [name]         List or execute standardized Taskfile.yml targets
   init [flags]        Bootstrap repo with .agents, .claude, .codex, .gemini, openspec, and optional GitHub/Gitea labels
   review <subcmd>     Configure model routes and validate commit-bound independent review
@@ -166,8 +166,6 @@ func runState(repoRoot string, args []string) int {
 		return runStateBoard(repoRoot, args[1:])
 	case "writer":
 		return runStateWriter(repoRoot, args[1:])
-	case "herdr":
-		return runStateHerdr(args[1:])
 	case "-h", "--help", "help":
 		fmt.Print(stateUsage)
 		return 0
@@ -198,7 +196,6 @@ Subcommands:
   mode [mode]  Show or set the Ponytail mode (on|off)
   writer --json
                Print the writer state (none, live, stale, unknown) and lease as JSON
-  herdr        herdr integration (on-event, open-pane)
 `
 
 func runSpecQueue(repoRoot string) int {

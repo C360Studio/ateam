@@ -156,7 +156,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam state queue-check` | List queue findings (stale blockers, unplaced issues, overloaded milestones); advice only |
 | `ateam state read-handoff <agent>@<branch>` | Print one slot's handoff without changing state |
 | `ateam state prune [--dry-run]` | Remove your clean, merged worktrees and their branches |
-| `ateam state status\|board\|sync\|mode\|writer\|herdr` | Print the cache; print the board (`--scope --limit --after`); sync the forge; get or set `on\|off`; print the writer lease (`--json`); herdr popups and toasts (`HERDR_ENV=1`) |
+| `ateam state status\|board\|sync\|mode\|writer` | Print the cache; print the board (`--scope --limit --after`); sync the forge; get or set `on\|off`; print the writer lease (`--json`) |
 | `ateam state holds\|debt\|spec-queue\|spec-check [--base REF]` | List `Hold:` items; list `// shortcut:` markers; show in-flight OpenSpec changes; validate them |
 | `ateam review setup\|route\|check\|compare\|gate [--awaiting]` | Model policy, routing, review evidence, reviewer strength, and the merge check (`task merge:check`) |
 | `ateam review request\|notify\|whole` | Start a reviewer and send its result back; record a whole-repository review as a tag |
@@ -173,7 +173,7 @@ Targets you will use most: `task verify` (all gates on a clean tree), `task buil
 ```text
 ├── AGENTS.md, CLAUDE.md       # Canonical instructions; CLAUDE.md imports @AGENTS.md
 ├── .agents/                   # README, protocol, rules-index, skills/ (7), contracts/ (5), hooks.json,
-│                              #   plugins/ateam/ (Antigravity); this repo also has hosts/, herdr/, review-policy.json
+│                              #   plugins/ateam/ (Antigravity); this repo also has hosts/, review-policy.json
 ├── .claude/ .codex/ .gemini/  # Hook, MCP, and compaction settings and thin skill adapters
 ├── .mcp.json                  # Claude Code MCP registration
 ├── openspec/                  # specs/ (current truth) and changes/ (in flight, archived)
