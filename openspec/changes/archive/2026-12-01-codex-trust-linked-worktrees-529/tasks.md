@@ -13,4 +13,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so. Done: codex (gpt-6-astra, high) APPROVE at 9ea7848; branch already contained main; archived on the coordinator's release.
