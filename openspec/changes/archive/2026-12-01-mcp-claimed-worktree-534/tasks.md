@@ -17,4 +17,4 @@
 
 ## 4. Close
 
-- [ ] 4.1 After the approving review record: archive this change in a document-only commit; arm auto-merge on the coordinator's message.
+- [x] 4.1 After the approving review record: archive this change in a document-only commit; arm auto-merge on the coordinator's message. Done: approving record (round 2, codex gpt-6-astra high) at 63aa914; archived here; auto-merge armed on the coordinator's message.
