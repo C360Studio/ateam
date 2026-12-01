@@ -41,7 +41,7 @@ This guide covers day-to-day work in a repository that uses default `ateam` sett
 
 ## 3. Claim a worktree and build
 
-For each task, the agent creates `.worktrees/<agent>-<topic>` on branch `<agent>/<topic>` (`claude/…`, `codex/…`, or `gemini/…`) and opens a draft PR. Because `.ateam/writer.json` tracks one worktree at a time, you can run separate agents in parallel across separate worktrees.
+For each task, the agent creates `.worktrees/<agent>-<topic>` on branch `<agent>/<topic>` (`claude/…`, `codex/…`, `gemini/…`, or `agy/…`) and opens a draft PR. Because `.ateam/writer.json` tracks one worktree at a time, you can run separate agents in parallel across separate worktrees.
 
 - If a second live session enters the same worktree, `ateam` prints a competing-writer warning; move to a separate worktree.
 - To turn the Ponytail ladder reminder on or off, run `/ponytail on` or `/ponytail off` ([ponytail skill](../.agents/skills/ponytail/SKILL.md)). Effort is set by the OpenSpec quick/design track, not by Ponytail.
