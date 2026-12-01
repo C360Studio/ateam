@@ -73,6 +73,7 @@ func Tools() []ToolDef {
 					"scope":         map[string]any{"type": "string", "enum": []string{"open", "done", "all"}},
 					"limit":         map[string]any{"type": "integer"},
 					"after":         map[string]any{"type": "string"},
+					"dir":           map[string]any{"type": "string"},
 				},
 				"required": []string{"action"},
 			},
@@ -85,6 +86,7 @@ func Tools() []ToolDef {
 				"properties": map[string]any{
 					"target": map[string]any{"type": "string"},
 					"args":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"dir":    map[string]any{"type": "string"},
 				},
 			},
 		},
@@ -253,32 +255,77 @@ func handleToolCall(ctx context.Context, root string, req rpcRequest, sessionID,
 	}
 }
 
+type stateArgs struct {
+	Action         string `json:"action"`
+	Mode           string `json:"mode"`
+	Agent          string `json:"agent"`
+	Goal           string `json:"goal"`
+	Addresses      string `json:"addresses"`
+	Constraints    string `json:"constraints"`
+	DoneWhen       string `json:"done_when"`
+	ChecksToRun    string `json:"checks_to_run"`
+	Post           *bool  `json:"post"`
+	Force          bool   `json:"force"`
+	SessionID      string `json:"session_id"`
+	ConversationID string `json:"conversationId"`
+	Slot           string `json:"slot"`
+	Scope          string `json:"scope"`
+	Limit          int    `json:"limit"`
+	After          string `json:"after"`
+	Dir            string `json:"dir"`
+}
+
+// execStateTool runs an ateam_state call in the checkout its dir names, else in the server's root. The
+// server keeps the directory its client launched it in, so a session that claimed a linked worktree would
+// otherwise hand off into the main checkout's slot and skip the worktree PR's comment (#534).
 func execStateTool(ctx context.Context, root string, rawArgs json.RawMessage, connSessionID, serverBuildLabel string) (string, bool) {
-	var args struct {
-		Action         string `json:"action"`
-		Mode           string `json:"mode"`
-		Agent          string `json:"agent"`
-		Goal           string `json:"goal"`
-		Addresses      string `json:"addresses"`
-		Constraints    string `json:"constraints"`
-		DoneWhen       string `json:"done_when"`
-		ChecksToRun    string `json:"checks_to_run"`
-		Post           *bool  `json:"post"`
-		Force          bool   `json:"force"`
-		SessionID      string `json:"session_id"`
-		ConversationID string `json:"conversationId"`
-		Slot           string `json:"slot"`
-		Scope          string `json:"scope"`
-		Limit          int    `json:"limit"`
-		After          string `json:"after"`
-	}
+	var args stateArgs
 	// Absent arguments stay valid for actions that need none; a wrong-type field fails the call (#266).
 	if len(rawArgs) > 0 {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
 	}
+	// Refused before the refresh so a blank goal writes no cache, releases no lease, and posts nothing (#266).
+	if args.Action == "handoff" && strings.TrimSpace(args.Goal) == "" {
+		return "handoff: goal is required", true
+	}
+	callRoot, err := state.ResolveCheckout(root, args.Dir)
+	if err != nil {
+		return err.Error(), true
+	}
+	warning := ""
+	if strings.TrimSpace(args.Dir) == "" {
+		if other := leaseElsewhere(root, resolveEffectiveSessionID(nil, args.SessionID, args.ConversationID, connSessionID)); other != "" {
+			if args.Action == "handoff" {
+				return fmt.Sprintf("handoff: this session's writer lease is in %s, not %s; pass \"dir\": %q to hand off there, or \"dir\": %q to hand off here", other, root, other, root), true
+			}
+			warning = fmt.Sprintf("WARNING: this session's writer lease is in %s; pass \"dir\" to act there", other)
+		}
+	}
+	text, isErr := runStateAction(ctx, callRoot, args, connSessionID, serverBuildLabel)
+	if warning != "" {
+		text = strings.TrimRight(text, "\n") + "\n" + warning + "\n"
+	}
+	return text, isErr
+}
 
+// leaseElsewhere returns the one other checkout holding the caller's live writer lease, or "" when the
+// lease is in root, in no checkout, or in more than one, since then there is no single place to name (#534).
+func leaseElsewhere(root, callerSessionID string) string {
+	held := state.CallerLeaseCheckouts(root, callerSessionID)
+	if len(held) != 1 {
+		return ""
+	}
+	if a, err := filepath.EvalSymlinks(held[0]); err == nil {
+		if b, err := filepath.EvalSymlinks(root); err == nil && a == b {
+			return ""
+		}
+	}
+	return held[0]
+}
+
+func runStateAction(ctx context.Context, root string, args stateArgs, connSessionID, serverBuildLabel string) (string, bool) {
 	// read_handoff returns before the refresh and identity resolution below: reading
 	// another slot must not write the cache or change who this session is (#196).
 	if args.Action == "read_handoff" {
@@ -287,10 +334,6 @@ func execStateTool(ctx context.Context, root string, rawArgs json.RawMessage, co
 			return err.Error(), true
 		}
 		return text, false
-	}
-	// Refused before the refresh so a blank goal writes no cache, releases no lease, and posts nothing (#266).
-	if args.Action == "handoff" && strings.TrimSpace(args.Goal) == "" {
-		return "handoff: goal is required", true
 	}
 
 	var (
@@ -431,11 +474,16 @@ func execTaskTool(ctx context.Context, root string, rawArgs json.RawMessage) (st
 	var args struct {
 		Target string   `json:"target"`
 		Args   []string `json:"args"`
+		Dir    string   `json:"dir"`
 	}
 	if len(rawArgs) > 0 {
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return "invalid arguments: " + err.Error(), true
 		}
+	}
+	root, err := state.ResolveCheckout(root, args.Dir)
+	if err != nil {
+		return err.Error(), true
 	}
 	if strings.TrimSpace(args.Target) == "" || args.Target == "list" {
 		targets, err := taskrunner.ListTargets(ctx, root)

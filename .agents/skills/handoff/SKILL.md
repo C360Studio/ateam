@@ -11,7 +11,7 @@ From [the shared protocol](../../protocol.md), read § 1 and § 2 step 5 (Close)
 
 ## 1. Reconcile the Checkpoint
 
-Call the `ateam_state` MCP tool (`{"action": "handoff", ...}`) or run `ateam state handoff` with the 5 semantic fields:
+Call the `ateam_state` MCP tool (`{"action": "handoff", ...}`, with `"dir": "<worktree root>"` when you work in a claimed worktree, so the handoff lands in its slot and on its PR) or run `ateam state handoff` in your checkout with the 5 semantic fields:
 
 - `goal`: PR/issue and the authorized outcome
 - `addresses`: PR, worktree, branch, checkpoint SHA, and evidence locations

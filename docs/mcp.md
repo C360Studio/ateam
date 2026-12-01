@@ -92,6 +92,8 @@ Expect initialization followed by exactly two tool definitions. EOF stops this t
 
 `ateam_state` requires `action`. Every action except `read_handoff` first refreshes local repository state and saves `.ateam/state.json`; `pickup` and `board` also attempt a bounded remote forge sync when a remote forge is configured (falling back to cached cards on failure), and `ateam state sync` performs an explicit CLI sync.
 
+Both tools act on the checkout the client started the server in, usually the main checkout, unless the call passes `dir`: the root of the main checkout or of a linked worktree of the same repository, absolute or relative to the server's checkout. A session working in a claimed worktree passes `"dir": "<worktree root>"` so its pickup, handoff slot, PR comment and task runs are the worktree's (#534). Any other `dir`, a subdirectory included, is a tool error before anything is read or written. Without `dir`, when this session's own live writer lease is in exactly one other checkout, `handoff` is a tool error naming the `dir` to pass, with nothing saved or posted, and other `ateam_state` actions append `WARNING: this session's writer lease is in <checkout>; pass "dir" to act there`. Pass the server's own checkout as `dir` to act there anyway. MCP resources and prompts take no arguments and always use the server's checkout.
+
 | Action | Arguments and result | Additional effects |
 | --- | --- | --- |
 | `pickup` | `{"action":"pickup"}` returns a human-readable reconciliation summary including `build` and `synced` timestamps, the worktree list with PR status, and the handoffs recorded inside other worktrees. | Refreshes local state and attempts a bounded remote sync when stale. |
