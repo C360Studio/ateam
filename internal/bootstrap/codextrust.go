@@ -12,7 +12,7 @@ import (
 
 // CodexHookTrust reports whether Codex has trusted this checkout's project hooks (#311). Codex runs
 // .codex/hooks.json only after the user approves it once, and records each approval in its config.toml as a
-// [hooks.state."<absolute hooks.json path>:<event>:<i>:<j>"] table, so every checkout and worktree needs its own.
+// [hooks.state."<absolute hooks.json path>:<event>:<i>:<j>"] table; a linked worktree shares its main checkout's.
 // An untrusted checkout yields a warning, never a violation: CI and Claude-only machines have no Codex config.
 func CodexHookTrust(root string) (status string, warnings []string) {
 	if HookSources(root)["codex"] != ".codex/hooks.json" {
@@ -40,17 +40,22 @@ func CodexHookTrust(root string) (status string, warnings []string) {
 	}
 	// Matched as written, without EvalSymlinks: a checkout reached through a symlink reads untrusted (#311 OQ2).
 	hooksPath := filepath.Join(abs, ".codex", "hooks.json")
+	trustedPaths := []string{hooksPath}
+	// Codex keys a linked worktree's hooks to its main checkout's .codex/hooks.json (#529), so either path counts.
+	if main := mainCheckout(abs); main != "" && main != abs {
+		trustedPaths = append(trustedPaths, filepath.Join(main, ".codex", "hooks.json"))
+	}
 	// shortcut: trust is the key's presence only; trusted_hash is not recomputed, so an edit that revoked trust
 	// still reads trusted. Compare the hash when Codex documents which bytes it covers.
 	var missing []string
 	for _, e := range claudeHookEvents {
 		event := snakeCase(e.native)
-		prefix := hooksPath + ":" + event + ":"
 		found := false
 		for key := range parsed.Hooks.State {
-			if strings.HasPrefix(key, prefix) {
-				found = true
-				break
+			for _, path := range trustedPaths {
+				if strings.HasPrefix(key, path+":"+event+":") {
+					found = true
+				}
 			}
 		}
 		if !found {
