@@ -790,6 +790,12 @@ For any session other than its holder's, a handoff in a default-branch slot SHAL
 - **WHEN** a handoff is refused because another session's fresh handoff holds the slot and the writer lease belongs to that session
 - **THEN** the refusal says whether that lease is live, with its pid, or exited; it says nothing about a lease it cannot attribute
 
+#### Scenario: An Antigravity tool shell supplies its session id
+
+- **WHEN** a deliberate handoff is written from a shell whose environment sets `ANTIGRAVITY_CONVERSATION_ID` and no `ATEAM_SESSION_ID`, `CLAUDE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `GEMINI_SESSION_ID`
+- **THEN** the handoff records that value as its session id and no `without a session id` warning is printed
+- **AND** when `ATEAM_SESSION_ID` is also set, its value is the session id
+
 ### Requirement: Read another agent's handoff without changing ownership
 
 Pickup SHALL show an attributed, bounded goal preview for every other handoff slot it lists, and `ateam state read-handoff <agent>@<branch>` and `ateam_state(action="read_handoff", slot=...)` SHALL print one named slot's five fields without writing `.ateam/state.json`, touching the writer lease, changing the caller's agent or session, or posting to a forge.
@@ -859,6 +865,12 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 - **WHEN** a clean linked worktree on the caller's `<agent>/coordinator` branch is labelled `merged (ancestor of main)` or `merged via #<n>`
 - **THEN** without `--force` it is listed as `kept <agent>/coordinator: coordinator worktree; pass --force once the run has ended`, and pickup does not mark it a prune candidate
 - **AND WHEN** `--force` is passed, it is removed under the same checks as any finished worktree (with `--dry-run`, listed as `would remove`)
+
+#### Scenario: An Antigravity tool shell resolves the caller as agy
+
+- **WHEN** `ateam state prune` runs with no `--agent` from a shell whose environment sets `ANTIGRAVITY_AGENT` to a non-empty value and neither `ATEAM_AGENT` nor a Claude, Codex or Gemini host variable (`CLAUDECODE`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `GEMINI_SESSION_ID`)
+- **THEN** the caller is `agy`, so a finished, clean `agy/<topic>` worktree is removed (with `--dry-run`, listed as `would remove`) and a `gemini/<topic>` worktree is kept as `owned by gemini`
+- **AND** when `ATEAM_AGENT` is also set, its value is the caller
 
 ### Requirement: Build provenance names the binary the hooks run
 
