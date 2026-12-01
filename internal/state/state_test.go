@@ -1667,6 +1667,59 @@ func TestReadDiskBinaryBuildOutlivesTheOldTwoSecondBudget(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Two-tool MCP context budget
+// spec: openspec/specs/harness/spec.md#Requirement: Two-tool MCP context budget
+func TestMCPStaleWarningChecksOnlyTheAteamCheckout(t *testing.T) {
+	// #535: outside ateam's own checkout HEAD is the adopter's commit, so a go-install
+	// ("module") build with no ./bin/ateam warned on every pickup and no restart cleared it.
+	// A wrong guard either keeps that warning or also drops the ateam checkout's.
+	const head = "60388bb"
+	for _, tc := range []struct {
+		name, gomod, disk, mcp, want string
+	}{
+		{"foreign repo, module build", "module example.com/adopter\n", "", "module", ""},
+		{"foreign repo, dev build", "module example.com/adopter\n", "", "dev", ""},
+		{"foreign repo, unknown build", "module example.com/adopter\n", "", "unknown", ""},
+		{"foreign repo, commit build", "module example.com/adopter\n", "", "7606b7e", ""},
+		{"no go.mod, module build", "", "", "module", ""},
+		{"foreign repo, disk binary differs", "module example.com/adopter\n", "e37563b", "7606b7e", "e37563b"},
+		{"ateam checkout, module build", "module github.com/c360studio/ateam\n", "", "module", head},
+		{"ateam checkout, commit build behind HEAD", "module github.com/c360studio/ateam\n", "", "7606b7e", head},
+		{"ateam checkout, build at HEAD", "module github.com/c360studio/ateam\n", "", head, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.gomod != "" {
+				if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(tc.gomod), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.disk != "" {
+				if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				script := "#!/bin/sh\necho 'ateam v0.1.0 (" + tc.disk + ")'\n"
+				if err := os.WriteFile(filepath.Join(dir, "bin", "ateam"), []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st := defaultState()
+			st.Git.Branch = "main"
+			st.Git.HeadSHA = head
+			st.PopulateMCPProvenance(context.Background(), dir, tc.mcp)
+			if st.MCPStaleTarget != tc.want {
+				t.Fatalf("MCPStaleTarget=%q, want %q", st.MCPStaleTarget, tc.want)
+			}
+			summary := BuildPickupSummary(st)
+			if warned := strings.Contains(summary, "WARNING: MCP server binary is stale"); warned != (tc.want != "") {
+				t.Fatalf("stale warning shown=%v, want %v:\n%s", warned, tc.want != "", summary)
+			}
+			if !strings.Contains(summary, "mcp="+tc.mcp) {
+				t.Fatalf("pickup header lost mcp=%s:\n%s", tc.mcp, summary)
+			}
+		})
+	}
+}
+
 func TestDiskBuildFailureIsNotReportedAsTheRunningBuild(t *testing.T) {
 	// #121: a failed disk-binary read must say so, not copy the running MCP build
 	// into DiskBuild and hide the stale-binary warning.
@@ -1682,6 +1735,10 @@ func TestDiskBuildFailureIsNotReportedAsTheRunningBuild(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
+			// The HEAD fallback applies only in the ateam checkout (#535).
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module github.com/c360studio/ateam\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if tc.script != "" {
 				if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 					t.Fatal(err)
