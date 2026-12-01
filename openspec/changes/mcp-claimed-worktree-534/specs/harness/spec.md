@@ -2,7 +2,7 @@
 
 ### Requirement: MCP state acts on the caller's checkout
 
-`ateam_state` and `ateam_task` SHALL accept an optional `dir` naming a checkout root of the server's repository (its main checkout or a linked worktree) and SHALL act on it. A `dir` that is not such a root SHALL be refused before state is read or written. Without `dir`, when the caller's live writer lease is in exactly one other checkout of the repository and not in the server's, `handoff` SHALL be refused naming that checkout and other `ateam_state` actions SHALL warn naming it.
+`ateam_state` and `ateam_task` SHALL accept an optional `dir` naming the root of the server's main checkout or of a linked worktree and SHALL act on it. A `dir` that is not such a root SHALL be refused before state is read or written. Without `dir`, when the caller's writer lease, its process alive at any age, is in exactly one other checkout of the repository and not in the server's, `handoff` SHALL be refused naming that checkout and other `ateam_state` actions SHALL warn naming it.
 
 #### Scenario: Handoff from a linked worktree with dir
 
@@ -16,7 +16,7 @@
 
 #### Scenario: Handoff without dir while the session works in a worktree
 
-- **WHEN** no `dir` is given and the caller's live writer lease is only in one linked worktree
+- **WHEN** no `dir` is given and the caller's writer lease is only in one linked worktree, its process alive, even when it was last refreshed more than 10 minutes ago
 - **THEN** `handoff` returns `isError: true` naming that worktree and saves and posts nothing
 - **AND** `pickup` answers for the server's checkout with a warning line naming that worktree
 

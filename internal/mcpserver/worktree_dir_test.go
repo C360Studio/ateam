@@ -59,7 +59,12 @@ func newWorktreeRepo(t *testing.T) (mainDir, wtDir, ghLog string) {
 
 func writeLease(t *testing.T, dir, session string) []byte {
 	t.Helper()
-	lease := []byte(`{"agent":"claude","session_id":"` + session + `","pid":` + strconv.Itoa(os.Getpid()) + `,"last_seen":"` + time.Now().UTC().Format(time.RFC3339) + `"}`)
+	return writeLeaseSeen(t, dir, session, time.Now().UTC())
+}
+
+func writeLeaseSeen(t *testing.T, dir, session string, seen time.Time) []byte {
+	t.Helper()
+	lease := []byte(`{"agent":"claude","session_id":"` + session + `","pid":` + strconv.Itoa(os.Getpid()) + `,"last_seen":"` + seen.Format(time.RFC3339) + `"}`)
 	if err := os.MkdirAll(filepath.Dir(state.WriterLeasePath(dir)), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -188,10 +193,12 @@ func TestMCPStateDirRefusesNonCheckout(t *testing.T) {
 
 // spec: harness / MCP state acts on the caller's checkout
 func TestMCPHandoffRefusedWhenLeaseIsInAnotherCheckout(t *testing.T) {
-	// Right: without dir, a caller whose own live lease is only in the worktree gets a refused handoff
+	// Right: without dir, a caller whose own lease is only in the worktree gets a refused handoff
 	// naming it, and a warning on pickup. Wrong: the handoff silently lands in claude@main (#534).
+	// The lease was last seen 15 minutes ago, past the 10-minute TTL: hooks refresh it only at prompt
+	// and turn end, so a handoff at the end of a long turn meets exactly this lease (live check, #534).
 	mainDir, wtDir, ghLog := newWorktreeRepo(t)
-	lease := writeLease(t, wtDir, "sess-534")
+	lease := writeLeaseSeen(t, wtDir, "sess-534", time.Now().UTC().Add(-15*time.Minute))
 	mainCache := readFile(t, state.CacheFilePath(mainDir))
 	// git records the worktree by its resolved path (/private/var on macOS), and the message names that.
 	wtDir, err := filepath.EvalSymlinks(wtDir)

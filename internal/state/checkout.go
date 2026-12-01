@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // CheckoutRoots returns the main checkout and every linked worktree of root's repository: the
@@ -42,13 +43,21 @@ func ResolveCheckout(root, dir string) (string, error) {
 	return "", fmt.Errorf("dir %q is not the root of a checkout of this repository (its main checkout or a linked worktree)", dir)
 }
 
-// CallerLeaseCheckouts returns the checkouts of root's repository whose writer lease is the caller's
-// own live lease, named positively by session, herdr pane or client PID (ownsWriterLease) (#534).
+// CallerLeaseCheckouts returns the checkouts of root's repository whose writer lease names the caller
+// positively (session, herdr pane or client PID, ownsWriterLease) and whose process is alive (#534).
+// The 10-minute TTL is not applied: hooks refresh last_seen only at prompt and turn end, so one long
+// working turn ages the session's own lease past it, and a handoff at the end of that turn is exactly
+// the call that would otherwise land in the wrong checkout unseen.
 func CallerLeaseCheckouts(root, callerSessionID string) []string {
 	var out []string
 	for _, r := range CheckoutRoots(root) {
 		wl, err := ReadWriterLease(r)
-		if err == nil && ownsWriterLease(wl, callerSessionID) {
+		if err != nil || wl == nil {
+			continue
+		}
+		untimed := *wl
+		untimed.LastSeen = time.Time{}
+		if ownsWriterLease(&untimed, callerSessionID) {
 			out = append(out, r)
 		}
 	}
