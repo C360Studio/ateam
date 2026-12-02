@@ -1,5 +1,6 @@
 # Proposal: spec-length-556
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:86e253d077d4
 
 ## Track
 
