@@ -628,6 +628,9 @@ type WriterLease struct {
 	// HcTerminalID is recorded only inside a herdr app terminal (HC_TERMINAL_ID); it
 	// names a live terminal, unlike the short-lived hook PID (#537).
 	HcTerminalID string `json:"hc_terminal_id,omitempty"`
+	// HerdrPaneID is recorded only inside a herdr CLI pane (HERDR_ENV=1 with
+	// HERDR_PANE_ID); a pane inside an hc terminal records both ids (#558).
+	HerdrPaneID string `json:"herdr_pane_id,omitempty"`
 	// Host and PIDNamespace say where PID means anything; a PID check from anywhere else proves nothing (#284).
 	Host         string `json:"host,omitempty"`
 	PIDNamespace string `json:"pid_ns,omitempty"`
@@ -745,7 +748,7 @@ func isCallerActiveWriterLease(lease *WriterLease, callerSessionID string) bool 
 		}
 		return true
 	}
-	if isCallerHcTerminal(lease.HcTerminalID) {
+	if isCallerTerminal(lease) {
 		return true
 	}
 	if lease.PID > 0 {
@@ -756,7 +759,7 @@ func isCallerActiveWriterLease(lease *WriterLease, callerSessionID string) bool 
 
 // ownsWriterLease reports whether a handoff by callerSessionID may release lease (#265). The lease must be the
 // caller's live lease and name the caller positively: an equal non-empty session, or, without a caller session,
-// the hc terminal or the client/own PID. A lease carrying no identity is never the caller's to release.
+// the caller's terminal (isCallerTerminal) or the client/own PID. A lease carrying no identity is never the caller's to release.
 func ownsWriterLease(lease *WriterLease, callerSessionID string) bool {
 	if !isCallerActiveWriterLease(lease, callerSessionID) {
 		return false
@@ -769,15 +772,34 @@ func ownsWriterLease(lease *WriterLease, callerSessionID string) bool {
 		// isCallerActiveWriterLease already required the lease session to equal it.
 		return true
 	}
-	if isCallerHcTerminal(lease.HcTerminalID) {
+	if isCallerTerminal(lease) {
 		return true
 	}
 	return lease.PID > 0 && (lease.PID == ResolveClientPID() || lease.PID == os.Getpid())
 }
 
-// isCallerHcTerminal reports whether a lease's hc terminal id names the caller's own herdr app terminal.
-func isCallerHcTerminal(leaseTerminal string) bool {
-	return leaseTerminal != "" && leaseTerminal == strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
+// isCallerTerminal reports whether a lease names the caller's innermost terminal (#558). herdr's panes inherit
+// the outer HC_TERMINAL_ID, so sibling panes in one hc terminal share it: inside a herdr pane only the pane
+// counts, and outside one the hc terminal counts only for a lease no pane recorded. Anything else falls
+// through to the caller's PID check.
+func isCallerTerminal(lease *WriterLease) bool {
+	if pane := callerHerdrPane(); pane != "" {
+		return lease.HerdrPaneID == pane
+	}
+	if lease.HerdrPaneID != "" {
+		return false
+	}
+	terminal := strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
+	return terminal != "" && lease.HcTerminalID == terminal
+}
+
+// callerHerdrPane is the caller's herdr CLI pane, or "" outside one; HERDR_ENV=1 guards a pane id leaked
+// into a process herdr did not start.
+func callerHerdrPane() string {
+	if os.Getenv("HERDR_ENV") != "1" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
 }
 
 // ResolveActiveAgent resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
@@ -1522,6 +1544,7 @@ func WriteWriterLease(root, agent, sessionID string) (*WriterLease, error) {
 	}
 	wl.Host, wl.PIDNamespace = processPlace()
 	wl.HcTerminalID = strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
+	wl.HerdrPaneID = callerHerdrPane()
 	// The handoff decides ownership and removes the lease under this lock, so a lease written here cannot be
 	// deleted by a handoff that judged the previous one (#265).
 	var out *WriterLease
@@ -3208,7 +3231,10 @@ func BuildPickupSummary(st *State) string {
 			age = 0
 		}
 		pane := ""
-		if st.Writer.HcTerminalID != "" {
+		// The pane is the innermost terminal, so it wins when both are recorded (#558).
+		if st.Writer.HerdrPaneID != "" {
+			pane = fmt.Sprintf(" (herdr pane %s)", st.Writer.HerdrPaneID)
+		} else if st.Writer.HcTerminalID != "" {
 			pane = fmt.Sprintf(" (hc terminal %s)", st.Writer.HcTerminalID)
 		}
 		pidSuffix := ""

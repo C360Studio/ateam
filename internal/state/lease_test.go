@@ -14,7 +14,7 @@ import (
 // clearLeaseIdentityEnv pins the caller identity sources so a developer's session env cannot decide ownership.
 func clearLeaseIdentityEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID"} {
+	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ATEAM_CLIENT_PID", strconv.Itoa(os.Getpid()))
@@ -49,26 +49,38 @@ func TestOwnsWriterLease(t *testing.T) {
 		name   string
 		lease  *WriterLease
 		caller string
-		herdr  string
+		herdr  string // the caller's HC_TERMINAL_ID
+		pane   string // the caller's HERDR_PANE_ID, with HERDR_ENV=1
 		want   bool
 	}{
-		{"same session", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now}, "A", "", true},
-		{"different session same agent", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now}, "B", "", false},
-		{"different agent", &WriterLease{Agent: "codex", SessionID: "A", PID: live, LastSeen: now}, "B", "", false},
-		{"caller session against lease without one", &WriterLease{Agent: "claude", PID: live, LastSeen: now}, "B", "", false},
-		{"no caller session, own PID", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now}, "", "", true},
-		{"no caller session, foreign live PID", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now}, "", "", false},
-		{"no caller session, matching hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t1"}, "", "t1", true},
-		{"no caller session, other hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t2"}, "", "t1", false},
-		{"dead PID", &WriterLease{Agent: "claude", SessionID: "A", PID: 999999, LastSeen: now}, "A", "", false},
-		{"stale last_seen", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now.Add(-11 * time.Minute)}, "A", "", false},
-		{"lease with no identity", &WriterLease{Agent: "claude", LastSeen: now}, "", "", false},
-		{"no lease", nil, "A", "", false},
+		{"same session", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now}, "A", "", "", true},
+		{"different session same agent", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now}, "B", "", "", false},
+		{"different agent", &WriterLease{Agent: "codex", SessionID: "A", PID: live, LastSeen: now}, "B", "", "", false},
+		{"caller session against lease without one", &WriterLease{Agent: "claude", PID: live, LastSeen: now}, "B", "", "", false},
+		{"no caller session, own PID", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now}, "", "", "", true},
+		{"no caller session, foreign live PID", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now}, "", "", "", false},
+		{"no caller session, matching hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t1"}, "", "t1", "", true},
+		{"no caller session, other hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t2"}, "", "t1", "", false},
+		// Inside a herdr pane only the pane counts; siblings share the outer hc terminal (#558).
+		{"no caller session, own herdr pane", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p-A", HcTerminalID: "t2"}, "", "t2", "p-A", true},
+		{"no caller session, sibling pane sharing hc terminal", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p-A", HcTerminalID: "t2"}, "", "t2", "p-B", false},
+		{"no caller session, outer terminal against a pane's lease", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p-A", HcTerminalID: "t2"}, "", "t2", "", false},
+		{"no caller session, pane against a lease without a pane", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HcTerminalID: "t2"}, "", "t2", "p-B", false},
+		{"caller session decides over a matching pane", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p-A"}, "B", "", "p-A", false},
+		{"caller session decides over a sibling pane", &WriterLease{Agent: "claude", SessionID: "A", PID: foreignLive, LastSeen: now, HerdrPaneID: "p-A"}, "A", "", "p-B", true},
+		{"dead PID", &WriterLease{Agent: "claude", SessionID: "A", PID: 999999, LastSeen: now}, "A", "", "", false},
+		{"stale last_seen", &WriterLease{Agent: "claude", SessionID: "A", PID: live, LastSeen: now.Add(-11 * time.Minute)}, "A", "", "", false},
+		{"lease with no identity", &WriterLease{Agent: "claude", LastSeen: now}, "", "", "", false},
+		{"no lease", nil, "A", "", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.herdr != "" {
 				t.Setenv("HC_TERMINAL_ID", tc.herdr)
+			}
+			if tc.pane != "" {
+				t.Setenv("HERDR_ENV", "1")
+				t.Setenv("HERDR_PANE_ID", tc.pane)
 			}
 			if got := ownsWriterLease(tc.lease, tc.caller); got != tc.want {
 				t.Fatalf("ownsWriterLease(%+v, %q) = %v, want %v", tc.lease, tc.caller, got, tc.want)
@@ -104,6 +116,35 @@ func TestSaveHandoffReleasingLease(t *testing.T) {
 		}
 		if got, _ := os.ReadFile(WriterLeasePath(root)); !bytes.Equal(got, want) {
 			t.Fatalf("writer.json = %s, want unchanged %s", got, want)
+		}
+	})
+	t.Run("sibling pane sharing an hc terminal keeps the lease", func(t *testing.T) {
+		// #558: pane p-B must not release p-A's lease through the hc terminal t2 both inherit.
+		t.Setenv("HC_TERMINAL_ID", "t2")
+		t.Setenv("HERDR_ENV", "1")
+		t.Setenv("HERDR_PANE_ID", "p-B")
+		root := t.TempDir()
+		want := writeTestLease(t, root, WriterLease{Agent: "claude", SessionID: "A", PID: os.Getppid(), LastSeen: time.Now().UTC(), HerdrPaneID: "p-A", HcTerminalID: "t2"})
+		kept, err := SaveHandoffReleasingLease(root, testHandoff(""), false, "", nil)
+		if err != nil || kept == nil || kept.HerdrPaneID != "p-A" {
+			t.Fatalf("SaveHandoffReleasingLease = (%+v, %v), want p-A's lease kept", kept, err)
+		}
+		if got, _ := os.ReadFile(WriterLeasePath(root)); !bytes.Equal(got, want) {
+			t.Fatalf("writer.json = %s, want unchanged %s", got, want)
+		}
+	})
+	t.Run("own herdr pane releases its lease", func(t *testing.T) {
+		t.Setenv("HC_TERMINAL_ID", "t2")
+		t.Setenv("HERDR_ENV", "1")
+		t.Setenv("HERDR_PANE_ID", "p-A")
+		root := t.TempDir()
+		writeTestLease(t, root, WriterLease{Agent: "claude", SessionID: "A", PID: os.Getppid(), LastSeen: time.Now().UTC(), HerdrPaneID: "p-A", HcTerminalID: "t2"})
+		kept, err := SaveHandoffReleasingLease(root, testHandoff(""), false, "", nil)
+		if err != nil || kept != nil {
+			t.Fatalf("SaveHandoffReleasingLease = (%+v, %v), want (nil, nil)", kept, err)
+		}
+		if _, err := os.Stat(WriterLeasePath(root)); !os.IsNotExist(err) {
+			t.Fatalf("writer.json still present (stat err %v)", err)
 		}
 	})
 	t.Run("refused handoff changes neither file", func(t *testing.T) {

@@ -918,7 +918,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 ### Requirement: Handoff releases only the caller's writer lease
 
-`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and positively identifies the caller by session ID, or, without one, by hc terminal or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
+`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and names the caller by session ID or, without one, by terminal (the herdr pane rule) or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
 
 #### Scenario: Another session's live lease survives a handoff
 
@@ -947,7 +947,12 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 #### Scenario: The caller's hc terminal releases its lease
 
-- **WHEN** no caller session id resolves and `writer.json` holds a live lease whose `hc_terminal_id` equals the caller's `HC_TERMINAL_ID`
+- **WHEN** no caller session id resolves, the caller is not in a herdr pane, and `writer.json` holds a live lease that records no `herdr_pane_id` and whose `hc_terminal_id` equals the caller's `HC_TERMINAL_ID`
+- **THEN** the handoff removes `writer.json`
+
+#### Scenario: The caller's herdr pane releases its lease
+
+- **WHEN** no caller session id resolves, `HERDR_ENV=1`, and `writer.json` holds a live lease whose `herdr_pane_id` equals the caller's `HERDR_PANE_ID`
 - **THEN** the handoff removes `writer.json`
 
 ### Requirement: Optional external task lease display
@@ -1037,8 +1042,8 @@ When `.agents/hosts/<host>.toml` exists for the detected host, ateam SHALL read 
 
 #### Scenario: Detection order
 - **WHEN** no `ATEAM_HOST` is set
-- **THEN** the host is `t3code` when `T3CODE_THREAD_ID` is set, else `herdr` when `HC_TERMINAL_ID` is non-empty, else `enjoy` when `ENJOY_MCP_ENDPOINT` is set, else `cli`
-- **AND** under `herdr` the `return_to` is `HC_TERMINAL_ID`, and `HERDR_ENV=1` alone selects `cli`
+- **THEN** the host is `t3code` when `T3CODE_THREAD_ID` is set, else `herdr-cli` when `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, else `herdr` when `HC_TERMINAL_ID` is non-empty, else `enjoy` when `ENJOY_MCP_ENDPOINT` is set, else `cli`
+- **AND** under `herdr-cli` the `return_to` is `HERDR_PANE_ID`, also when `HC_TERMINAL_ID` is set; under `herdr` it is `HC_TERMINAL_ID`; and `HERDR_ENV=1` with no `HERDR_PANE_ID` selects `cli`
 
 #### Scenario: Placeholders
 - **WHEN** an argument holds `{pr}`, `{prompt}`, `{sha}`, `{agent}`, `{model}`, `{effort}`, or `{return_to}`
@@ -1057,7 +1062,7 @@ When `.agents/hosts/<host>.toml` exists for the detected host, ateam SHALL read 
 - **THEN** `ateam review request` exits non-zero with a fixed-text reason
 
 #### Scenario: Shipped host manifests name the selected reviewer run
-- **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/t3code.toml`, or `.agents/hosts/herdr.toml` expands `[launch] tool`
+- **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/t3code.toml`, `.agents/hosts/herdr.toml`, or `.agents/hosts/herdr-cli.toml` expands `[launch] tool`
 - **THEN** the reviewer prompt names `{agent}`, `{model}`, and `{effort}` and tells the reviewer to use them in `reviewed-by:`
 
 ### Requirement: Review record in the forge cache and pickup
@@ -1487,6 +1492,7 @@ Session-start SHALL decide whether another writer is active from the cached writ
 - **WHEN** a developer run hands off a coordinated pull request at ready-for-review
 - **THEN** the shipped developer contract allows a `ready` handoff only once every required check at the pull request head other than `Merge check` has passed, and the shipped `coordinate` skill reads those checks before `ateam review request`
 - **AND** on a pull request touching a gate file, `Gate files` is excused as well while it waits for the owner's approval, which the developer asks for last; no other check is excused, and the pull request still merges only once `Gate files` passes at its head
+- **AND** the shipped developer contract names the wait for a running check as `gh pr checks <n> --watch --required` (on Gitea, the head statuses branch protection requires), counts a required check missing from its output as not passed, and says not to wait on every check, since ateam's `ateam/*` statuses can stay `pending` past the `ready` handoff
 - **AND WHEN** any other of them failed or is still running, the coordinator messages the developer run instead of requesting review
 
 #### Scenario: Developer handoffs surface what the owner must see
@@ -1500,13 +1506,46 @@ Session-start SHALL decide whether another writer is active from the cached writ
 - **WHEN** the shipped `coordinate` skill starts a developer run
 - **THEN** its launch prompt sends the wake-up line once the draft PR is open and after every handoff, with the reason `claimed`, `ready`, `blocked`, `question`, `holding` or `closed`, and the shipped developer contract sends a design-track proposal's open questions as `question` naming the `design.md` section
 - **AND WHEN** a wake-up arrives for a handoff the coordinator has already read, the skill has it acknowledge the wake-up and do nothing else
+- **AND** the launch prompt carries the wake-up as a literal command: a manifest's `[notify]` command with the coordinator's own id for `{return_to}` and the message as its last argument, or its tool text
+- **AND** the shipped developer contract counts a send the host accepted as accepted, not as read; when the host refuses it because the coordinator is blocked, or the coordinator is gone, or the send failed any other way, the run neither resends nor forces it
+
+#### Scenario: Missed wake-ups are reconciled from handoffs
+
+- **WHEN** the owner answers the coordinator, or the host reports that a run the coordinator started blocked, errored or exited
+- **THEN** the shipped `coordinate` skill runs `ateam state sync` and reads every in-flight handoff newer than its last read, reading that run's terminal when the host reported it, and queues no timed fallback wake-up
+
+#### Scenario: Coordinator launches under the herdr app outlive the coordinator and are findable
+
+- **WHEN** the shipped `coordinate` skill starts a developer or judge run under the herdr app
+- **THEN** it starts it with `hc run --bg --json --outlive-parent`, a `--name` unique to the launch (`dev-<n>-<S>` or `judge-<n>-<S>`, `<S>` the launch's unix seconds), `--label role=developer` or `role=judge` and `--label issue=<n>`
+- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
+- **AND** a claude run gets no permission flag, and the shipped developer contract hands off as `blocked` an action its host refuses, never retrying it
+
+#### Scenario: Unattended agy runs need the owner's per-machine opt-in
+
+- **WHEN** the shipped `coordinate` skill would start an agy developer or judge under the herdr app
+- **THEN** only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1` it starts `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` with no sandbox
+- **AND** otherwise it puts the prompt in the owner message for the owner to start
+- **AND** the coordinator never answers agy's folder-trust dialog, and `docs/adoption.md` states that the opt-in grants the owner's full user rights with no sandbox and that the dialog needs one answer per directory agy starts in
 
 #### Scenario: Proposal approvals offer only working routes and are not re-asked
 
 - **WHEN** the shipped `coordinate` skill asks the owner to approve a proposal
-- **THEN** the message gives the developer run's conversation link before the pull request and offers approval through the coordinator, in that developer conversation, or by the owner's own commit, leaving out a route the developer reported its host refused
+- **THEN** the message gives the developer run's conversation link, or under the herdr app its terminal name as `hc attach <name>` and as the terminal to select in the app, before the pull request and offers approval through the coordinator, in that developer conversation, or by the owner's own commit, leaving out a route the developer reported its host refused
 - **AND** before sending, the skill syncs and reads the branch and pull request, and drops a gate already answered
 - **AND** the shipped developer contract writes `Approved-by:` only on the owner's own words, quoting them in the commit, and hands off as `blocked` when its host refuses the edit
+- **AND** the coordinator passes an approval on only when the owner's own words name that proposal's digest, and never adds a digest itself
+
+#### Scenario: Gate-file approvals and refused auto-merge arms go to the developer run
+
+- **WHEN** a coordinated pull request waits on the owner's gate-file approval
+- **THEN** the shipped `coordinate` skill's owner message names the developer run's conversation or terminal as the only place for the owner's yes
+- **AND WHEN** a developer run's host refuses arming auto-merge, the shipped developer contract hands off as `blocked` naming the refusal, and the skill offers the owner confirming in that run or arming it themselves
+
+#### Scenario: Unattended reviewers post with the forge CLI
+
+- **WHEN** a reviewer runs the shipped `review-pr` skill
+- **THEN** the skill posts the record with `gh` (on Gitea, `tea` or the API), not a connector tool an unattended run cannot approve
 
 ### Requirement: Judge approvals under the hold-my-beer opt-in
 
@@ -1659,12 +1698,43 @@ The shipped `coordinate` skill SHALL merge coordinated pull requests in the orde
 - **THEN** every action behaves as before, with no warning
 
 ### Requirement: Optional herdr app terminal identity in the writer lease
-When `HC_TERMINAL_ID` is non-empty, the writer lease SHALL record it from the environment only as `hc_terminal_id`, and pickup output SHALL name that terminal in the writer line and the different-writer warning. The lease SHALL record no herdr 0.9.5 identity and SHALL ignore `HERDR_ENV`, `HERDR_PANE_ID` and `HERDR_WORKSPACE_ID`.
+When `HC_TERMINAL_ID` is non-empty, the writer lease SHALL record it from the environment as `hc_terminal_id`, and pickup output SHALL name that terminal in the writer line and the different-writer warning unless a herdr pane is recorded beside it. The herdr CLI's pane identity is recorded only as *Optional herdr CLI pane identity in the writer lease* says.
 
 #### Scenario: Pane variable without herdr
-- **WHEN** `HERDR_ENV=1` and `HERDR_PANE_ID` are set and `HC_TERMINAL_ID` is not
-- **THEN** the lease records no terminal identity
+- **WHEN** `HERDR_PANE_ID` is set, `HERDR_ENV` is not `1`, and `HC_TERMINAL_ID` is not set
+- **THEN** the lease records no terminal or pane identity
+
+#### Scenario: hc terminal recorded
+- **WHEN** `HC_TERMINAL_ID=t2` is set and `HERDR_ENV` is not
+- **THEN** the lease records `hc_terminal_id` `t2` and no herdr pane
 
 #### Scenario: Different writer inside herdr
-- **WHEN** a recent lease from another session carries an hc terminal id
+- **WHEN** a recent lease from another session carries an hc terminal id and no herdr pane id
 - **THEN** the pickup warning names that terminal
+
+### Requirement: Optional herdr CLI pane identity in the writer lease
+When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL record the pane as `herdr_pane_id`, and pickup SHALL name it in preference to an hc terminal. Without a deciding caller session id, every caller check SHALL use the caller's innermost terminal: a pane caller matches only by `herdr_pane_id`, never by hc terminal; any other caller matches by `hc_terminal_id` only a lease with no `herdr_pane_id`; anything else falls through to the PID check.
+
+#### Scenario: Pane recorded inside herdr
+- **WHEN** `HERDR_ENV=1` and `HERDR_PANE_ID=p-2` are set
+- **THEN** the lease records `herdr_pane_id` `p-2`
+
+#### Scenario: Pane id without HERDR_ENV
+- **WHEN** `HERDR_PANE_ID` is set and `HERDR_ENV` is not `1`
+- **THEN** the lease records no herdr pane
+
+#### Scenario: Different writer in a herdr pane
+- **WHEN** a recent lease from another session carries a herdr pane id and an hc terminal id
+- **THEN** the pickup warning names the herdr pane
+
+#### Scenario: Sibling pane sharing an hc terminal
+- **WHEN** no caller session id resolves, a live lease records `herdr_pane_id` `p-A` and `hc_terminal_id` `t2`, and the caller has `HERDR_ENV=1`, `HERDR_PANE_ID=p-B` and `HC_TERMINAL_ID=t2`
+- **THEN** a handoff leaves `writer.json` byte-identical and pickup still warns of the other writer
+
+#### Scenario: Outer terminal against a pane's lease
+- **WHEN** no caller session id resolves, a live lease records `herdr_pane_id` `p-A` and `hc_terminal_id` `t2`, and the caller has `HC_TERMINAL_ID=t2` and no `HERDR_ENV`
+- **THEN** the lease is not the caller's by terminal identity
+
+#### Scenario: Pane caller against a lease without a pane
+- **WHEN** no caller session id resolves, a live lease records only `hc_terminal_id` `t2`, and the caller has `HERDR_ENV=1`, `HERDR_PANE_ID=p-B` and `HC_TERMINAL_ID=t2`
+- **THEN** the lease is not the caller's by terminal identity

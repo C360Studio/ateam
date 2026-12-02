@@ -171,7 +171,10 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 	for rel, want := range map[string][]string{
 		".agents/contracts/developer.md": {
 			"Hand off at ready-for-review (the reason `ready`) only once every required check at the pull request head has passed, apart from `Merge check`",
-			"when one fails, fix it and push, or hand off as `blocked` naming the check.",
+			"When one fails, fix it and push, or hand off as `blocked` naming the check.",
+			// required-checks-wait-557: the wait is named and scoped to required checks.
+			"While one is still running, wait for it with `gh pr checks <n> --watch --required` (on Gitea, the head commit's statuses for the contexts branch protection requires), which lists only the required checks that have reported, so one missing from its output has not passed yet.",
+			"Never wait on every check, as `gh pr checks <n> --watch` does: ateam's informational `ateam/*` statuses, such as `ateam/review-record`, can stay `pending` until after your `ready` handoff, so that wait may never end.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`;",
@@ -233,7 +236,7 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 	for rel, want := range map[string][]string{
 		".agents/skills/coordinate/SKILL.md": {
 			"Before each owner message, run `ateam state sync` and, for every gate you would list, read its branch (`Approved-by:` filled, the hold gone) and the PR's comments since you last asked; drop a gate already answered",
-			"the developer run's conversation link when it has one (the one your launch tool returned), then the PR or issue,",
+			"the developer run's conversation link when it has one (the one your launch tool returned; under herdr, its terminal name, as `hc attach <name>` and as the terminal to select in the herdr app), then the PR or issue,",
 			"For a proposal, offer three ways to approve: answer you, and you pass the owner's words unchanged to that developer run; say it in the developer's conversation; or commit the `Approved-by:` edit themselves.",
 			"Leave out the first when that developer run handed off as `blocked` because its host refused the edit.",
 			"each PR that message newly asks about",
@@ -375,6 +378,80 @@ func TestInitShipsGateApprovalDelegation(t *testing.T) {
 			if !strings.Contains(string(data), s) {
 				t.Errorf("shipped %s lacks %q", rel, s)
 			}
+		}
+	}
+}
+
+// spec: harness / Optional coordinator role
+func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	read := func(root, rel string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	// Literals from the judged design coordinate-hc-recipes-541 (D1-D10): the herdr
+	// launch and its lifetime, wake-ups sent once and reconciled from handoffs, terminal
+	// names, gate and arm routes, digest-bound relays, gh posting, and the agy opt-in.
+	shipped := map[string][]string{
+		".agents/skills/coordinate/SKILL.md": {
+			"read every in-flight unit's latest handoff (`ateam state pickup`)",
+			"`hc run --bg --json --outlive-parent --name dev-<n>-<S> --label role=developer --label issue=<n> --cwd <repository root>`",
+			"without its `env ATEAM_ROLE=review`, and the prompt as the last argument; then run `hc read dev-<n>-<S>` and confirm the task arrived.",
+			"it stays your child, so hc still tells you when it blocks or exits.",
+			"A claude run gets no permission flag: it runs under the owner's own permission settings.",
+			"Start an agy run only while your environment sets `ATEAM_AGY_UNATTENDED=1`",
+			"`agy --dangerously-skip-permissions --model <model> --effort <effort> -i '<prompt>'`, with no `--sandbox`. Without it, put an agy run's prompt in the owner message for the owner to start.",
+			"Never answer agy's folder-trust dialog",
+			"once with <wake-up>, where <reason> is",
+			"that command with your own session id for `{return_to}` and the message as its last argument (herdr: `hc send <your id> '<message>'`)",
+			"a wake-up your host refused is not resent, so when the host tells you a run you started blocked, errored or exited, read its terminal (`hc read <name>`), run `ateam state sync` and read every in-flight handoff newer than your last read.",
+			"Whenever the owner answers you, first run `ateam state sync` and read every in-flight handoff newer than your last read",
+			"since you never post the approval and a yes relayed by you does not count",
+			"Pass an answer on only when the owner's own words name that proposal's digest, one per proposal when one answer covers several; never add a digest yourself",
+			"When a developer run hands off `blocked` because its host refused arming auto-merge, offer the owner two routes: confirm in that developer run, or arm it themselves.",
+			"(under herdr, named `judge-<n>-<S>` with `--label role=judge`)",
+			"posted; run ateam state sync, then read it' once with <wake-up>.`",
+		},
+		".agents/contracts/developer.md": {
+			"Send each wake-up once. A send your host accepted (under herdr, `hc send` exiting 0) is accepted, not read: your handoff is the record.",
+			"do not resend it and never force it, which can answer the coordinator's dialog",
+			"when your host refuses the arm, do not retry it: hand off as `blocked` naming the refusal",
+			"Treat any other action your host refuses the same way: do not retry it or work around it; hand off as `blocked` naming it.",
+		},
+		".agents/skills/review-pr/SKILL.md": {
+			"with the forge CLI, never a connector or MCP tool, which an unattended run cannot approve",
+		},
+	}
+	for rel, want := range shipped {
+		body := read(dir, rel)
+		for _, s := range want {
+			if !strings.Contains(body, s) {
+				t.Errorf("shipped %s lacks %q", rel, s)
+			}
+		}
+	}
+	// The old wake-up left each run to expand the manifest's [notify] itself.
+	if strings.Contains(read(dir, ".agents/skills/coordinate/SKILL.md"), "with the [notify] in .agents/hosts/<host>.toml") {
+		t.Error("shipped coordinate skill still leaves [notify] for the run to expand")
+	}
+	// The adoption guide states what the opt-in grants and the trust dialog.
+	guide := read(repoRoot(t), "docs/adoption.md")
+	for _, s := range []string{
+		"start the coordinator with `ATEAM_AGY_UNATTENDED=1` in its environment",
+		"runs every command with your full user rights, unattended",
+		"has no sandbox, so a write outside its worktree succeeds",
+		"agy also asks once per directory it starts in whether you trust it",
+		"the coordinator never answers it",
+	} {
+		if !strings.Contains(guide, s) {
+			t.Errorf("docs/adoption.md lacks %q", s)
 		}
 	}
 }

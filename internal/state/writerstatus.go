@@ -101,7 +101,7 @@ func CompetingWriter(st *State) *WriterLease {
 	if curSession != "" && leaseSession == curSession {
 		return nil
 	}
-	if isCallerHcTerminal(w.HcTerminalID) {
+	if isCallerTerminal(w) {
 		return nil
 	}
 	if leaseElsewhere(w) != "" {

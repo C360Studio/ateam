@@ -370,7 +370,7 @@ func TestStateHandoffWarnsWithoutSessionID(t *testing.T) {
 func TestStateHandoffResolvesAntigravityShell(t *testing.T) {
 	// #540: agy's tool shell sets ANTIGRAVITY_AGENT=1 and ANTIGRAVITY_CONVERSATION_ID; a CLI handoff there
 	// must land in agy@<branch> under that id, not warn and hold the slot against every session.
-	for _, k := range []string{"ATEAM_AGENT", "ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID"} {
+	for _, k := range []string{"ATEAM_AGENT", "ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("ANTIGRAVITY_AGENT", "1")
