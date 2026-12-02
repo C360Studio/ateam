@@ -87,7 +87,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: OpenSpec queue and stray Hold detection
 
-`ateam state spec-queue` SHALL scan `openspec/changes/*/tasks.md` and report open-task holds (`Hold:`) and caveats (`WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`). `ateam state spec-check` SHALL fail with exit code 1 when any `Hold:` appears below a file's first `## ` heading outside every task block, or when an in-flight change's `Approved-by:` digest is stale, or exit code 2 when a `tasks.md` is unreadable or invalid UTF-8. Truncated caveat display text SHALL remain valid UTF-8.
+`ateam state spec-queue` SHALL scan `openspec/changes/*/tasks.md` and report open-task holds (`Hold:`) and caveats (`WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`). `ateam state spec-check` SHALL exit 1 on a `Hold:` below a file's first `## ` heading outside every task block, a stale in-flight `Approved-by:` digest, or an open task in a change archived since the base, and exit 2 on an unreadable or invalid-UTF-8 `tasks.md`. Truncated caveat text SHALL remain valid UTF-8.
 
 #### Scenario: Stray Hold below heading
 
@@ -131,6 +131,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** `ateam state spec-check` finds `node_modules/.bin/openspec` or `openspec` on `PATH` and `openspec validate --all --strict` exits 0
 - **THEN** it prints `openspec: strict ok (<resolved path>, <version>, <n> changes)`, where `<version>` is the first line of `openspec --version` or `version unknown`, and `<n>` counts the in-flight changes
 - **AND** when no validator is found it prints the skip notice and no `strict ok` line, and when validation fails it exits 1 with the validator's output and no `strict ok` line
+
+#### Scenario: Open task in a change archived since the base
+
+- **WHEN** the diff from the merge base of the base and `HEAD` adds `openspec/changes/archive/<dir>/tasks.md` with an open `- [ ]` task at line `<n>`
+- **THEN** `ateam state spec-check` prints `openspec/changes/archive/<dir>/tasks.md:<n>: open task in a change archived since <base>` and exits 1
+- **AND** a `- [~]` task, a `tasks.md` already archived at the merge base, and an archive the diff deletes are not checked, and with no resolvable base it prints `archived tasks: not checked` and the check does not fail
 
 ### Requirement: Dual-forge GitHub and Gitea state sync
 

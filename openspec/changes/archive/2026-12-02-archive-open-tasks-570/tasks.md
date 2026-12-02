@@ -17,4 +17,4 @@
 
 ## 4. Close
 
-- [ ] 4.1 After the approving review record: archive this change in a document-only commit, ticking every task, hand off `holding`, and arm auto-merge on the coordinator's message.
+- [x] 4.1 After the approving review record: archive this change in a document-only commit, ticking every task, hand off `holding`, and arm auto-merge on the coordinator's message.
