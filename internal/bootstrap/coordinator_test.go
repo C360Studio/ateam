@@ -171,7 +171,10 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 	for rel, want := range map[string][]string{
 		".agents/contracts/developer.md": {
 			"Hand off at ready-for-review (the reason `ready`) only once every required check at the pull request head has passed, apart from `Merge check`",
-			"when one fails, fix it and push, or hand off as `blocked` naming the check.",
+			"When one fails, fix it and push, or hand off as `blocked` naming the check.",
+			// required-checks-wait-557: the wait is named and scoped to required checks.
+			"While one is still running, wait for it with `gh pr checks <n> --watch --required` (on Gitea, the head commit's statuses for the contexts branch protection requires), which lists only the required checks that have reported, so one missing from its output has not passed yet.",
+			"Never wait on every check, as `gh pr checks <n> --watch` does: ateam's informational `ateam/*` statuses, such as `ateam/review-record`, can stay `pending` until after your `ready` handoff, so that wait may never end.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`;",
