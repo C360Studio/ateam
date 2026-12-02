@@ -16,7 +16,7 @@
 
 #### Scenario: An After: line naming no open milestone
 
-- **WHEN** milestone B's description reads `After: Old title` and no open milestone has that title in any case
+- **WHEN** open milestone B's description reads `After: Old title`, whether or not B holds open issues, and no open milestone has that title in any case
 - **THEN** `ateam state queue-check` reports B, quoting `Old title`, counts it in `queue=`, and exits 0
 - **AND WHEN** the line names an open milestone in another case, or one with no open issues left, B is not reported for it
 
