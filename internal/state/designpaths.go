@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/c360studio/ateam/internal/review"
 )
@@ -163,6 +164,10 @@ func changedPaths(ctx context.Context, root, base string) (map[string]string, er
 	return changes, nil
 }
 
+// errArchivedTasksUnreadable marks an added archive tasks.md that cannot be read or is not valid UTF-8; spec-check
+// exits 2 on it, as on an unreadable in-flight tasks.md.
+var errArchivedTasksUnreadable = errors.New("archived tasks: queue unavailable")
+
 // CheckArchivedTasks fails each open `- [ ]` task in a tasks.md the diff since the merge base of base and HEAD
 // adds under openspec/changes/archive/ (#570): an archive commit that staged the move but not the tick lands an
 // unfinished change that spec-queue, which skips archive/, never shows. Archives already on the base, and edits
@@ -184,7 +189,12 @@ func CheckArchivedTasks(ctx context.Context, root, base string) (string, []strin
 		checked++
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
 		if err != nil {
-			return "", nil, fmt.Errorf("archived tasks: %w", err)
+			return "", nil, fmt.Errorf("%w: cannot read %s: %w", errArchivedTasksUnreadable, p, err)
+		}
+		// The task-line regexp would match nothing in UTF-16 or mangled bytes and report the archive ok; reject it
+		// as ParseTasksMarkdown rejects an in-flight tasks.md (#584 review).
+		if !utf8.Valid(data) {
+			return "", nil, fmt.Errorf("%w: cannot read %s: not valid UTF-8", errArchivedTasksUnreadable, p)
 		}
 		for i, line := range strings.Split(string(data), "\n") {
 			if m := taskLineRe.FindStringSubmatch(line); m != nil && m[2] == " " {
@@ -232,6 +242,9 @@ func RunSpecCheck(ctx context.Context, root, base string) (string, int, error) {
 		return out + err.Error() + "\n", 1, err
 	}
 	archived, archivedFailures, err := CheckArchivedTasks(ctx, root, base)
+	if errors.Is(err, errArchivedTasksUnreadable) {
+		return out + err.Error() + "\n", 2, err
+	}
 	if err != nil {
 		return out + err.Error() + "\n", 1, err
 	}

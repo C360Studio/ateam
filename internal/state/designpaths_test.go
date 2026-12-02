@@ -266,3 +266,62 @@ func TestCheckArchivedTasks(t *testing.T) {
 		}
 	})
 }
+
+// spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
+func TestRunSpecCheckUnreadableArchivedTasks(t *testing.T) {
+	ctx := context.Background()
+	const arch = "openspec/changes/archive/2026-12-02-x-1/tasks.md"
+	// UTF-16LE with a byte-order mark, as Python's str.encode("utf-16") writes "## Tasks\n\n- [ ] Still open\n".
+	utf16 := []byte{0xff, 0xfe}
+	for _, r := range "## Tasks\n\n- [ ] Still open\n" {
+		utf16 = append(utf16, byte(r), 0)
+	}
+	for _, tc := range []struct {
+		name string
+		body []byte
+		code int
+		want string // a substring of the error (exit 2) or of the output (exit 1)
+	}{
+		{"UTF-16 with an open task", utf16, 2, "archived tasks: queue unavailable: cannot read " + arch + ": not valid UTF-8"},
+		{"UTF-8 with trailing invalid bytes", []byte("## Tasks\n\n- [ ] Still open\n\xff\xfe"), 2, "cannot read " + arch + ": not valid UTF-8"},
+		{"valid UTF-8 open task (control)", []byte("## Tasks\n\n- [ ] Still open\n"), 1, arch + ":3: open task in a change archived since main\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PATH", gitOnlyPath(t)) // git, but no host openspec validating this fixture
+			root := designRepo(t)
+			designWrite(t, root, "openspec/config.yaml", "schema: spec-driven\n")
+			designWrite(t, root, arch, string(tc.body))
+			designGit(t, root, "add", ".")
+			designGit(t, root, "commit", "-qm", "archive")
+			out, code, err := RunSpecCheck(ctx, root, "main")
+			if code != tc.code || err == nil {
+				t.Fatalf("RunSpecCheck: code=%d err=%v out=%q, want exit %d", code, err, out, tc.code)
+			}
+			if got := err.Error(); tc.code == 2 && !strings.Contains(got, tc.want) {
+				t.Errorf("err = %q, want it to contain %q", got, tc.want)
+			}
+			if tc.code == 1 && !strings.Contains(out, tc.want) {
+				t.Errorf("out = %q, want it to contain %q", out, tc.want)
+			}
+		})
+	}
+
+	t.Run("unreadable file", func(t *testing.T) {
+		t.Setenv("PATH", gitOnlyPath(t))
+		root := designRepo(t)
+		designWrite(t, root, "openspec/config.yaml", "schema: spec-driven\n")
+		designWrite(t, root, arch, "- [ ] Still open\n")
+		p := filepath.Join(root, filepath.FromSlash(arch))
+		if err := os.Chmod(p, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(p, 0o644) })
+		if _, err := os.ReadFile(p); err == nil {
+			t.Skip("running with permission to read a mode-0 file (root?)")
+		}
+		_, code, err := RunSpecCheck(ctx, root, "main")
+		if code != 2 || err == nil || !strings.Contains(err.Error(), "cannot read "+arch) {
+			t.Fatalf("RunSpecCheck: code=%d err=%v, want exit 2 naming %s", code, err, arch)
+		}
+	})
+}
