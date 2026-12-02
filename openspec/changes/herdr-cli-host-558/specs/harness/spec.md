@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Optional herdr CLI pane identity in the writer lease
-When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL record `HERDR_PANE_ID` from the environment as `herdr_pane_id`, the caller checks SHALL treat a lease whose `herdr_pane_id` equals the caller's `HERDR_PANE_ID` as the caller's, and pickup output SHALL name that pane in the writer line and the different-writer warning, in preference to an hc terminal recorded beside it.
+When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL record `HERDR_PANE_ID` from the environment as `herdr_pane_id`. When no caller session id decides ownership, every caller check (handoff release, active-writer and different-writer) SHALL use the caller's innermost terminal identity: a caller with `HERDR_ENV=1` and a non-empty `HERDR_PANE_ID` SHALL match a lease only by `herdr_pane_id` equal to that pane and never by hc terminal; any other caller SHALL match by `hc_terminal_id` only a lease that records no `herdr_pane_id`; a case these rules do not match SHALL fall through to the PID check. Pickup output SHALL name that pane in the writer line and the different-writer warning, in preference to an hc terminal recorded beside it.
 
 #### Scenario: Pane recorded inside herdr
 - **WHEN** `HERDR_ENV=1` and `HERDR_PANE_ID=p-2` are set
@@ -14,6 +14,18 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 #### Scenario: Different writer in a herdr pane
 - **WHEN** a recent lease from another session carries a herdr pane id and an hc terminal id
 - **THEN** the pickup warning names the herdr pane
+
+#### Scenario: Sibling pane sharing an hc terminal
+- **WHEN** no caller session id resolves, a live lease records `herdr_pane_id` `p-A` and `hc_terminal_id` `t2`, and the caller has `HERDR_ENV=1`, `HERDR_PANE_ID=p-B` and `HC_TERMINAL_ID=t2`
+- **THEN** a handoff leaves `writer.json` byte-identical and pickup still warns of the other writer
+
+#### Scenario: Outer terminal against a pane's lease
+- **WHEN** no caller session id resolves, a live lease records `herdr_pane_id` `p-A` and `hc_terminal_id` `t2`, and the caller has `HC_TERMINAL_ID=t2` and no `HERDR_ENV`
+- **THEN** the lease is not the caller's by terminal identity
+
+#### Scenario: Pane caller against a lease without a pane
+- **WHEN** no caller session id resolves, a live lease records only `hc_terminal_id` `t2`, and the caller has `HERDR_ENV=1`, `HERDR_PANE_ID=p-B` and `HC_TERMINAL_ID=t2`
+- **THEN** the lease is not the caller's by terminal identity
 
 ## MODIFIED Requirements
 
@@ -34,7 +46,7 @@ When `HC_TERMINAL_ID` is non-empty, the writer lease SHALL record it from the en
 
 ### Requirement: Handoff releases only the caller's writer lease
 
-`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and positively identifies the caller by session ID, or, without one, by herdr pane, hc terminal or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
+`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and positively identifies the caller by session ID, or, without one, by herdr pane or hc terminal under the innermost-identity rule of *Optional herdr CLI pane identity in the writer lease*, or by client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
 
 #### Scenario: Another session's live lease survives a handoff
 
@@ -63,7 +75,7 @@ When `HC_TERMINAL_ID` is non-empty, the writer lease SHALL record it from the en
 
 #### Scenario: The caller's hc terminal releases its lease
 
-- **WHEN** no caller session id resolves and `writer.json` holds a live lease whose `hc_terminal_id` equals the caller's `HC_TERMINAL_ID`
+- **WHEN** no caller session id resolves, the caller is not in a herdr pane, and `writer.json` holds a live lease that records no `herdr_pane_id` and whose `hc_terminal_id` equals the caller's `HC_TERMINAL_ID`
 - **THEN** the handoff removes `writer.json`
 
 
