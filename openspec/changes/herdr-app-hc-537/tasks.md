@@ -12,7 +12,7 @@
 - [x] 2.4 D4 retire the plugin: delete `cmd/ateam/herdr.go`, `cmd/ateam/herdr_test.go`, `.agents/herdr/`; drop `case "herdr"` and the help line (`cmd/ateam/main.go:92,169-170,201`); `README.md:159,176`. Accept: `ateam state herdr` exits with the unknown-subcommand usage; `git grep -n 'HERDR_'` finds only this change and archives.
 - [x] 2.5 D5 and docs: `.agents/protocol.md:32-33`, `.agents/skills/pickup/SKILL.md:27`, `.agents/skills/coordinate/SKILL.md:18` with `internal/bootstrap/templates.go:413` (replace "herdr `agent start` then `agent prompt`" with "herdr `hc run --bg` carrying the first task"), `.agents/skills/review-pr/SKILL.md:35` and `templates.go:606` ("herdr's launch prompt names your terminal as `--from`"), `docs/adoption.md:116,263-273,304,308,314`, `docs/hook-flow.md:51,68`. Accept: `ateam doctor --check` parity holds; bootstrap template tests pass.
 - [x] 2.6 Spec deltas (this change's `specs/harness/spec.md`, `specs/model-review/spec.md`); `task spec:check`.
-- [ ] 2.7 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; `scripts/gate-files.sh <pr>` output quoted in the handoff.
+- [x] 2.7 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; `scripts/gate-files.sh <pr>` output quoted in the handoff.
 
 ## 3. Close
 
