@@ -106,6 +106,9 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
 			"if any issue is open, or any pull request is open or closed without merging, answer \"cannot decide\"",
 			"Never add a label, and never remove one you were not asked about: `gate-change-approved` and `class:flake` stay the owner's.",
+			// judge-commit-585 D1-D2.
+			"Leave both edits uncommitted and quote your `Judged-by:` line in your comment: the developer run commits them, naming you",
+			"Post it with the forge CLI, never a connector or MCP tool",
 		},
 		".agents/contracts/coordinator.md": {
 			"A change touching a gate file and a release still stop for the owner.",
@@ -118,6 +121,15 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"the developer run fixes the findings it rules blocking and files the rest as follow-up issues, then request a fresh review",
 			"or a status-labelled issue's number with its `ateam state queue-check` finding)",
 			"After a judge removes a status label, run `ateam state sync`, so `ateam state next` can name the issue.",
+			// judge-commit-585 D1-D2.
+			"Post your comment with the forge CLI, never a connector tool.",
+			"On a ruling on a proposal, message the developer run to commit the judge's `Judged-by:` and hold edits as its contract says, then resume",
+		},
+		".agents/contracts/developer.md": {
+			// judge-commit-585 D1.
+			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
+			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
+			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
 		},
 	} {
 		body := read(dir, rel)
