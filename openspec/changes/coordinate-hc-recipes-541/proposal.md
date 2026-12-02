@@ -3,19 +3,20 @@ Approved-by:
 
 ## Track
 
-`quick`: it adds no Requirement (it extends scenarios of *Optional coordinator role*), touches one capability (`harness`), adds no exported surface (shipped skill and contract sentences change; no command, flag or file is added), and touches no gate file, boot path or durability path.
+`design`: it changes acknowledgement behavior (how a wake-up's result is read, when it is retried, and how a missed one is recovered) and the lifetime of coordinator-started runs (judge ruling on PR #562). It touches one capability (`harness`), adds no Requirement, command, flag or gate file. See `design.md`.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **The herdr app launch recipe for developers and judges lives in the coordinate skill, not in `herdr.toml`** (D1). Step 2 says: run `hc run --bg --json --outlive-parent --name dev-<n>-<S> --label role=developer --label issue=<n> --cwd <repo root>`, then the agent CLI with the model and effort flags `herdr.toml` `[launch]` gives a reviewer (without `env ATEAM_ROLE=review`), the prompt last, then `hc read` to confirm it arrived; a judge takes `judge-<n>-<S>` and `role=judge`. So a coordinator that ends leaves its developers running, the owner can find each terminal by name and label, and codex runs unattended with the flags already proven for reviewers. The other option, a new key in the gate file `herdr.toml`, needs your gate approval and collides with #539 (PR #559) and #558 (PR #561) in that file.
-- **A claude developer or judge gets no permission flag** (D2): it runs `claude --model M --effort E`, as this run did, under your own configured permission mode. An action that mode refuses is handed off `blocked`, never retried. The other option, `--dangerously-skip-permissions`, gives an unattended run your full user rights.
-- **The coordinator writes the wake-up as a literal command in the launch prompt** (D3): for a manifest whose `[notify]` is a command, it substitutes its own id for `{return_to}` and appends the message (under hc: `hc send <id> '<message>'`); for tool text, it passes the text. The run retries a refused send once after `hc wait <id>` and never uses `--force`, which can answer the coordinator's open dialog. `hc send` exiting 0 counts as delivered. Because a send is refused while the coordinator asks you something, the coordinator runs `ateam state sync` after each answer of yours and reads any handoff newer than its last read. The other option, an `ateam notify` subcommand, adds a command adopters see and moves this to the design track.
-- **Your messages name hc terminals, not links** (D4): under hc, the owner message gives each developer run's terminal name, as `hc attach <name>` or "select terminal `<name>` in the herdr app", where it gave Enjoy's conversation link.
-- **Gate-file approvals and refused auto-merge arms go to the developer terminal** (D5). The owner message sends a gate-file yes only there, as protocol § 4 already requires. When the developer's host refuses `gh pr merge --squash --auto`, the developer contract has it hand off `blocked` naming the refusal, as it does for a refused `Approved-by:`; the coordinator then offers you two routes: confirm in that terminal, or arm it yourself.
-- **A relayed proposal approval must name its own digest** (D6): the coordinator passes your words on only when they name that proposal's digest, one digest per proposal when one reply covers several, and never adds a digest itself. Otherwise it asks again or points you to the developer terminal. This only matters while `hold_my_beer` is off, since a judge approves when it is on.
-- **The review-pr skill says to post the record with `gh`, not a connector tool** (D7), because an unattended run cannot approve a connector call.
+- **Developers and judges a coordinator starts in the herdr app keep running after the coordinator ends, carry a name and labels saying which issue and role they are, and run unattended with the same model and effort settings reviewers already use** (D1). Today a coordinator that stops takes its developers down mid-edit. Finished terminals stay open until you close them.
+- **A Claude developer or judge runs under your own permission settings, with no bypass** (D2). When those settings refuse an action, the run stops and hands off instead of retrying.
+- **A developer's wake-up to the coordinator counts as accepted, not as read, and is retried once at most** (D3). When the coordinator is busy asking you something, the run waits once and tries again; it never forces its way in, and it does not retry when the coordinator is gone. Nothing is lost when a wake-up fails, because the handoff itself is the record.
+- **The coordinator rereads every handoff after each answer you give it, and whenever the herdr app reports that one of its runs stopped or failed** (D4), so a wake-up refused while it was asking you is picked up then. There is still no timed polling.
+- **Messages to you name each run's terminal, so you can open it in the herdr app** (D5), where they used to give a conversation link.
+- **A gate-file approval, or arming auto-merge after your assistant refuses it, happens in the developer's own terminal** (D6). When its host refuses the arm, the developer stops and says so, and you confirm there or arm it yourself.
+- **The coordinator passes your proposal approval on only when your own words name that proposal's digest** (D7). Without that, it asks again or points you to the developer's terminal. This matters only while the judge mode is off.
+- **Reviewers post their record with the forge's command-line tool, not a connector** (D8), since an unattended run cannot approve a connector call.
 
 ## Why
 
@@ -23,9 +24,9 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## What Changes
 
-1. `.agents/skills/coordinate/SKILL.md` steps 2 and 4 and Hold-my-beer, and its template in `internal/bootstrap/templates.go`: D1, D3, D4, D5, D6.
-2. `.agents/contracts/developer.md` and `developerContract` (`internal/bootstrap/review.go`): D2, D5's refused arm.
-3. `.agents/skills/review-pr/SKILL.md` and both its templates: D7.
+1. `.agents/skills/coordinate/SKILL.md` steps 1, 2 and 4 and the judge launch, and its template in `internal/bootstrap/templates.go`: D1, D3, D4, D5, D6, D7.
+2. `.agents/contracts/developer.md` and `developerContract` (`internal/bootstrap/review.go`): D2, D3's send rule, D6's refused arm.
+3. `.agents/skills/review-pr/SKILL.md` and its template: D8.
 4. Harness spec: scenarios under *Optional coordinator role*, asserted by shipped-text tests in `internal/bootstrap/coordinator_test.go`.
 
 ## Scope & Non-Goals

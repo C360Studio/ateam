@@ -33,13 +33,19 @@
 - **WHEN** the shipped `coordinate` skill starts a developer run
 - **THEN** its launch prompt sends the wake-up line once the draft PR is open and after every handoff, with the reason `claimed`, `ready`, `blocked`, `question`, `holding` or `closed`, and the shipped developer contract sends a design-track proposal's open questions as `question` naming the `design.md` section
 - **AND WHEN** a wake-up arrives for a handoff the coordinator has already read, the skill has it acknowledge the wake-up and do nothing else
-- **AND** the launch prompt carries the wake-up as a literal command: a manifest's `[notify]` command with the coordinator's own id for `{return_to}` and the message as its last argument, or its tool text; the run retries a refused send once after waiting on that session, never forcing it
-- **AND WHEN** the owner answers the coordinator, the skill runs `ateam state sync` and reads every handoff newer than its last read, since a wake-up sent while it asked can have been refused
+- **AND** the launch prompt carries the wake-up as a literal command: a manifest's `[notify]` command with the coordinator's own id for `{return_to}` and the message as its last argument, or its tool text
+- **AND** the shipped developer contract counts a send the host accepted as accepted, not as read; when the host refuses it because the coordinator is blocked, the run retries once after waiting on that session and never forces it; when the coordinator is gone, or the send failed any other way, it does not resend
+
+#### Scenario: Missed wake-ups are reconciled from handoffs
+
+- **WHEN** the owner answers the coordinator, or the host reports that a run the coordinator started blocked, errored or exited
+- **THEN** the shipped `coordinate` skill runs `ateam state sync` and reads every in-flight handoff newer than its last read, reading that run's terminal when the host reported it, and queues no timed fallback wake-up
 
 #### Scenario: Coordinator launches under the herdr app outlive the coordinator and are findable
 
 - **WHEN** the shipped `coordinate` skill starts a developer or judge run under the herdr app
-- **THEN** it starts it with `hc run --bg --json --outlive-parent`, a `--name` unique to the launch (`dev-<n>-<S>` or `judge-<n>-<S>`, `<S>` the launch's unix seconds), `--label role=developer` or `role=judge` and `--label issue=<n>`, and the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived
+- **THEN** it starts it with `hc run --bg --json --outlive-parent`, a `--name` unique to the launch (`dev-<n>-<S>` or `judge-<n>-<S>`, `<S>` the launch's unix seconds), `--label role=developer` or `role=judge` and `--label issue=<n>`
+- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
 - **AND** a claude run gets no permission flag, and the shipped developer contract hands off as `blocked` an action its host refuses, never retrying it
 
 #### Scenario: Proposal approvals offer only working routes and are not re-asked
