@@ -53,15 +53,20 @@ func execLaunch(ctx context.Context, argv []string) error {
 var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // detectHost names the host ateam runs in: ATEAM_HOST first, so a wrong guess
-// is one variable away, then the T3 Code, herdr app (hc) and Enjoy markers, else
-// cli. return_to is the T3 Code thread or the hc terminal; Enjoy puts no
-// conversation id in the environment, so its agent passes --return-to.
+// is one variable away, then the T3 Code, herdr CLI, herdr app (hc) and Enjoy
+// markers, else cli. The herdr CLI comes before the app: herdr 0.9.5 keeps the
+// outer HC_* in its panes, so a pane inside an hc terminal carries both, and the
+// pane is where the agent sits (#558). return_to is the T3 Code thread, the
+// herdr pane or the hc terminal; Enjoy puts no conversation id in the
+// environment, so its agent passes --return-to.
 func detectHost(getenv func(string) string) (host, returnTo string) {
 	switch {
 	case getenv("ATEAM_HOST") != "":
 		host = getenv("ATEAM_HOST")
 	case getenv("T3CODE_THREAD_ID") != "":
 		host = "t3code"
+	case getenv("HERDR_ENV") == "1" && getenv("HERDR_PANE_ID") != "":
+		host = "herdr-cli"
 	case getenv("HC_TERMINAL_ID") != "":
 		host = "herdr"
 	case getenv("ENJOY_MCP_ENDPOINT") != "":
@@ -72,6 +77,8 @@ func detectHost(getenv func(string) string) (host, returnTo string) {
 	switch host {
 	case "t3code":
 		returnTo = getenv("T3CODE_THREAD_ID")
+	case "herdr-cli":
+		returnTo = getenv("HERDR_PANE_ID")
 	case "herdr":
 		returnTo = getenv("HC_TERMINAL_ID")
 	}
@@ -282,10 +289,10 @@ func launchBlockers(m *hostManifest, host, returnTo, provider, root string) []st
 	if returnTo == "" && strings.Contains(m.Launch.Tool+strings.Join(m.Launch.Command, " "), "{return_to}") {
 		why = append(why, fmt.Sprintf("host %s needs --return-to <your session id>; the reviewer cannot notify you otherwise", host))
 	}
-	// codex's hooks-trust dialog holds the first task, so the reviewer sits idle: herdr 0.9.5 lost the prompt
-	// behind it (#515), and hc asks for the dialog to be answered before a task is sent (#537). Only a
-	// definite untrusted refuses.
-	if host == "herdr" && provider == "codex" {
+	// codex's hooks-trust dialog holds the first task, so the reviewer sits idle: herdr 0.9.5 (host herdr-cli)
+	// lost the prompt behind it (#515), and hc asks for the dialog to be answered before a task is sent (#537).
+	// Only a definite untrusted refuses.
+	if (host == "herdr" || host == "herdr-cli") && provider == "codex" {
 		if status, _ := codexHookTrust(root); status == "untrusted" {
 			why = append(why, fmt.Sprintf("codex has not trusted the project hooks in %s, so codex's trust dialog would hold the review prompt; run codex there once and approve its hooks, or rerun with a non-codex --reviewer", root))
 		}

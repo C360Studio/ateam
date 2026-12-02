@@ -1276,6 +1276,7 @@ func TestLeaseFromElsewhereKeepsWriterLease(t *testing.T) {
 	t.Setenv("ATEAM_TASK_LEASE_FILE", "")
 	t.Setenv("ATEAM_SESSION_ID", "")
 	t.Setenv("HC_TERMINAL_ID", "")
+	t.Setenv("HERDR_ENV", "")
 	for _, tc := range []struct {
 		name      string
 		age       time.Duration

@@ -83,6 +83,7 @@ func TestWriteWriterLeaseRecordsPlaceAndReadsLive(t *testing.T) {
 func TestCompetingWriter(t *testing.T) {
 	t.Setenv("ATEAM_SESSION_ID", "")
 	t.Setenv("HC_TERMINAL_ID", "t_mine")
+	t.Setenv("HERDR_ENV", "")
 	host, pidNS := processPlace()
 	now := time.Now().UTC()
 	local := WriterLease{Agent: "codex", SessionID: "other", PID: os.Getpid(), LastSeen: now, Host: host, PIDNamespace: pidNS}
@@ -105,6 +106,8 @@ func TestCompetingWriter(t *testing.T) {
 		{"same session", with(func(l *WriterLease) { l.SessionID = "mine" }), false},
 		{"same hc terminal", with(func(l *WriterLease) { l.HcTerminalID = "t_mine" }), false},
 		{"other hc terminal", with(func(l *WriterLease) { l.HcTerminalID = "t_other" }), true},
+		// The outer terminal does not hide a writer in a herdr pane inside it (#558).
+		{"pane inside my hc terminal", with(func(l *WriterLease) { l.HcTerminalID = "t_mine"; l.HerdrPaneID = "p-A" }), true},
 		{"other host, exited pid", with(func(l *WriterLease) { l.Host = "another-host-287"; l.PID = 999999 }), true},
 		{"other pid namespace", with(func(l *WriterLease) { l.PIDNamespace = "pid:[1]"; l.PID = 999999 }), true},
 		{"no host recorded", with(func(l *WriterLease) { l.Host = ""; l.PID = 999999 }), true},
@@ -117,6 +120,37 @@ func TestCompetingWriter(t *testing.T) {
 			}
 			warned := strings.Contains(BuildPickupSummary(&State{Writer: tc.lease, CurrentSessionID: "mine"}), "WARNING: another writer may be active")
 			if warned != tc.want {
+				t.Fatalf("summary warning = %v, want %v", warned, tc.want)
+			}
+		})
+	}
+}
+
+// spec: harness / Optional herdr CLI pane identity in the writer lease
+func TestCompetingWriterHerdrPane(t *testing.T) {
+	t.Setenv("ATEAM_SESSION_ID", "")
+	t.Setenv("HC_TERMINAL_ID", "t2")
+	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("HERDR_PANE_ID", "p-B")
+	host, pidNS := processPlace()
+	now := time.Now().UTC()
+	for _, tc := range []struct {
+		name  string
+		lease WriterLease
+		want  bool
+	}{
+		{"own pane", WriterLease{HerdrPaneID: "p-B", HcTerminalID: "t2"}, false},
+		{"sibling pane sharing hc terminal", WriterLease{HerdrPaneID: "p-A", HcTerminalID: "t2"}, true},
+		{"outer terminal's lease", WriterLease{HcTerminalID: "t2"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := tc.lease
+			l.Agent, l.SessionID, l.PID, l.LastSeen, l.Host, l.PIDNamespace = "codex", "other", os.Getppid(), now, host, pidNS
+			st := &State{Writer: &l, CurrentSessionID: "mine"}
+			if got := CompetingWriter(st); (got != nil) != tc.want {
+				t.Fatalf("CompetingWriter = %+v, want competing %v", got, tc.want)
+			}
+			if warned := strings.Contains(BuildPickupSummary(st), "WARNING: another writer may be active"); warned != tc.want {
 				t.Fatalf("summary warning = %v, want %v", warned, tc.want)
 			}
 		})
