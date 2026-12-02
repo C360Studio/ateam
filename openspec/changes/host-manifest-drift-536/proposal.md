@@ -1,5 +1,6 @@
 # Proposal: host-manifest-drift-536
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:384d5127c2bf
 
 ## Track
 

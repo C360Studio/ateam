@@ -3,7 +3,6 @@
 ## 1. Approval
 
 - [ ] 1.1 Proposal and design approved.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
