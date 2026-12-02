@@ -106,22 +106,39 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
 			"if any issue is open, or any pull request is open or closed without merging, answer \"cannot decide\"",
 			"Never add a label, and never remove one you were not asked about: `gate-change-approved` and `class:flake` stay the owner's.",
-			// judge-worktree-542 D1: the proposal judge edits in the developer's worktree and the developer commits.
+			// judge-worktree-542 D1: the proposal judge edits in the developer's worktree.
 			"On a proposal, work in the developer's worktree your prompt names, while the developer run is stopped at the change's hold",
 			"Answer \"cannot decide\" unless that worktree is clean at the pull request's head.",
-			"Do not commit them: the developer run commits them as you left them.",
+			// judge-commit-585 D1-D2.
+			"Leave both edits uncommitted and quote your `Judged-by:` line in your comment: the developer run commits them, naming you",
+			"Post it with the forge CLI, never a connector or MCP tool",
+			// judge-simplicity-532 D1-D5.
+			"When `ateam state mode` reports `on` (the default), a ruling on a proposal, a design question or a developer's question answers two questions: is it correct, and is it the simplest correct design.",
+			"walk the Ponytail decision ladder in `AGENTS.md` for each decision and name every mechanism that no binding rule, owner ruling or accepted design requires, with replacement wording that removes it.",
+			"While one remains, answer No with that wording and write no `Judged-by:` line;",
+			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
+			"With the mode `off`, rule on correctness only.",
 		},
 		".agents/contracts/coordinator.md": {
-			"A change touching a gate file and a release still stop for the owner.",
+			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
 			"an issue labelled `status:needs-decision`, and an issue labelled `status:blocked` that `ateam state queue-check` reports with every `Depends on:` issue closed.",
 			"Any other `status:blocked` issue stays an owner gate and does not end the run.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
-			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, a unit touches a gate file, or the milestone you started on is finished.",
+			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"the developer run fixes the findings it rules blocking and files the rest as follow-up issues, then request a fresh review",
 			"or a status-labelled issue's number with its `ateam state queue-check` finding)",
 			"After a judge removes a status label, run `ateam state sync`, so `ateam state next` can name the issue.",
+			// judge-commit-585 D1-D2.
+			"Post your comment with the forge CLI, never a connector tool.",
+			"On a ruling on a proposal, message the developer run to commit the judge's `Judged-by:` and hold edits as its contract says, then resume",
+		},
+		".agents/contracts/developer.md": {
+			// judge-commit-585 D1.
+			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
+			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
+			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
 		},
 	} {
 		body := read(dir, rel)
@@ -421,20 +438,17 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"Pass an answer on only when the owner's own words name that proposal's digest, one per proposal when one answer covers several; never add a digest yourself",
 			"When a developer run hands off `blocked` because its host refused arming auto-merge, offer the owner two routes: confirm in that developer run, or arm it themselves.",
 			"(under herdr, named `judge-<n>-<S>` with `--label role=judge`)",
-			"posted; run ateam state sync, then read it' once with <wake-up>.`",
 			// judge-worktree-542 D1-D2: every judge launch keeps hooks off the writer lease; a proposal judge works in the developer's worktree.
 			"with `ATEAM_ROLE=review` in its environment so its hooks take no writer lease: under the herdr app `env ATEAM_ROLE=review` before the agent CLI",
 			"under the herdr CLI `herdr-cli.toml`'s `--env ATEAM_ROLE=review` kept.",
 			"A proposal judge works in the developer's worktree, `.worktrees/<agent>-<topic>`, while that run is stopped at its hold: name it in the prompt's evidence and, under the herdr app, pass it as `--cwd`.",
-			"on an approving proposal ruling, tell it to commit the judge's edits as left.",
+			"posted; run ateam state sync, then read it' once with <wake-up>.`",
 		},
 		".agents/contracts/developer.md": {
 			"Send each wake-up once. A send your host accepted (under herdr, `hc send` exiting 0) is accepted, not read: your handoff is the record.",
 			"do not resend it and never force it, which can answer the coordinator's dialog",
 			"when your host refuses the arm, do not retry it: hand off as `blocked` naming the refusal",
 			"Treat any other action your host refuses the same way: do not retry it or work around it; hand off as `blocked` naming it.",
-			"commit the judge's `Judged-by:` line and hold removal exactly as it left them in your worktree, in one commit whose message names the judge run",
-			"only once `task spec:check` passes, and push without force; never write or change either edit",
 		},
 		".agents/skills/review-pr/SKILL.md": {
 			"with the forge CLI, never a connector or MCP tool, which an unattended run cannot approve",

@@ -157,6 +157,29 @@ func TestCanonicalReviewContracts(t *testing.T) {
 	}
 }
 
+// spec: model-review / Review blocking bar and round scope
+func TestInitReviewerContractScopesBar(t *testing.T) {
+	// #523: a defect the diff neither introduced, worsened nor claimed must not block.
+	root := t.TempDir()
+	if _, err := InitRepo(context.Background(), root, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".agents/contracts/reviewer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"The corruption and never-cut clauses block only a defect the diff introduces, makes worse or harder to detect",
+		"or leaves inside a boundary the pull request's title, issue or spec delta claims to enforce",
+		"names which of the three it meets",
+		"goes under `Non-blocking:` as `predates this change`, with the base commit and the path that reaches it there",
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("generated reviewer contract lacks %q", want)
+		}
+	}
+}
+
 // spec: openspec/specs/model-review/spec.md#Requirement: Explicit setup and portable routing
 func TestConfigureReviewUnsupportedProvider(t *testing.T) {
 	root := t.TempDir()
@@ -375,5 +398,54 @@ func TestCheckDeprecatedPolicyKeys(t *testing.T) {
 				t.Fatalf("unexpected warnings: %v", got)
 			}
 		})
+	}
+}
+
+// spec: model-review / Invariant scope after a rejecting review
+func TestGeneratedContractsCarryInvariantScope(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitRepo(context.Background(), root, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"developer": {"After a `Verdict: REQUEST CHANGES` record, and before you request the next round, post one pull request comment that, for each blocking finding, names the invariant it breaks, lists every other path that must hold it (callers, sibling handlers, entry points) with what you checked at each, and names the test covering each path."},
+		"reviewer": {
+			"When a finding is one of several paths or cases that break the same invariant (sibling callers, handlers or entry points, or several inputs or states at one place)",
+			"and name the invariant and which sibling paths you checked and which you did not.",
+			"first confirm that each finding of your previous record is closed on every path the author's invariant note lists, counting a path the note omits where you find the same invariant broken as that finding still open, not a new one;",
+		},
+	}
+	for role, sentences := range want {
+		data, err := os.ReadFile(filepath.Join(root, ".agents/contracts", role+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sentences {
+			if !strings.Contains(string(data), s) {
+				t.Errorf("generated %s contract lacks %q", role, s)
+			}
+		}
+	}
+}
+
+// spec: model-review / Proportionate findings under the Ponytail ladder
+func TestInitReviewerContractPonytailFindings(t *testing.T) {
+	// Literals from the requirement: the ladder pointer, the base as the yardstick
+	// for a shortcut: interim, the linked issue for its shortfall, and the whole
+	// family in round one. Both record modes ship the same contract body.
+	want := []string{
+		"Apply the Ponytail ladder in `AGENTS.md` to your findings",
+		"code the diff marks `shortcut:` with an open linked issue blocks only when a supported input does worse than on the base",
+		"falls short of the fix its issue tracks goes under `Non-blocking:`",
+		"name the whole family on the first round with the smallest correction that closes all of it",
+	}
+	for _, policy := range []string{"", `{"version":1,"review_record":"aip",` + recordTiers + `}`} {
+		_, files := initWithPolicy(t, policy)
+		contract := files[".agents/contracts/reviewer.md"]
+		for _, s := range want {
+			if !strings.Contains(contract, s) {
+				t.Errorf("policy %q: generated reviewer contract lacks %q", policy, s)
+			}
+		}
 	}
 }

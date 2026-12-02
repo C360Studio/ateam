@@ -75,4 +75,3 @@
 
 - **WHEN** a reviewer runs the shipped `review-pr` skill
 - **THEN** the skill posts the record with `gh` (on Gitea, `tea` or the API), not a connector tool an unattended run cannot approve
-
