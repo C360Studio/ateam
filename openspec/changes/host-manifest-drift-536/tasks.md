@@ -10,7 +10,7 @@
 - [x] 2.2 `cmd/ateam/main.go:692`: append `checkHostManifests(repoRoot)` to doctor's warnings (D3: never a violation). Accept: `ateam doctor --check` on this checkout passes with no host-manifest warning.
 - [x] 2.3 Spec delta `specs/harness/spec.md`: ADDED *Doctor warns on stale host manifests*. Accept: `task spec:check`, `task test:spec` (the test cites it).
 - [x] 2.4 `docs/adoption.md:295`: one sentence that `ateam doctor` warns on the release-required fixes a manifest lacks and to compare with the shipped file at the release tag (D2). Accept: read in review.
-- [ ] 2.5 Run `task verify`, `ateam doctor --check` and `ateam bench --selftest`; quote the `scripts/gate-files.sh <pr>` output in the handoff.
+- [x] 2.5 Run `task verify`, `ateam doctor --check` and `ateam bench --selftest`; quote the `scripts/gate-files.sh <pr>` output in the handoff.
 
 ## 3. Close
 
