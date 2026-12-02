@@ -1351,7 +1351,7 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 ### Requirement: Proposal decisions section and spec text length
 
-`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL warn on a bullet with fewer than 5 words outside code spans and numbers, a delta Requirement body over 500 characters, and a scenario step over 60 words.
+`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL fail on a delta Requirement body over 500 characters, measured as OpenSpec measures it, and SHALL warn on a bullet with fewer than 5 words outside code spans and numbers and on a scenario step over 60 words.
 
 #### Scenario: Missing decisions section on the design track
 
@@ -1371,9 +1371,11 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 #### Scenario: Long delta Requirement or scenario step
 
-- **WHEN** an ADDED or MODIFIED Requirement body in an open change is 501 characters, or a scenario step has 61 words
-- **THEN** `ateam state spec-check` prints a warning naming the spec file and Requirement, and still exits 0
-- **AND** at 500 characters and 60 words it prints no such warning
+- **WHEN** an ADDED or MODIFIED Requirement body in an open change is 501 characters
+- **THEN** `ateam state spec-check` names the spec file, the Requirement and its length, and exits 1
+- **AND** a 61-word scenario step draws a warning naming the spec file, Requirement and scenario, and the run still exits 0
+- **AND** at 500 characters and 60 words, or in a REMOVED section, it reports nothing
+- **AND** a fenced code block, or a `**Name**:` metadata line beside other body text, does not count toward the 500, and a heading inside a fence neither ends the body nor starts a Requirement
 
 ### Requirement: Design-track trigger paths
 
@@ -1753,7 +1755,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 ### Requirement: Milestone-scoped next issue
 
-`ateam state next --milestone <title>` SHALL apply the next-issue rules to the open milestone with that title, compared case-insensitively, whatever any `After:` line says. It SHALL name nothing, with the reason `milestone has no order`, when that milestone has open issues and no `Order:` line. Any argument `next` does not define SHALL exit 2 with usage on stderr.
+`ateam state next --milestone <value>` SHALL apply the next-issue rules, whatever any `After:` line says, to the open milestone titled `<value>`, compared case-insensitively, or else to the one whose title starts with `<value>` and a space. When none or several match, it SHALL name no issue and exit 1. It SHALL name nothing, with the reason `milestone has no order`, when that milestone has open issues and no `Order:` line. Any argument `next` does not define SHALL exit 2 with usage on stderr.
 
 #### Scenario: A named milestone is walked on its own
 
@@ -1769,6 +1771,26 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** `ateam state next --bogus` or `ateam state next extra` runs
 - **THEN** it exits 2 with usage on stderr and prints no next issue, while `--help` prints usage and exits 0
+
+#### Scenario: A unique title prefix resolves
+
+- **WHEN** the open milestones are `v0.4.13 Review` and `v0.4.1 fixes` and `ateam state next --milestone v0.4.13` runs
+- **THEN** it prints `milestone: v0.4.13 Review` and walks that milestone, and `--milestone v0.4.1` resolves to `v0.4.1 fixes` only
+
+#### Scenario: An unknown milestone is an error
+
+- **WHEN** no open milestone's title is `nope` or starts with `nope ` and `ateam state next --milestone nope` runs
+- **THEN** it prints `next: none (no such milestone: nope)` and exits 1
+
+#### Scenario: An ambiguous prefix is an error
+
+- **WHEN** the open milestones are `v1 a` and `v1 b` and `ateam state next --milestone v1` runs
+- **THEN** it prints a reason starting `ambiguous milestone: v1` that names both titles, and exits 1
+
+#### Scenario: An open milestone with no open issue
+
+- **WHEN** the synced open-milestones list holds `A` and no open issue is in `A`, and `ateam state next --milestone A` runs
+- **THEN** it prints `next: none (no open issue in milestone)` and exits 0
 
 ### Requirement: Named milestone routing in coordinate and judge
 
