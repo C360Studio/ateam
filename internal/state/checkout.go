@@ -68,7 +68,7 @@ func ResolveCheckout(root, dir string) (string, error) {
 }
 
 // CallerLeaseCheckouts returns the checkouts of root's repository whose writer lease names the caller
-// positively (session, herdr pane or client PID, ownsWriterLease) and whose process is alive (#534).
+// positively (session, hc terminal or client PID, ownsWriterLease) and whose process is alive (#534).
 // The 10-minute TTL is not applied: hooks refresh last_seen only at prompt and turn end, so one long
 // working turn ages the session's own lease past it, and a handoff at the end of that turn is exactly
 // the call that would otherwise land in the wrong checkout unseen.

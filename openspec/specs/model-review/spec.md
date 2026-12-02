@@ -518,16 +518,17 @@ Every `ateam review notify` command that `ateam review request` hands a reviewer
 
 - **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/herdr.toml`, or `.agents/hosts/t3code.toml` expands `[launch] tool`
 - **THEN** the text holds the expanded `{notify}` and no bare `ateam review notify`
-- **AND** herdr's finish line passes the new pane's id as `--from`
+- **AND** herdr's finish line passes the reviewer's hc terminal name, `review-pr-<pr>-` followed by the launch's unix seconds, as `--from`
+- **AND** herdr's launch is one `hc run --bg` call that carries the prompt and wraps the agent CLI in `env ATEAM_ROLE=review`, and its notify command is `hc send {return_to}`
 
 ### Requirement: Codex reviewer launch under herdr
 
-The shipped `.agents/hosts/herdr.toml` SHALL start a codex reviewer with no approval prompts, in the `workspace-write` sandbox with network on, and with the shared git directory, the worktrees folder and the state cache writable. `ateam review request` SHALL refuse to start a codex reviewer under herdr in a checkout whose codex hooks are not trusted.
+The shipped `.agents/hosts/herdr.toml` SHALL start a codex reviewer with no approval prompts, outside codex's daemon, in the `workspace-write` sandbox with network on, and with the shared git directory, the worktrees folder and the state cache writable. `ateam review request` SHALL refuse to start a codex reviewer under herdr in a checkout whose codex hooks are not trusted.
 
 #### Scenario: Shipped codex flags
 
 - **WHEN** the shipped `herdr.toml` `[launch] tool` is read
-- **THEN** its codex clause names `-a never`, `-s workspace-write`, `sandbox_workspace_write.network_access=true`, and `--add-dir` for the git common directory, `.worktrees` and `.ateam`
+- **THEN** its codex clause names `--no-daemon`, `-a never`, `-s workspace-write`, `sandbox_workspace_write.network_access=true`, and `--add-dir` for the git common directory, `.worktrees` and `.ateam`
 
 #### Scenario: Untrusted checkout
 

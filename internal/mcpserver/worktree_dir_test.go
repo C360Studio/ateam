@@ -44,7 +44,7 @@ func newWorktreeRepo(t *testing.T) (mainDir, wtDir, ghLog string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for k, v := range map[string]string{"ATEAM_AGENT": "claude", "ATEAM_SESSION_ID": "sess-534", "CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "", "CODEX_SESSION_ID": "", "GEMINI_SESSION_ID": "", "ATEAM_FORGE": "", "GITEA_URL": "", "HERDR_ENV": ""} {
+	for k, v := range map[string]string{"ATEAM_AGENT": "claude", "ATEAM_SESSION_ID": "sess-534", "CLAUDE_CODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "", "CODEX_SESSION_ID": "", "GEMINI_SESSION_ID": "", "ATEAM_FORGE": "", "GITEA_URL": "", "HC_TERMINAL_ID": ""} {
 		t.Setenv(k, v)
 	}
 	for _, d := range []string{mainDir, wtDir} {

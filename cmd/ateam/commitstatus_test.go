@@ -41,7 +41,7 @@ func newStatusFixture(t *testing.T, statusJSON string) statusFixture {
 	state.HandoffCommentReadTimeout = time.Minute
 	t.Cleanup(func() { state.HandoffCommentReadTimeout = oldRead })
 	for _, k := range []string{"ATEAM_FORGE", "GITEA_URL", "ATEAM_COMMIT_STATUSES", "FAKE_POST_EXIT", "FAKE_COMMENT_SLEEP", "FAKE_HANDOFF_COMMENTS", "GH_TOKEN", "ATEAM_TOKEN_READ", "ATEAM_TOKEN_WRITE",
-		"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HERDR_ENV"} {
+		"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID"} {
 		t.Setenv(k, "")
 	}
 	f := statusFixture{root: t.TempDir(), wt: filepath.Join(t.TempDir(), "pr-7")}

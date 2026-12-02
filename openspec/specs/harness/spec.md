@@ -397,41 +397,6 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **THEN** the response lists that change once with its branch, its worktree, its `proposal.md` text and its approval state read from that worktree's files
 - **AND** the OpenSpec tab sorts changes holding on `OPEN-Q` first and links each to its branch's pull request when the synced cards hold one
 
-### Requirement: Optional herdr pane identity in the writer lease
-When `HERDR_ENV=1`, the writer lease SHALL record `HERDR_PANE_ID` and `HERDR_WORKSPACE_ID` from the environment only, and pickup output SHALL name the pane in the writer line and the different-writer warning. Outside herdr the lease SHALL record no herdr identity and SHALL ignore herdr variables.
-
-#### Scenario: Pane variable without herdr
-- **WHEN** `HERDR_PANE_ID` is set but `HERDR_ENV` is not `1`
-- **THEN** the lease records no herdr identity
-
-#### Scenario: Different writer inside herdr
-- **WHEN** a recent lease from another session carries a pane ID
-- **THEN** the pickup warning names that pane
-
-### Requirement: Optional herdr caveat notifications
-`ateam state herdr on-event` SHALL do nothing unless `HERDR_ENV=1` and `HERDR_BIN_PATH` are set. On `worktree.created` and non-working `pane.agent_status_changed` events in an ateam repository, it SHALL toast each `HALT`, `RED`, or `BLOCKED` caveat at most once per repository. A failed toast SHALL NOT prevent the remaining claimed toasts from being attempted. It SHALL never run on the synchronous hook path.
-
-#### Scenario: Gate closed
-- **WHEN** `HERDR_ENV` is unset
-- **THEN** herdr is never invoked
-
-#### Scenario: Repeat and concurrent events
-- **WHEN** the same caveat is seen by repeated or concurrent events, or from a linked worktree
-- **THEN** exactly one toast is shown
-- **AND** identity SHALL be the change, marker, and full caveat text, shared across path spellings and linked worktrees of one git common dir
-- **AND** the record SHALL be saved under a file lock before toasting
-
-#### Scenario: Partial delivery failure
-- **WHEN** the first of two claimed toasts fails
-- **THEN** the second is still attempted and the error is reported
-
-### Requirement: herdr plugin panes
-`ateam state herdr open-pane` SHALL accept only the `pickup` and `spec-queue` panes and open them through `herdr plugin pane open`. It SHALL pass the invoking pane's cwd and SHALL NOT pass a workspace, which herdr rejects for popups. Outside herdr it SHALL fail without invoking herdr.
-
-#### Scenario: Action from a pane
-- **WHEN** the action runs with `HERDR_PANE_ID` set
-- **THEN** the popup opens with that pane's cwd
-
 ### Requirement: Accurate lab positioning and adoption boundaries
 
 The README and adoption documentation SHALL identify ATeam as an opinionated lab primarily grounded in Go development. They SHALL distinguish language-independent coordination mechanisms from Go-specific tooling, project-owned verification tasks, and unvalidated language support. Relevant generated instructions SHALL reflect the same limitations.
@@ -953,7 +918,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 ### Requirement: Handoff releases only the caller's writer lease
 
-`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and positively identifies the caller by session ID, or, without one, by herdr pane or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
+`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and positively identifies the caller by session ID, or, without one, by hc terminal or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
 
 #### Scenario: Another session's live lease survives a handoff
 
@@ -979,6 +944,11 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 - **WHEN** the handoff is saved but `writer.json` cannot be removed
 - **THEN** the CLI exits 1 and MCP returns an error, each saying that the handoff was saved and the writer lease was not released
+
+#### Scenario: The caller's hc terminal releases its lease
+
+- **WHEN** no caller session id resolves and `writer.json` holds a live lease whose `hc_terminal_id` equals the caller's `HC_TERMINAL_ID`
+- **THEN** the handoff removes `writer.json`
 
 ### Requirement: Optional external task lease display
 When `.ateam/task-lease.json` or the path in `ATEAM_TASK_LEASE_FILE` exists, pickup and session-start SHALL print one line naming its issue, holder, expiry, and source. ateam SHALL NOT write, refresh, or clear the file, and the file SHALL NOT affect the writer lease, the handoff slot, or prune. A missing file SHALL change no output. A malformed file SHALL produce one warning and SHALL NOT fail pickup or the hook.
@@ -1067,7 +1037,8 @@ When `.agents/hosts/<host>.toml` exists for the detected host, ateam SHALL read 
 
 #### Scenario: Detection order
 - **WHEN** no `ATEAM_HOST` is set
-- **THEN** the host is `t3code` when `T3CODE_THREAD_ID` is set, else `herdr` when `HERDR_ENV=1`, else `enjoy` when `ENJOY_MCP_ENDPOINT` is set, else `cli`
+- **THEN** the host is `t3code` when `T3CODE_THREAD_ID` is set, else `herdr` when `HC_TERMINAL_ID` is non-empty, else `enjoy` when `ENJOY_MCP_ENDPOINT` is set, else `cli`
+- **AND** under `herdr` the `return_to` is `HC_TERMINAL_ID`, and `HERDR_ENV=1` alone selects `cli`
 
 #### Scenario: Placeholders
 - **WHEN** an argument holds `{pr}`, `{prompt}`, `{sha}`, `{agent}`, `{model}`, `{effort}`, or `{return_to}`
@@ -1686,3 +1657,14 @@ The shipped `coordinate` skill SHALL merge coordinated pull requests in the orde
 
 - **WHEN** no `dir` is given and the caller's lease is in the server's checkout, in no checkout, or in more than one
 - **THEN** every action behaves as before, with no warning
+
+### Requirement: Optional herdr app terminal identity in the writer lease
+When `HC_TERMINAL_ID` is non-empty, the writer lease SHALL record it from the environment only as `hc_terminal_id`, and pickup output SHALL name that terminal in the writer line and the different-writer warning. The lease SHALL record no herdr 0.9.5 identity and SHALL ignore `HERDR_ENV`, `HERDR_PANE_ID` and `HERDR_WORKSPACE_ID`.
+
+#### Scenario: Pane variable without herdr
+- **WHEN** `HERDR_ENV=1` and `HERDR_PANE_ID` are set and `HC_TERMINAL_ID` is not
+- **THEN** the lease records no terminal identity
+
+#### Scenario: Different writer inside herdr
+- **WHEN** a recent lease from another session carries an hc terminal id
+- **THEN** the pickup warning names that terminal

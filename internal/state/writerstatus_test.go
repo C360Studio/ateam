@@ -82,8 +82,7 @@ func TestWriteWriterLeaseRecordsPlaceAndReadsLive(t *testing.T) {
 // spec: openspec/specs/harness/spec.md#Requirement: Session start takes the writer lease from the lease itself
 func TestCompetingWriter(t *testing.T) {
 	t.Setenv("ATEAM_SESSION_ID", "")
-	t.Setenv("HERDR_ENV", "1")
-	t.Setenv("HERDR_PANE_ID", "p_mine")
+	t.Setenv("HC_TERMINAL_ID", "t_mine")
 	host, pidNS := processPlace()
 	now := time.Now().UTC()
 	local := WriterLease{Agent: "codex", SessionID: "other", PID: os.Getpid(), LastSeen: now, Host: host, PIDNamespace: pidNS}
@@ -104,7 +103,8 @@ func TestCompetingWriter(t *testing.T) {
 		{"local past ttl", with(func(l *WriterLease) { l.LastSeen = now.Add(-time.Hour) }), false},
 		{"no session recorded", with(func(l *WriterLease) { l.SessionID = "" }), false},
 		{"same session", with(func(l *WriterLease) { l.SessionID = "mine" }), false},
-		{"same herdr pane", with(func(l *WriterLease) { l.HerdrPaneID = "p_mine" }), false},
+		{"same hc terminal", with(func(l *WriterLease) { l.HcTerminalID = "t_mine" }), false},
+		{"other hc terminal", with(func(l *WriterLease) { l.HcTerminalID = "t_other" }), true},
 		{"other host, exited pid", with(func(l *WriterLease) { l.Host = "another-host-287"; l.PID = 999999 }), true},
 		{"other pid namespace", with(func(l *WriterLease) { l.PIDNamespace = "pid:[1]"; l.PID = 999999 }), true},
 		{"no host recorded", with(func(l *WriterLease) { l.Host = ""; l.PID = 999999 }), true},

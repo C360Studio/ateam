@@ -101,7 +101,7 @@ func CompetingWriter(st *State) *WriterLease {
 	if curSession != "" && leaseSession == curSession {
 		return nil
 	}
-	if os.Getenv("HERDR_ENV") == "1" && w.HerdrPaneID != "" && w.HerdrPaneID == strings.TrimSpace(os.Getenv("HERDR_PANE_ID")) {
+	if isCallerHcTerminal(w.HcTerminalID) {
 		return nil
 	}
 	if leaseElsewhere(w) != "" {

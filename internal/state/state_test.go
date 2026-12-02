@@ -453,27 +453,26 @@ func TestPostPRHandoffCommentAndDecisionsInPickup(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Optional herdr pane identity in the writer lease
+// spec: harness / Optional herdr app terminal identity in the writer lease
 func TestWriterLeaseHerdrIdentity(t *testing.T) {
 	tests := []struct {
-		name          string
-		env           map[string]string
-		wantPane      string
-		wantWorkspace string
+		name         string
+		env          map[string]string
+		wantTerminal string
 	}{
 		{
-			name:          "inside herdr records pane and workspace",
-			env:           map[string]string{"HERDR_ENV": "1", "HERDR_PANE_ID": "p_7", "HERDR_WORKSPACE_ID": "w_2"},
-			wantPane:      "p_7",
-			wantWorkspace: "w_2",
+			name:         "inside the herdr app records the hc terminal",
+			env:          map[string]string{"HC_TERMINAL_ID": " t7 ", "HERDR_ENV": "", "HERDR_PANE_ID": ""},
+			wantTerminal: "t7",
 		},
 		{
-			name: "outside herdr records nothing",
-			env:  map[string]string{"HERDR_ENV": "", "HERDR_PANE_ID": "", "HERDR_WORKSPACE_ID": ""},
+			name: "outside the herdr app records nothing",
+			env:  map[string]string{"HC_TERMINAL_ID": "", "HERDR_ENV": "", "HERDR_PANE_ID": ""},
 		},
 		{
-			name: "stray pane id without HERDR_ENV is ignored",
-			env:  map[string]string{"HERDR_ENV": "", "HERDR_PANE_ID": "p_7", "HERDR_WORKSPACE_ID": "w_2"},
+			// herdr 0.9.5 is no longer supported (#537): its variables alone record nothing.
+			name: "herdr 0.9.5 variables only",
+			env:  map[string]string{"HC_TERMINAL_ID": "", "HERDR_ENV": "1", "HERDR_PANE_ID": "p_7", "HERDR_WORKSPACE_ID": "w_2"},
 		},
 	}
 	for _, tc := range tests {
@@ -493,17 +492,17 @@ func TestWriterLeaseHerdrIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReadWriterLease: %v", err)
 			}
-			if got.HerdrPaneID != tc.wantPane || got.HerdrWorkspaceID != tc.wantWorkspace {
-				t.Fatalf("lease herdr ids = (%q, %q), want (%q, %q)", got.HerdrPaneID, got.HerdrWorkspaceID, tc.wantPane, tc.wantWorkspace)
+			if got.HcTerminalID != tc.wantTerminal {
+				t.Fatalf("lease hc terminal = %q, want %q", got.HcTerminalID, tc.wantTerminal)
 			}
-			if tc.wantPane == "" && strings.Contains(string(raw), "herdr_") {
-				t.Fatalf("writer.json should omit herdr fields outside herdr, got:\n%s", raw)
+			if strings.Contains(string(raw), "herdr_") || (tc.wantTerminal == "") == strings.Contains(string(raw), "hc_terminal_id") {
+				t.Fatalf("writer.json should hold hc_terminal_id only inside the herdr app and never a herdr_ field, got:\n%s", raw)
 			}
 		})
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Optional herdr pane identity in the writer lease
+// spec: harness / Optional herdr app terminal identity in the writer lease
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 func TestPickupWarningNamesHerdrPane(t *testing.T) {
 	t.Setenv("ATEAM_SESSION_ID", "")
@@ -512,12 +511,12 @@ func TestPickupWarningNamesHerdrPane(t *testing.T) {
 	base := WriterLease{Agent: "codex", SessionID: "other", PID: livePID, LastSeen: time.Now().UTC(), Host: host, PIDNamespace: pidNS}
 
 	withPane := base
-	withPane.HerdrPaneID = "p_9"
+	withPane.HcTerminalID = "t9"
 	out := BuildPickupSummary(&State{Writer: &withPane, CurrentSessionID: "mine"})
 	for _, want := range []string{
 		fmt.Sprintf("Writer lease: agent=codex session=other pid=%d last_seen=", livePID),
-		fmt.Sprintf(" ago (herdr pane p_9)\nWARNING: another writer may be active (agent=codex, session=other, pid=%d, last_seen=", livePID),
-		" ago) (herdr pane p_9)",
+		fmt.Sprintf(" ago (hc terminal t9)\nWARNING: another writer may be active (agent=codex, session=other, pid=%d, last_seen=", livePID),
+		" ago) (hc terminal t9)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("pickup summary missing %q:\n%s", want, out)
@@ -525,7 +524,7 @@ func TestPickupWarningNamesHerdrPane(t *testing.T) {
 	}
 
 	out = BuildPickupSummary(&State{Writer: &base, CurrentSessionID: "mine"})
-	if !strings.Contains(out, "WARNING: another writer may be active") || strings.Contains(out, "herdr pane") {
+	if !strings.Contains(out, "WARNING: another writer may be active") || strings.Contains(out, "hc terminal") {
 		t.Fatalf("pickup summary without pane should warn but not name a pane:\n%s", out)
 	}
 

@@ -625,10 +625,9 @@ type WriterLease struct {
 	SessionID string    `json:"session_id,omitempty"`
 	PID       int       `json:"pid"`
 	LastSeen  time.Time `json:"last_seen"`
-	// Herdr IDs are recorded only inside a herdr pane (HERDR_ENV=1); they name a
-	// live pane, unlike the short-lived hook PID.
-	HerdrPaneID      string `json:"herdr_pane_id,omitempty"`
-	HerdrWorkspaceID string `json:"herdr_workspace_id,omitempty"`
+	// HcTerminalID is recorded only inside a herdr app terminal (HC_TERMINAL_ID); it
+	// names a live terminal, unlike the short-lived hook PID (#537).
+	HcTerminalID string `json:"hc_terminal_id,omitempty"`
 	// Host and PIDNamespace say where PID means anything; a PID check from anywhere else proves nothing (#284).
 	Host         string `json:"host,omitempty"`
 	PIDNamespace string `json:"pid_ns,omitempty"`
@@ -746,7 +745,7 @@ func isCallerActiveWriterLease(lease *WriterLease, callerSessionID string) bool 
 		}
 		return true
 	}
-	if os.Getenv("HERDR_ENV") == "1" && lease.HerdrPaneID != "" && lease.HerdrPaneID == strings.TrimSpace(os.Getenv("HERDR_PANE_ID")) {
+	if isCallerHcTerminal(lease.HcTerminalID) {
 		return true
 	}
 	if lease.PID > 0 {
@@ -757,7 +756,7 @@ func isCallerActiveWriterLease(lease *WriterLease, callerSessionID string) bool 
 
 // ownsWriterLease reports whether a handoff by callerSessionID may release lease (#265). The lease must be the
 // caller's live lease and name the caller positively: an equal non-empty session, or, without a caller session,
-// the herdr pane or the client/own PID. A lease carrying no identity is never the caller's to release.
+// the hc terminal or the client/own PID. A lease carrying no identity is never the caller's to release.
 func ownsWriterLease(lease *WriterLease, callerSessionID string) bool {
 	if !isCallerActiveWriterLease(lease, callerSessionID) {
 		return false
@@ -770,10 +769,15 @@ func ownsWriterLease(lease *WriterLease, callerSessionID string) bool {
 		// isCallerActiveWriterLease already required the lease session to equal it.
 		return true
 	}
-	if os.Getenv("HERDR_ENV") == "1" && lease.HerdrPaneID != "" && lease.HerdrPaneID == strings.TrimSpace(os.Getenv("HERDR_PANE_ID")) {
+	if isCallerHcTerminal(lease.HcTerminalID) {
 		return true
 	}
 	return lease.PID > 0 && (lease.PID == ResolveClientPID() || lease.PID == os.Getpid())
+}
+
+// isCallerHcTerminal reports whether a lease's hc terminal id names the caller's own herdr app terminal.
+func isCallerHcTerminal(leaseTerminal string) bool {
+	return leaseTerminal != "" && leaseTerminal == strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
 }
 
 // ResolveActiveAgent resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
@@ -1517,10 +1521,7 @@ func WriteWriterLease(root, agent, sessionID string) (*WriterLease, error) {
 		LastSeen:  time.Now().UTC(),
 	}
 	wl.Host, wl.PIDNamespace = processPlace()
-	if os.Getenv("HERDR_ENV") == "1" {
-		wl.HerdrPaneID = strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
-		wl.HerdrWorkspaceID = strings.TrimSpace(os.Getenv("HERDR_WORKSPACE_ID"))
-	}
+	wl.HcTerminalID = strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
 	// The handoff decides ownership and removes the lease under this lock, so a lease written here cannot be
 	// deleted by a handoff that judged the previous one (#265).
 	var out *WriterLease
@@ -3207,8 +3208,8 @@ func BuildPickupSummary(st *State) string {
 			age = 0
 		}
 		pane := ""
-		if st.Writer.HerdrPaneID != "" {
-			pane = fmt.Sprintf(" (herdr pane %s)", st.Writer.HerdrPaneID)
+		if st.Writer.HcTerminalID != "" {
+			pane = fmt.Sprintf(" (hc terminal %s)", st.Writer.HcTerminalID)
 		}
 		pidSuffix := ""
 		if elsewhere := leaseElsewhere(st.Writer); elsewhere != "" {
