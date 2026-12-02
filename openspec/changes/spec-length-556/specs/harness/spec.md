@@ -4,7 +4,7 @@
 
 ### Requirement: Proposal decisions section and spec text length
 
-`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL fail on a delta Requirement body over 500 characters, and SHALL warn on a bullet with fewer than 5 words outside code spans and numbers and on a scenario step over 60 words.
+`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL fail on a delta Requirement body over 500 characters, measured as OpenSpec measures it, and SHALL warn on a bullet with fewer than 5 words outside code spans and numbers and on a scenario step over 60 words.
 
 #### Scenario: Missing decisions section on the design track
 
@@ -28,3 +28,4 @@
 - **THEN** `ateam state spec-check` names the spec file, the Requirement and its length, and exits 1
 - **AND** a 61-word scenario step draws a warning naming the spec file, Requirement and scenario, and the run still exits 0
 - **AND** at 500 characters and 60 words, or in a REMOVED section, it reports nothing
+- **AND** a fenced code block, or a `**Name**:` metadata line beside other body text, does not count toward the 500, and a heading inside a fence neither ends the body nor starts a Requirement
