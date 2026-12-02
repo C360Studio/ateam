@@ -253,8 +253,8 @@ func TestVitestIntegration(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "ui/node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Check(context.Background(), root, ""); err == nil {
-		t.Fatal("missing TypeScript installation accepted")
+	if _, err := Check(context.Background(), root, ""); err == nil || !strings.Contains(err.Error(), "run npm ci in ui/") {
+		t.Fatalf("missing TypeScript installation: err %v, want one naming npm ci in ui/", err)
 	}
 }
 

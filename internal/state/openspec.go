@@ -219,7 +219,6 @@ var (
 	taskNumberRe = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*\.?$`)
 	haltWordRe   = regexp.MustCompile(`(?i)\bhalt(s|ed|ing)?\b`)
 	redWordRe    = regexp.MustCompile(`(?i)\b(red|failed|failing)\b`)
-	holdWordRe   = regexp.MustCompile(`(?i)\b(hold|blocked|blocking)\b`)
 	wontdoWordRe = regexp.MustCompile(`(?i)(\bdeliberate|\bnot done\b|\bwont ?do\b)`)
 	openQRe      = regexp.MustCompile(`(?i)still open`)
 	multiSpaceRe = regexp.MustCompile(`\s+`)
@@ -236,7 +235,8 @@ type parsedTask struct {
 	holdLines []string
 }
 
-// ClassifyTaskLine returns the caveat marker (WONTDO, HALT, RED, BLOCKED, OPEN-Q, or "") for an open task's first line.
+// ClassifyTaskLine returns the caveat marker (WONTDO, HALT, RED, OPEN-Q, or "") for an open task's first line.
+// BLOCKED comes only from a Hold: line (holdMarker), never from prose such as "blocked" or "hold" (#547).
 func ClassifyTaskLine(line string) string {
 	if strings.Contains(line, "- [~]") {
 		return "WONTDO"
@@ -246,8 +246,6 @@ func ClassifyTaskLine(line string) string {
 		return "HALT"
 	case redWordRe.MatchString(line):
 		return "RED"
-	case holdWordRe.MatchString(line):
-		return "BLOCKED"
 	case wontdoWordRe.MatchString(line):
 		return "WONTDO"
 	case openQRe.MatchString(line):
@@ -330,9 +328,6 @@ func ParseTasksMarkdown(relPath string, data []byte) (OpenSpecChange, []HoldItem
 			continue
 		}
 		firstMarker := ClassifyTaskLine(t.first)
-		if t.holdLine > 0 && firstMarker == "BLOCKED" {
-			firstMarker = ""
-		}
 		if firstMarker != "" {
 			change.Caveats = append(change.Caveats, OpenSpecCaveat{
 				Marker: firstMarker,

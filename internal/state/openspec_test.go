@@ -314,6 +314,33 @@ func TestHoldMarkerNamesItsLeadingCaveat(t *testing.T) {
 	}
 }
 
+// spec: harness / BLOCKED caveat comes only from a Hold line
+func TestBlockedCaveatOnlyFromHoldLine(t *testing.T) {
+	for _, tc := range []struct {
+		tasks string
+		want  []string // markers, in order
+	}{
+		{"- [ ] 2.1 Unblock the queue when #12 is no longer blocked\n", nil},
+		{"- [ ] 2.1 Fix the blocking check\n", nil},
+		{"- [ ] 2.1 Decide whether to hold the release\n", nil},
+		{"- [ ] 2.1 Work\n  Hold: waiting on #12\n", []string{"BLOCKED"}},
+		{"- [ ] 2.1 Ship it. Hold: waiting on #12\n", []string{"BLOCKED"}},
+		{"- [ ] 2.1 Ship the blocked fix\n  Hold: waiting on #12\n", []string{"BLOCKED"}},
+	} {
+		ch, _, err := ParseTasksMarkdown("openspec/changes/c1/tasks.md", []byte("## 2. Tasks\n\n"+tc.tasks))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range ch.Caveats {
+			got = append(got, c.Marker)
+		}
+		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("%q: markers %v, want %v (%+v)", tc.tasks, got, tc.want, ch.Caveats)
+		}
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
 func TestProposalLengthWarning(t *testing.T) {
 	// Fixtures are not strict-valid; keep a host openspec on PATH out of a length check (#205).

@@ -116,7 +116,8 @@ func Probe(root, flagEvent string) (Output, error) {
 	return handle(root, flagEvent, "", strings.NewReader(`{}`), "", false)
 }
 
-// refreshWriterLease is best-effort: a lease write never fails a hook. A read-only session writes none (#315).
+// refreshWriterLease is best-effort: a lease write never fails a hook. A read-only session (#315) or one on the
+// default branch (#547) writes none.
 // refreshWriterLease leaves another session's live lease in place, so a session session-start kept off the lease
 // does not take it on its first prompt (#287 D3).
 func refreshWriterLease(root, agent, sessionID string, readOnly bool, st *state.State) {
@@ -148,6 +149,10 @@ func handle(root, flagEvent, flagAgent string, stdin io.Reader, envSessionID str
 		wtHeadChanged = st.SyncBranchHead(br, sha)
 	}
 	st.CurrentAgent = state.ResolveActiveAgentForSession(root, flagAgent, sessionID, st.Git.Branch, st.Writer)
+	// No session writes on the default branch (protocol Claim), so none holds its lease there: a session that starts
+	// in the main checkout and moves to its worktree would otherwise leave a lease that warns every later run and
+	// hides its own from #534's routing (#547 D3). A detached checkout has no branch and keeps the lease.
+	readOnly = readOnly || state.IsDefaultBranchAt(root, br)
 
 	switch ev {
 	case "session-start":

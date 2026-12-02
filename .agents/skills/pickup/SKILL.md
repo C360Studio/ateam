@@ -24,7 +24,7 @@ Do not automatically checkout, rebase, reset, stash, or clean uncommitted work t
 
 A draft PR claim or branch prefix (`claude/`, `codex/`, `gemini/`, `agy/`) identifies who claimed the branch, not whether another session is still writing. Confirm the previous writer has handed off or stopped before mutating files in an existing worktree. For unclaimed work, follow the Claim gate in [protocol.md](../../protocol.md).
 
-Inside the herdr app (`HC_TERMINAL_ID` set), the writer lease and the different-writer warning name the hc terminal (`hc terminal <id>`); check that terminal (`hc get <id>`) before assuming the writer stopped. Inside a herdr CLI pane (`HERDR_ENV=1`) they name the pane (`herdr pane <id>`); check it with `herdr pane get <id>`. Claim new work with `git worktree add` into `.worktrees/<agent>-<topic>`; `git worktree list` stays the source of truth.
+Inside the herdr app (`HC_TERMINAL_ID` set), the writer lease and the different-writer warning name the hc terminal (`hc terminal <id>`); check that terminal (`hc get <id>`) before assuming the writer stopped. Inside a herdr CLI pane (`HERDR_ENV=1`) they name the pane (`herdr pane <id>`); check it with `herdr pane get <id>`. Claim new work with `git worktree add --no-track` into `.worktrees/<agent>-<topic>` (protocol § 2 Claim); `git worktree list` stays the source of truth.
 
 ## 3. Reconcile and Continue
 
