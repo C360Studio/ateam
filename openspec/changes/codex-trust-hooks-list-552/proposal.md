@@ -11,7 +11,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **Before starting a codex reviewer under herdr, ateam asks codex itself whether it trusts the checkout's hooks, and falls back to today's config-file check when codex cannot answer** (D1). After this, a hooks approval that a later edit revoked, or a folder codex was never told to trust, stops the launch instead of starting a reviewer stuck behind codex's trust dialog. If a future codex changes or drops the question, the check is no weaker than today.
 - **Only the review launch asks codex; `ateam doctor` keeps reading the config file** (D2). Doctor runs on every `task verify` and in CI; asking codex there would start codex and write its state files on each run, to sharpen a warning that never fails the check. The cost: doctor can say trusted while the launch refuses; the refusal then quotes codex's own reason. The other option makes doctor ask codex too whenever codex is installed.
-- **Every project hook codex lists must be on and approved, and all four ateam hook events must be among them** (D3). A team's own unapproved hook, a hook switched off in codex, or a checkout codex lists no hooks for, all stop the launch, each named.
+- **Every hook codex lists for the checkout must be on and approved, and all four ateam hook events must be among them, wherever they are configured** (D3). The launch always asks codex, even when the project hook file is incomplete, so a hook file that lost one ateam hook stops the launch instead of slipping through as unchecked. A team's own unapproved hook, a hook switched off in codex, or a checkout codex lists no hooks for, also stop it, each named. Hooks kept in your home-directory codex file count like project ones.
 - **ateam waits up to five seconds for codex's answer** (D4). Codex answered in a fifth of a second here; past five seconds the launch uses the config-file check instead.
 
 ## Why
@@ -32,6 +32,6 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Definition of Done
 
-- Tests drive a fake `codex` on `PATH` replaying 0.172.0's recorded responses: all trusted → `trusted`; `modified`, `untrusted`, disabled, an ateam event missing, an empty list → `untrusted` with the event named; JSON-RPC error, config errors, missing fields, no `codex`, a hang past the timeout → the config read. `task mutate:check` reports `detection` for each D3 condition and the fallback removed in turn.
+- Tests drive a fake `codex` on `PATH` replaying 0.172.0's recorded responses: all trusted, or ateam hooks at user scope → `trusted`; `modified`, `untrusted`, disabled, an ateam event missing, an empty list → `untrusted` with the event named; a real checkout whose hook file lost `Stop` → refused by `ateam review request`; JSON-RPC error, config errors, missing fields, no `codex`, a hang past the timeout → the config read. `task mutate:check` reports `detection` for each D3 condition and the fallback removed in turn.
 - One live `ateam review request --dry-run` under herdr in this worktree recorded on the PR, or named skipped with the reason.
 - `task verify`, `ateam doctor --check`, `ateam bench --selftest` green; change archived per the Close rule.
