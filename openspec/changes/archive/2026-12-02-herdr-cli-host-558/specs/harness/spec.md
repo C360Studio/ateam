@@ -111,4 +111,3 @@ When `.agents/hosts/<host>.toml` exists for the detected host, ateam SHALL read 
 #### Scenario: Shipped host manifests name the selected reviewer run
 - **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/t3code.toml`, `.agents/hosts/herdr.toml`, or `.agents/hosts/herdr-cli.toml` expands `[launch] tool`
 - **THEN** the reviewer prompt names `{agent}`, `{model}`, and `{effort}` and tells the reviewer to use them in `reviewed-by:`
-
