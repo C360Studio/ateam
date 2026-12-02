@@ -1,5 +1,6 @@
 # Proposal: required-checks-wait-557
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:a76c569e285a
 
 ## Track
 
