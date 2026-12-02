@@ -1,5 +1,6 @@
 # Proposal: archive-open-tasks-570
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-02) sha256:a08edda48a70
+Judged-by: codex (gpt-6-astra, high) sha256:a08edda48a70
 
 ## Track
 
