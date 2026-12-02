@@ -6,8 +6,8 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 Coordinate step 3's gate-file sentence (premise: `.agents/skills/coordinate/SKILL.md:24` ends "Release a PR touching a gate file only when no other approved PR waits, and release no other while it waits for the owner's approval.", while the same paragraph orders "a PR touching a gate file last"; its copy is `internal/bootstrap/templates.go:419`, kept equal by parity). Accept: both copies release the gate-file PR once it is the first approved PR in the order, tell its developer to merge `main`, hand off naming its live head and arm once the approval is posted and its required checks pass, ask the owner only after that handoff, and keep it first until it merges, a PR approved after its release waiting behind it.
-- [ ] 2.2 Shipped-text literal in `TestInitShipsCoordinatorMergePlan` (`internal/bootstrap/coordinator_test.go:325`); mutation of the template string shown as `detection`; spec delta; `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output in the handoff.
+- [x] 2.1 Coordinate step 3's gate-file sentence (premise: `.agents/skills/coordinate/SKILL.md:24` ends "Release a PR touching a gate file only when no other approved PR waits, and release no other while it waits for the owner's approval.", while the same paragraph orders "a PR touching a gate file last"; its copy is `internal/bootstrap/templates.go:419`, kept equal by parity). Accept: both copies release the gate-file PR once it is the first approved PR in the order, tell its developer to merge `main`, hand off naming its live head and arm once the approval is posted and its required checks pass, ask the owner only after that handoff, and keep it first until it merges, a PR approved after its release waiting behind it.
+- [x] 2.2 Shipped-text literal in `TestInitShipsCoordinatorMergePlan` (`internal/bootstrap/coordinator_test.go:325`); mutation of the template string shown as `detection`; spec delta; `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output in the handoff.
 
 ## 3. Close
 

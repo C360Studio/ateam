@@ -314,6 +314,7 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 	// Literals from the approved proposal merge-plan-451 (D2 to D5): review in
 	// turn for PRs sharing a file, one release at a time, a gate-file PR last,
 	// arming only on the coordinator's message, and scope changes reported.
+	// gate-release-571: a released gate-file PR stays first until it merges.
 	for rel, want := range map[string][]string{
 		".agents/skills/coordinate/SKILL.md": {
 			"Arm auto-merge only when my message tells you to.` Replace",
@@ -322,7 +323,8 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 			"Request review of a PR only once every earlier PR in the order that shares a file with it has merged and it has merged `main` into its branch",
 			"Release one approved PR at a time",
 			"never by rebase, and arm once its required checks pass.",
-			"Release a PR touching a gate file only when no other approved PR waits, and release no other while it waits for the owner's approval.",
+			"Release a PR touching a gate file once it is the first approved PR in the order: message its developer run to merge `main` into its branch, hand off naming its live head, and arm once the owner's approval is posted and its required checks pass, and ask the owner for that approval only after that handoff.",
+			"From its release until it merges it stays first: release no other, a PR approved after its release included.",
 			"compare `ateam state next` and the milestone's `Order:` line with your last handoff, and name any change in that message",
 			"then the merge order as `Merge order: #<a> -> #<b>`",
 		},
