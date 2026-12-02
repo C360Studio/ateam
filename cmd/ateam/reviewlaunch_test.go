@@ -1164,6 +1164,16 @@ func TestShippedHerdrManifestCodexFlags(t *testing.T) {
 			if tc.host == "herdr-cli" && strings.Contains(tool, "--no-daemon") {
 				t.Errorf("herdr-cli launch tool names hc's --no-daemon: %q", tool)
 			}
+			// herdr agent start passes codex no task, so codex's startup update screen would eat the typed
+			// task (#567); hc passes the task as an argument, which skips that screen, so herdr needs no flag.
+			const noUpdate = "-c check_for_update_on_startup=false"
+			if want := tc.host == "herdr-cli"; strings.Contains(codex, noUpdate) != want {
+				t.Errorf("codex clause %q names %q = %t, want %t", codex, noUpdate, !want, want)
+			}
+			wantCount := map[string]int{"herdr": 0, "herdr-cli": 1}[tc.host]
+			if got := strings.Count(tool, "check_for_update_on_startup"); got != wantCount {
+				t.Errorf("launch tool names check_for_update_on_startup %d times, want %d: %q", got, wantCount, tool)
+			}
 			// The other agents' flags are unchanged: unattended flags are codex's alone.
 			if !strings.Contains(tool, "claude takes --model M --effort E, codex") {
 				t.Errorf("launch tool lacks the claude clause before codex")
