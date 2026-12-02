@@ -430,7 +430,9 @@ func RegisterMCPProcess(root, buildLabel, fullCommit string) func() {
 				}
 			}
 			for _, cand := range mcpCandidateRoots(root) {
-				if cand != regRoot {
+				// A stale worktree registration can name a path now holding another repository; never
+				// delete that repository's registry (#534 R1).
+				if cand != regRoot && SameRepository(root, cand) {
 					_ = os.Remove(mcpProcessesPath(cand))
 				}
 			}
