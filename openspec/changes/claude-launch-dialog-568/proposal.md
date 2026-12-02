@@ -11,7 +11,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **A Claude agent started under the herdr CLI gets its first task when it starts, not typed in afterwards** (D1). Claude Code's startup notices can no longer leave the task sitting unsent in the input box, so a launched Claude reviewer, developer or judge starts working without anyone pressing Enter in its pane. Codex and Gemini launches stay as they are.
 - **The coordinator's launch instructions point to the herdr CLI file for these steps instead of listing them** (D2), so a coordinator does not send the task a second time to a Claude agent that already has it.
-- **The live check downloads herdr 0.9.5, checks its fingerprint against the published one, and starts one cheap Claude agent through it on this Mac** (D3). This shows the task arrives intact. It cannot make Claude Code show an update notice on demand. If herdr cannot be driven here, the change stops and asks you.
+- **The live check downloads herdr 0.9.5 only after you say yes in this developer's session, into a scratch folder, and checks its fingerprint against the published one before running it** (D3). It then starts one cheap Claude agent through herdr and reads it back through herdr. This shows the task arrives intact. It cannot make Claude Code show an update notice on demand. Only a Claude agent started and read through herdr 0.9.5 counts; a run through the herdr app or plain Claude does not pass the check. If herdr cannot be driven here, or you say no, the change stops and asks you.
 
 ## Why
 
