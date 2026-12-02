@@ -1,5 +1,6 @@
 # Proposal: coordinate-hc-recipes-541
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:47dbaeaca5a7
 
 ## Track
 
