@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/c360studio/ateam/internal/bootstrap"
 	"github.com/c360studio/ateam/internal/review"
 	"github.com/c360studio/ateam/internal/state"
 )
@@ -373,6 +374,11 @@ func TestReviewRequest(t *testing.T) {
 		{"manifest-without-placeholder", "[launch]\ncommand = [\"hostctl\", \"{pr}\"]\n", nil, map[string]string{"ATEAM_HOST": "fake"}, 0, true, false},
 	} {
 		t.Run("return-to-"+tc.name, func(t *testing.T) {
+			// host-env-id launches a codex reviewer under herdr; this case is about --return-to, not codex trust,
+			// so it must never start the machine's codex (#552).
+			prevTrust := codexHookTrust
+			codexHookTrust = func(context.Context, string) (string, []string) { return "trusted", nil }
+			defer func() { codexHookTrust = prevTrust }()
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,"review_launch":"agent",`+launchTiers+`}`)
 			host := tc.env["ATEAM_HOST"]
@@ -1109,7 +1115,7 @@ func TestReviewRequestCodexHookTrust(t *testing.T) {
 			writeLaunchFile(t, root, ".agents/hosts/herdr-cli.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
 			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
 			var checked string
-			codexHookTrust = func(r string) (string, []string) { checked = r; return tc.trust, nil }
+			codexHookTrust = func(_ context.Context, r string) (string, []string) { checked = r; return tc.trust, nil }
 			args := []string{"--implementer", "claude:opus:high", "--reviewer", tc.reviewer, "--return-to", "impl-1"}
 			if tc.dryRun {
 				args = append(args, "--dry-run")
@@ -1132,6 +1138,82 @@ func TestReviewRequestCodexHookTrust(t *testing.T) {
 				t.Fatalf("trust read for %q, want the checkout %q", checked, root)
 			}
 		})
+	}
+	// The refusal quotes codex's reasons, so a launch refused while doctor reads trusted explains itself (#552 D2).
+	t.Run("refusal-quotes-codex", func(t *testing.T) {
+		root := t.TempDir()
+		writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+		writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+		const reason = "codex reports hook /x/.codex/hooks.json:stop:0:3 as modified"
+		codexHookTrust = func(context.Context, string) (string, []string) {
+			return "untrusted", []string{reason, "codex lists no enabled, trusted ateam hook for turn-end"}
+		}
+		var out bytes.Buffer
+		code, stderr := captureBenchError(t, func() int {
+			return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--reviewer", "codex:gpt-6-astra:xhigh", "--return-to", "impl-1", "42"}, envOf(herdr), &out, (&recorder{}).run)
+		})
+		want := "codex has not trusted the project hooks in " + root + " (" + reason + "; codex lists no enabled, trusted ateam hook for turn-end), so"
+		if code != 2 || !strings.Contains(stderr, want) {
+			t.Fatalf("exit %d, stderr %q; want 2 and %q", code, stderr, want)
+		}
+	})
+}
+
+// spec: model-review / Codex reviewer launch under herdr
+func TestReviewRequestCodexPartialHooksFile(t *testing.T) {
+	// Correct: with the real trust check, a .codex/hooks.json that lost Stop refuses a codex reviewer under herdr,
+	// although doctor's hook-file check fails on it and the config read alone says "not checked".
+	// Wrong: the check returns early on doctor's verdict and the launch goes ahead (#552 D3).
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	prevBody := readPullBody
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	defer func() { readPullBody = prevBody }()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "init", "-q", "-b", "main")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("ATEAM_HOOK_SCOPE", "")
+	if _, err := bootstrap.InitRepo(context.Background(), root, bootstrap.Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	hooksPath := filepath.Join(root, ".codex", "hooks.json")
+	data, err := os.ReadFile(hooksPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed map[string]map[string]any
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	delete(parsed["hooks"], "Stop")
+	data, _ = json.Marshal(parsed)
+	writeLaunchFile(t, root, ".codex/hooks.json", string(data))
+	writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+	writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+	// A fake codex answering hooks/list as codex-cli 0.172.0 did for such a file: the three events left, trusted.
+	var hooks []string
+	for i, e := range [][3]string{{"session_start", "sessionStart", "session-start"}, {"user_prompt_submit", "userPromptSubmit", "before-prompt"}, {"pre_compact", "preCompact", "pre-compact"}} {
+		hooks = append(hooks, fmt.Sprintf(`{"key":"%s:%s:0:%d","eventName":"%s","command":"ateam hook --event %s --agent codex","source":"project","enabled":true,"trustStatus":"trusted"}`, hooksPath, e[0], i, e[1], e[2]))
+	}
+	bin := t.TempDir()
+	writeLaunchFile(t, bin, "codex", "#!/bin/sh\nread -r a\nprintf '%s\\n' '{\"id\":1,\"result\":{}}'\nread -r a; read -r a\n"+
+		"printf '%s\\n' '{\"id\":2,\"result\":{\"data\":[{\"cwd\":\"x\",\"hooks\":["+strings.Join(hooks, ",")+"],\"warnings\":[],\"errors\":[]}]}}'\ncat > /dev/null\n")
+	if err := os.Chmod(filepath.Join(bin, "codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out bytes.Buffer
+	rec := &recorder{}
+	code, stderr := captureBenchError(t, func() int {
+		return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--reviewer", "codex:gpt-6-astra:xhigh", "--return-to", "impl-1", "42"},
+			envOf(map[string]string{"HC_TERMINAL_ID": "t1"}), &out, rec.run)
+	})
+	want := "codex has not trusted the project hooks in " + root + " (codex lists no enabled, trusted ateam hook for turn-end)"
+	if code != 2 || len(rec.calls) != 0 || out.Len() != 0 || !strings.Contains(stderr, want) {
+		t.Fatalf("exit %d, calls %q, output %q, stderr %q; want 2, no launch, and %q", code, rec.calls, out.String(), stderr, want)
 	}
 }
 
@@ -1197,7 +1279,7 @@ func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody, prevTrust := readPullBody, codexHookTrust
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
-	codexHookTrust = func(string) (string, []string) { return "trusted", nil }
+	codexHookTrust = func(context.Context, string) (string, []string) { return "trusted", nil }
 	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
 	herdr := map[string]string{"HC_TERMINAL_ID": "t1"}
 	// With claude and codex both implementing, cross_provider leaves gemini the only eligible reviewer.

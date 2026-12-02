@@ -154,8 +154,8 @@ var readPullBody = func(ctx context.Context, root string, pr int) (string, strin
 	return review.ReadPullBody(ctx, cfg, pr)
 }
 
-// codexHookTrust reads whether Codex trusts a checkout's project hooks; tests substitute it.
-var codexHookTrust = bootstrap.CodexHookTrust
+// codexHookTrust asks codex whether it trusts a checkout's hooks (#552); tests substitute it.
+var codexHookTrust = bootstrap.CodexHookTrustLive
 
 // reviewRequest prints the launch spec for a cross-agent review of a pull
 // request and, only under review_launch: agent with a manifest launch command,
@@ -248,7 +248,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 			return 2
 		}
-		if refuseLaunch(launchBlockers(manifest, host, spec.ReturnTo, reviewer.Provider, root), *dryRun) {
+		if refuseLaunch(launchBlockers(ctx, manifest, host, spec.ReturnTo, reviewer.Provider, root), *dryRun) {
 			return 2
 		}
 		values := map[string]string{"pr": strconv.Itoa(pr), "prompt": spec.Prompt, "sha": head, "return_to": spec.ReturnTo,
@@ -283,7 +283,7 @@ func refuseLaunch(blockers []string, dryRun bool) bool {
 
 // launchBlockers names each reason the launch would start a reviewer that cannot finish; review request
 // refuses on any of them, and --dry-run only prints them.
-func launchBlockers(m *hostManifest, host, returnTo, provider, root string) []string {
+func launchBlockers(ctx context.Context, m *hostManifest, host, returnTo, provider, root string) []string {
 	var why []string
 	// A launch that names {return_to} with none known starts a reviewer that can never notify back (#306).
 	if returnTo == "" && strings.Contains(m.Launch.Tool+strings.Join(m.Launch.Command, " "), "{return_to}") {
@@ -293,8 +293,12 @@ func launchBlockers(m *hostManifest, host, returnTo, provider, root string) []st
 	// lost the prompt behind it (#515), and hc asks for the dialog to be answered before a task is sent (#537).
 	// Only a definite untrusted refuses.
 	if (host == "herdr" || host == "herdr-cli") && provider == "codex" {
-		if status, _ := codexHookTrust(root); status == "untrusted" {
-			why = append(why, fmt.Sprintf("codex has not trusted the project hooks in %s, so codex's trust dialog would hold the review prompt; run codex there once and approve its hooks, or rerun with a non-codex --reviewer", root))
+		if status, reasons := codexHookTrust(ctx, root); status == "untrusted" {
+			where := root
+			if len(reasons) > 0 {
+				where += " (" + strings.Join(reasons, "; ") + ")"
+			}
+			why = append(why, fmt.Sprintf("codex has not trusted the project hooks in %s, so codex's trust dialog would hold the review prompt; run codex there once and approve its hooks, or rerun with a non-codex --reviewer", where))
 		}
 	}
 	// Under hc, gemini -m M cannot pin the effort the gate ranks, and agy can neither run gh nor reach hc's

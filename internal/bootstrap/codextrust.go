@@ -1,10 +1,17 @@
 package bootstrap
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
@@ -46,7 +53,8 @@ func CodexHookTrust(root string) (status string, warnings []string) {
 		trustedPaths = append(trustedPaths, filepath.Join(main, ".codex", "hooks.json"))
 	}
 	// shortcut: trust is the key's presence only; trusted_hash is not recomputed, so an edit that revoked trust
-	// still reads trusted. Compare the hash when Codex documents which bytes it covers.
+	// still reads trusted. Doctor keeps this read so task verify and CI never start codex (#552 D2); switch doctor
+	// to CodexHookTrustLive if a doctor run may start codex and write its state.
 	var missing []string
 	for _, e := range claudeHookEvents {
 		event := snakeCase(e.native)
@@ -95,4 +103,181 @@ func snakeCase(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// codexAppServerTimeout bounds the whole codex app-server exchange (#552 D4); tests shorten it.
+var codexAppServerTimeout = 5 * time.Second
+
+// codexHook is one hook codex app-server's hooks/list reports (codex-cli 0.172.0). Enabled and TrustStatus are
+// pointers so a reply without them reads as a changed protocol, not as a disabled or untrusted hook.
+type codexHook struct {
+	Key         string  `json:"key"`
+	EventName   string  `json:"eventName"`
+	Command     string  `json:"command"`
+	Enabled     *bool   `json:"enabled"`
+	TrustStatus *string `json:"trustStatus"`
+}
+
+// CodexHookTrustLive asks codex itself which hooks it would run in root, and whether it trusts them (#552), for
+// a launch about to start codex there. It is trusted only when every hook codex lists, from any source, is enabled
+// and trusted, and each ateam event has such an ateam hook. It does not first require doctor's hook-file check to
+// pass, so a .codex/hooks.json that lost one ateam hook reads untrusted, not "not checked". When codex cannot
+// answer (not installed, timeout, an error, or a reply in another shape) it falls back to CodexHookTrust.
+func CodexHookTrustLive(ctx context.Context, root string) (status string, warnings []string) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return CodexHookTrust(root)
+	}
+	hooks, err := codexListHooks(ctx, abs)
+	if err != nil {
+		return CodexHookTrust(root)
+	}
+	covered := map[string]bool{}
+	for _, h := range hooks {
+		if !*h.Enabled || *h.TrustStatus != "trusted" {
+			state := *h.TrustStatus
+			if !*h.Enabled {
+				state = "disabled and " + state
+			}
+			warnings = append(warnings, fmt.Sprintf("codex reports hook %s as %s", h.Key, state))
+			continue
+		}
+		tokens := hookWords(h.Command, "")
+		if !isAteamHook(tokens) {
+			continue
+		}
+		for _, e := range claudeHookEvents {
+			if strings.EqualFold(h.EventName, e.native) && hasFlag(tokens, "--event", e.event) {
+				covered[e.event] = true
+			}
+		}
+	}
+	for _, e := range claudeHookEvents {
+		if !covered[e.event] {
+			warnings = append(warnings, "codex lists no enabled, trusted ateam hook for "+e.event)
+		}
+	}
+	if len(warnings) > 0 {
+		return "untrusted", warnings
+	}
+	return "trusted", nil
+}
+
+// codexListHooks runs codex app-server over stdio (initialize, initialized, hooks/list for cwd) and returns the
+// hooks it lists for cwd. Any failure, including a reply missing a hook's enabled or trustStatus, is an error.
+func codexListHooks(ctx context.Context, cwd string) ([]codexHook, error) {
+	ctx, cancel := context.WithTimeout(ctx, codexAppServerTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "codex", "app-server")
+	// A killed codex can leave a child holding stdout open; WaitDelay bounds Wait so the read below ends.
+	cmd.WaitDelay = time.Second
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		hooks []codexHook
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		hooks, err := codexExchange(stdin, bufio.NewScanner(stdout), cwd)
+		done <- result{hooks, err}
+	}()
+	var r result
+	select {
+	case r = <-done:
+	case <-ctx.Done():
+		r.err = ctx.Err()
+	}
+	// Closing stdin ends codex app-server; the context kills it if it does not.
+	_ = stdin.Close()
+	_ = cmd.Wait()
+	return r.hooks, r.err
+}
+
+// codexExchange writes the three JSON-RPC messages and reads replies, skipping notifications, until hooks/list's.
+func codexExchange(w io.Writer, lines *bufio.Scanner, cwd string) ([]codexHook, error) {
+	lines.Buffer(make([]byte, 0, 64*1024), 16<<20)
+	type reply struct {
+		ID     *int            `json:"id"`
+		Method string          `json:"method"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	await := func(id int) (json.RawMessage, error) {
+		for lines.Scan() {
+			var m reply
+			if err := json.Unmarshal(lines.Bytes(), &m); err != nil {
+				return nil, err
+			}
+			if m.ID == nil || *m.ID != id || m.Method != "" {
+				continue
+			}
+			if m.Error != nil {
+				return nil, errors.New(m.Error.Message)
+			}
+			return m.Result, nil
+		}
+		if err := lines.Err(); err != nil {
+			return nil, err
+		}
+		return nil, io.ErrUnexpectedEOF
+	}
+	send := func(msg map[string]any) error {
+		msg["jsonrpc"] = "2.0"
+		data, err := json.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(append(data, '\n'))
+		return err
+	}
+	if err := send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{
+		"clientInfo": map[string]string{"name": "ateam", "version": "0"}}}); err != nil {
+		return nil, err
+	}
+	if _, err := await(1); err != nil {
+		return nil, err
+	}
+	if err := send(map[string]any{"method": "initialized"}); err != nil {
+		return nil, err
+	}
+	if err := send(map[string]any{"id": 2, "method": "hooks/list", "params": map[string]any{"cwds": []string{cwd}}}); err != nil {
+		return nil, err
+	}
+	raw, err := await(2)
+	if err != nil {
+		return nil, err
+	}
+	var listed struct {
+		Data []struct {
+			Hooks  []codexHook      `json:"hooks"`
+			Errors []map[string]any `json:"errors"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		return nil, err
+	}
+	if len(listed.Data) != 1 {
+		return nil, fmt.Errorf("hooks/list answered for %d directories, want 1", len(listed.Data))
+	}
+	if len(listed.Data[0].Errors) > 0 {
+		return nil, fmt.Errorf("hooks/list reported %d errors", len(listed.Data[0].Errors))
+	}
+	for _, h := range listed.Data[0].Hooks {
+		if h.Enabled == nil || h.TrustStatus == nil {
+			return nil, fmt.Errorf("hooks/list hook %q lacks enabled or trustStatus", h.Key)
+		}
+	}
+	return listed.Data[0].Hooks, nil
 }
