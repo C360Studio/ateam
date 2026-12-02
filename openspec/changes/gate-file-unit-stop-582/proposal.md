@@ -1,5 +1,6 @@
 # Proposal: gate-file-unit-stop-582
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:d42b98cee477
 
 ## Track
 
