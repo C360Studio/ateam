@@ -199,14 +199,20 @@ func TestInitShipsDeveloperHandoffFields(t *testing.T) {
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
 		t.Fatalf("InitRepo: %v", err)
 	}
-	// Literals from the approved proposal developer-handoff-fields-447: what a
+	// Literals from the approved proposals developer-handoff-fields-447 and
+	// adopter-gate-files-555 (absent gate-files script): what a
 	// developer handoff and PR body must surface, and what the owner message repeats.
 	for rel, want := range map[string][]string{
 		".agents/contracts/developer.md": {
 			"An action only the owner can take goes in the handoff Goal, named as owed by the owner",
 			"The handoff names the change's track and, for `quick`, the one-line reason no design trigger applies.",
-			"never write \"no gate file touched\"; quote the line `scripts/gate-files.sh <pr>` printed and the commit it ran at.",
+			"never write \"no gate file touched\"; quote the line `scripts/gate-files.sh <pr>` printed and the commit it ran at, or, in a repository without `scripts/gate-files.sh`, say it is absent and name the commit you checked.",
 			"When you rewrite your pull request body, keep any `owner-prompts:` line you find, unchanged.",
+		},
+		".agents/protocol.md": {
+			"and the route paragraphs below do not apply; the Gate files paragraph still does.",
+			"Gate files. A gate file is a path the repository's scripts/gate-files.sh matches.",
+			"A repository without scripts/gate-files.sh has no gate files: no Gate files check to wait on and no gate-change-approved to ask for, and a handoff states the script's absence and the commit it checked instead of quoting the script's line.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"With each proposal, repeat the track its developer handoff names and, for `quick`, its reason, and list every action a developer handoff Goal names as owed by the owner.",

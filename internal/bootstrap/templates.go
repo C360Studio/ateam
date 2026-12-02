@@ -323,13 +323,15 @@ Attribution validates syntax and reference existence, not whether assertions pro
 
 ## 4. Configured model review
 
-The merge gate needs a separate read-only reviewer run not weaker than every implementer by model tier, then effort band, as .agents/review-policy.json declares; an equal tier and band passes, so it has no ceiling and no exception. Cross-provider review is required only when the policy sets cross_provider; reasoning effort is not model strength. A later commit needs a new review record unless the reviewer contract's Record section exempts it. A policy declaring only tiers and bands configures no routes: ateam review route then exits non-zero by design, and the rest of this section does not apply.
+The merge gate needs a separate read-only reviewer run not weaker than every implementer by model tier, then effort band, as .agents/review-policy.json declares; an equal tier and band passes, so it has no ceiling and no exception. Cross-provider review is required only when the policy sets cross_provider; reasoning effort is not model strength. A later commit needs a new review record unless the reviewer contract's Record section exempts it. A policy declaring only tiers and bands configures no routes: ateam review route then exits non-zero by design, and the route paragraphs below do not apply; the Gate files paragraph still does.
 
 Optional route path. Install owner-approved models, routes and forge author/owner logins with ateam review setup --policy FILE. No universal model ranking is supplied. With routes configured, run ateam review route before implementation and revalidate all actual model escalations. Native clients must be launched with the selected model/effort; role cards do not pin or attest runtime identity.
 
 On that path the reviewer must outrank every actual implementer, and any new head or policy revision invalidates evidence. If no stronger model exists, approval blocks without an explicit owner exception scoped to head/reviewer/policy. Independence, current evidence, configured checks and verdict remain required.
 
 Use ateam review check --pr N --record-comment ID with optional --exception-comment ID. The gate reads policy only from the forge-verified current repository default branch, accepts only configured review/owner accounts, and refuses stale or known edited evidence. All paths require review. Shared logins, model/session claims and same-timestamp comment edits remain attestation limits; do not claim runtime or body authorship is proven.
+
+Gate files. A gate file is a path the repository's scripts/gate-files.sh matches. A required check named Gate files runs that script and fails a pull request touching one until the owner's gate-change-approved label and a comment naming its live head are on it. ateam init installs neither the script nor the check (see the adoption guide). A repository without scripts/gate-files.sh has no gate files: no Gate files check to wait on and no gate-change-approved to ask for, and a handoff states the script's absence and the commit it checked instead of quoting the script's line.
 
 `
 
