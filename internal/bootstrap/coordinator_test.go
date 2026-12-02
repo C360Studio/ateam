@@ -106,18 +106,36 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
 			"if any issue is open, or any pull request is open or closed without merging, answer \"cannot decide\"",
 			"Never add a label, and never remove one you were not asked about: `gate-change-approved` and `class:flake` stay the owner's.",
+			// judge-commit-585 D1-D2.
+			"Leave both edits uncommitted and quote your `Judged-by:` line in your comment: the developer run commits them, naming you",
+			"Post it with the forge CLI, never a connector or MCP tool",
+			// judge-simplicity-532 D1-D5.
+			"When `ateam state mode` reports `on` (the default), a ruling on a proposal, a design question or a developer's question answers two questions: is it correct, and is it the simplest correct design.",
+			"walk the Ponytail decision ladder in `AGENTS.md` for each decision and name every mechanism that no binding rule, owner ruling or accepted design requires, with replacement wording that removes it.",
+			"While one remains, answer No with that wording and write no `Judged-by:` line;",
+			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
+			"With the mode `off`, rule on correctness only.",
 		},
 		".agents/contracts/coordinator.md": {
-			"A change touching a gate file and a release still stop for the owner.",
+			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
 			"an issue labelled `status:needs-decision`, and an issue labelled `status:blocked` that `ateam state queue-check` reports with every `Depends on:` issue closed.",
 			"Any other `status:blocked` issue stays an owner gate and does not end the run.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
-			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, a unit touches a gate file, or the milestone you started on is finished.",
+			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"the developer run fixes the findings it rules blocking and files the rest as follow-up issues, then request a fresh review",
 			"or a status-labelled issue's number with its `ateam state queue-check` finding)",
 			"After a judge removes a status label, run `ateam state sync`, so `ateam state next` can name the issue.",
+			// judge-commit-585 D1-D2.
+			"Post your comment with the forge CLI, never a connector tool.",
+			"On a ruling on a proposal, message the developer run to commit the judge's `Judged-by:` and hold edits as its contract says, then resume",
+		},
+		".agents/contracts/developer.md": {
+			// judge-commit-585 D1.
+			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
+			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
+			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
 		},
 	} {
 		body := read(dir, rel)
