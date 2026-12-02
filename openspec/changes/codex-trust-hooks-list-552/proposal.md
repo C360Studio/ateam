@@ -1,5 +1,6 @@
 # Proposal: codex-trust-hooks-list-552
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:c70a6aa70296
 
 ## Track
 
