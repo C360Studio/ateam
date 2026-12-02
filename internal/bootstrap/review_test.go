@@ -157,6 +157,29 @@ func TestCanonicalReviewContracts(t *testing.T) {
 	}
 }
 
+// spec: model-review / Review blocking bar and round scope
+func TestInitReviewerContractScopesBar(t *testing.T) {
+	// #523: a defect the diff neither introduced, worsened nor claimed must not block.
+	root := t.TempDir()
+	if _, err := InitRepo(context.Background(), root, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".agents/contracts/reviewer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"The corruption and never-cut clauses block only a defect the diff introduces, makes worse or harder to detect",
+		"or leaves inside a boundary the pull request's title, issue or spec delta claims to enforce",
+		"names which of the three it meets",
+		"goes under `Non-blocking:` as `predates this change`, with the base commit and the path that reaches it there",
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("generated reviewer contract lacks %q", want)
+		}
+	}
+}
+
 // spec: openspec/specs/model-review/spec.md#Requirement: Explicit setup and portable routing
 func TestConfigureReviewUnsupportedProvider(t *testing.T) {
 	root := t.TempDir()
