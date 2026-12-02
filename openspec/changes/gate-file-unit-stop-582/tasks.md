@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner (or a judge under hold-my-beer) approves the proposal.
+- [x] 1.1 Owner (or a judge under hold-my-beer) approves the proposal.
 
 ## 2. Implementation
 
