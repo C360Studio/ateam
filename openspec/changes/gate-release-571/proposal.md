@@ -1,5 +1,6 @@
 # Proposal: gate-release-571
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:9a960bc725c5
 
 ## Track
 
