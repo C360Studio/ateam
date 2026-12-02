@@ -12,7 +12,7 @@
 - [x] 2.4 D4, D5 `.agents/contracts/judge.md:3,7` and `templates.go:380,384`: compare not applicable only for a ruling on no run; after an order edit, a successful sync before reading `next`, `After:` edits only where the question and evidence establish the precedence, resync and quote each line, else no edit and a "cannot decide" ordering question. Accept: the same test function asserts each clause.
 - [x] 2.5 D6 spec delta (two ADDED Requirements in `specs/harness/spec.md`); `task spec:check`, `task test:spec`.
 - [x] 2.6 File the split issues from proposal § Scope (comments 2, 4, 5) and link them on #543: #569, #570, #571.
-- [ ] 2.7 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output in the handoff.
+- [x] 2.7 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output in the handoff.
 
 ## 3. Close
 
