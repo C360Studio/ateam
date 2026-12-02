@@ -11,10 +11,10 @@ From [the shared protocol](../../protocol.md), read § 1 and § 2 steps 1–2 (C
 
 ## 1. Locate and Measure
 
-Prefer calling the `ateam_state` MCP tool (`{"action": "pickup"}`) or running `ateam state pickup`, which inspects:
+Prefer calling the `ateam_state` MCP tool (`{"action": "pickup"}`, adding `"dir": "<worktree root>"` when you work in a claimed worktree, since the server runs where the client started) or running `ateam state pickup` in your checkout, which inspects:
 
 - Current branch, `HEAD` SHA, dirty status, upstream divergence, and `git worktree list`
-- Active GitHub issues (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`) and draft PR claims (`claude/*`, `codex/*`, `gemini/*`)
+- Active GitHub issues (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`) and draft PR claims (`claude/*`, `codex/*`, `gemini/*`, `agy/*`)
 - Unticked `Hold:` items across Markdown checklists and active `// shortcut:` debt comments
 - The most recent 5-field handoff checkpoint in `.ateam/state.json` (and any git drift since that checkpoint SHA)
 
@@ -22,7 +22,7 @@ Do not automatically checkout, rebase, reset, stash, or clean uncommitted work t
 
 ## 2. Verify Write Ownership
 
-A draft PR claim or branch prefix (`claude/`, `codex/`, `gemini/`) identifies who claimed the branch, not whether another session is still writing. Confirm the previous writer has handed off or stopped before mutating files in an existing worktree. For unclaimed work, follow the Claim gate in [protocol.md](../../protocol.md).
+A draft PR claim or branch prefix (`claude/`, `codex/`, `gemini/`, `agy/`) identifies who claimed the branch, not whether another session is still writing. Confirm the previous writer has handed off or stopped before mutating files in an existing worktree. For unclaimed work, follow the Claim gate in [protocol.md](../../protocol.md).
 
 Inside the herdr app (`HC_TERMINAL_ID` set), the writer lease and the different-writer warning name the hc terminal (`hc terminal <id>`); check that terminal (`hc get <id>`) before assuming the writer stopped. Claim new work with `git worktree add` into `.worktrees/<agent>-<topic>`; `git worktree list` stays the source of truth.
 

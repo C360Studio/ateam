@@ -65,7 +65,13 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 #### Scenario: MCP server build provenance and stale binary warning in pickup
 
 - **WHEN** `ateam mcp` handles a `pickup` tool call or resource read
-- **THEN** it captures `state.BuildRevision()` at server startup, reports `build=<disk-sha> mcp=<server-sha>` in the `[ateam]` pickup header line (`build=absent` when there is no `./bin/ateam`, `build=unreadable` when its `--version` fails or names no build, in which case staleness is judged against checkout `HEAD`; `ateam doctor` reports the same label as `disk_build` and warns on `unreadable`), and appends `WARNING: MCP server binary is stale; restart the client to pick up <sha>` when the running server's build commit differs from the `./bin/ateam` binary on disk or from checkout `HEAD`
+- **THEN** it captures `state.BuildRevision()` at server startup, reports `build=<disk-sha> mcp=<server-sha>` in the `[ateam]` pickup header line (`build=absent` when there is no `./bin/ateam`, `build=unreadable` when its `--version` fails or names no build, in which case staleness is judged against checkout `HEAD`; `ateam doctor` reports the same label as `disk_build` and warns on `unreadable`), and appends `WARNING: MCP server binary is stale; restart the client to pick up <sha>` when the running server's build commit differs from the `./bin/ateam` binary on disk or, in the ateam checkout only, from checkout `HEAD`
+
+#### Scenario: MCP stale warning checks only the ateam checkout
+
+- **WHEN** `ateam mcp` handles a `pickup` tool call or resource read in a checkout whose root `go.mod` does not declare `module github.com/c360studio/ateam` (or that has no `go.mod`)
+- **THEN** it does not compare the server's build with checkout `HEAD`, so a `module`, `dev`, `unknown` or commit build with no `./bin/ateam` appends no `MCP server binary is stale` warning, and the `build=<disk> mcp=<server>` header is unchanged
+- **AND** when a `./bin/ateam` exists whose build differs from the server's, the warning still names that disk build
 
 #### Scenario: CLI and MCP report the release version from the build
 
@@ -790,6 +796,12 @@ For any session other than its holder's, a handoff in a default-branch slot SHAL
 - **WHEN** a handoff is refused because another session's fresh handoff holds the slot and the writer lease belongs to that session
 - **THEN** the refusal says whether that lease is live, with its pid, or exited; it says nothing about a lease it cannot attribute
 
+#### Scenario: An Antigravity tool shell supplies its session id
+
+- **WHEN** a deliberate handoff is written from a shell whose environment sets `ANTIGRAVITY_CONVERSATION_ID` and no `ATEAM_SESSION_ID`, `CLAUDE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `GEMINI_SESSION_ID`
+- **THEN** the handoff records that value as its session id and no `without a session id` warning is printed
+- **AND** when `ATEAM_SESSION_ID` is also set, its value is the session id
+
 ### Requirement: Read another agent's handoff without changing ownership
 
 Pickup SHALL show an attributed, bounded goal preview for every other handoff slot it lists, and `ateam state read-handoff <agent>@<branch>` and `ateam_state(action="read_handoff", slot=...)` SHALL print one named slot's five fields without writing `.ateam/state.json`, touching the writer lease, changing the caller's agent or session, or posting to a forge.
@@ -859,6 +871,12 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 - **WHEN** a clean linked worktree on the caller's `<agent>/coordinator` branch is labelled `merged (ancestor of main)` or `merged via #<n>`
 - **THEN** without `--force` it is listed as `kept <agent>/coordinator: coordinator worktree; pass --force once the run has ended`, and pickup does not mark it a prune candidate
 - **AND WHEN** `--force` is passed, it is removed under the same checks as any finished worktree (with `--dry-run`, listed as `would remove`)
+
+#### Scenario: An Antigravity tool shell resolves the caller as agy
+
+- **WHEN** `ateam state prune` runs with no `--agent` from a shell whose environment sets `ANTIGRAVITY_AGENT` to a non-empty value and neither `ATEAM_AGENT` nor a Claude, Codex or Gemini host variable (`CLAUDECODE`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `GEMINI_SESSION_ID`)
+- **THEN** the caller is `agy`, so a finished, clean `agy/<topic>` worktree is removed (with `--dry-run`, listed as `would remove`) and a `gemini/<topic>` worktree is kept as `owned by gemini`
+- **AND** when `ATEAM_AGENT` is also set, its value is the caller
 
 ### Requirement: Build provenance names the binary the hooks run
 
@@ -1231,14 +1249,18 @@ Outside the ateam checkout, when `ateam_version` in `.agents/ateam.json` or the 
 - **THEN** doctor checks against `v0.4.0` and warns that the key wins over the file
 
 ### Requirement: Doctor reports Codex project hook trust
-When `.codex/hooks.json` satisfies doctor's Codex hook check, `ateam doctor` SHALL read the Codex config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) and report `codex_hook_trust` in its JSON output as `trusted`, `untrusted`, or `not checked: <reason>`. It SHALL add a warning, never a violation, when any required Codex hook event lacks a `hooks.state` entry keyed by this checkout's absolute `.codex/hooks.json` path.
+When `.codex/hooks.json` satisfies doctor's Codex hook check, `ateam doctor` SHALL read the Codex config (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) and report `codex_hook_trust` in its JSON output as `trusted`, `untrusted`, or `not checked: <reason>`. It SHALL add a warning, never a violation, when any required Codex hook event lacks a `hooks.state` entry keyed by this checkout's absolute `.codex/hooks.json` path or, in a linked worktree, by its main checkout's.
 
 #### Scenario: Checkout's hooks trusted
 - **WHEN** the Codex config has a `hooks.state` key `<checkout>/.codex/hooks.json:<event>:…` for each of `session_start`, `user_prompt_submit`, `pre_compact`, and `stop`
 - **THEN** doctor reports `codex_hook_trust: trusted` and adds no Codex trust warning
 
+#### Scenario: Linked worktree of a trusted checkout
+- **WHEN** doctor runs in a linked worktree and the Codex config has those keys under the main checkout's `.codex/hooks.json` path, the parent of the worktree's git common directory, and none under the worktree's own
+- **THEN** doctor reports `codex_hook_trust: trusted` and adds no Codex trust warning
+
 #### Scenario: Checkout's hooks not trusted
-- **WHEN** one or more of those events has no key for this checkout's path, including when only another checkout's path (the main checkout, from a linked worktree) is trusted
+- **WHEN** one or more of those events has no key for this checkout's path nor, in a linked worktree, for its main checkout's path, including when only an unrelated checkout's path is trusted
 - **THEN** doctor reports `codex_hook_trust: untrusted` and adds one warning naming the missing events and this checkout's path, telling the user to run `codex` here and approve the project hooks, and `--check` still passes on that warning alone
 
 #### Scenario: Trust not checkable
@@ -1634,3 +1656,33 @@ The shipped `coordinate` skill SHALL merge coordinated pull requests in the orde
 
 - **WHEN** `ateam state next` or the milestone's `Order:` line differs from the coordinator's last handoff
 - **THEN** the shipped `coordinate` skill names the change in its next owner message
+
+### Requirement: MCP state acts on the caller's checkout
+
+`ateam_state` and `ateam_task` SHALL accept an optional `dir` naming the root of the server's main checkout or of a linked worktree and SHALL act on it. A `dir` that is not such a root SHALL be refused before state is read or written. Without `dir`, when the caller's writer lease, its process alive at any age, is in exactly one other checkout of the repository and not in the server's, `handoff` SHALL be refused naming that checkout and other `ateam_state` actions SHALL warn naming it.
+
+#### Scenario: Handoff from a linked worktree with dir
+
+- **WHEN** the server runs in the main checkout and a session calls `ateam_state` `handoff` with `dir` set to its linked worktree on branch `claude/x`
+- **THEN** the handoff is saved under `claude@claude/x` in the worktree's cache and posted on that branch's open PR
+
+#### Scenario: dir outside the repository's checkouts
+
+- **WHEN** `dir` is a subdirectory of a checkout, another repository, or a missing path
+- **THEN** the tool returns `isError: true` naming `dir`, and the cache and `writer.json` are unchanged
+
+#### Scenario: Registered worktree path reused by another repository
+
+- **WHEN** a linked worktree was moved with a plain rename and an unrelated repository was created at its old path, which the repository's worktree registration still names
+- **THEN** a `dir` naming that path is refused before any read, write or task run, a writer lease there is not counted as one of the caller's checkouts, and the MCP server's exit cleanup leaves that repository's files in place
+
+#### Scenario: Handoff without dir while the session works in a worktree
+
+- **WHEN** no `dir` is given and the caller's writer lease is only in one linked worktree, its process alive, even when it was last refreshed more than 10 minutes ago
+- **THEN** `handoff` returns `isError: true` naming that worktree and saves and posts nothing
+- **AND** `pickup` answers for the server's checkout with a warning line naming that worktree
+
+#### Scenario: No lease elsewhere
+
+- **WHEN** no `dir` is given and the caller's lease is in the server's checkout, in no checkout, or in more than one
+- **THEN** every action behaves as before, with no warning

@@ -21,8 +21,11 @@ import (
 // TestMain clears ATEAM_HOOK_SCOPE so a developer's exported knob does not change the doctor runs here, which
 // inherit this environment, or let them read the developer's home directory.
 func TestMain(m *testing.M) {
-	if err := os.Unsetenv("ATEAM_HOOK_SCOPE"); err != nil {
-		panic(err)
+	// An agy shell's ANTIGRAVITY_* variables resolve the caller and session (#540); the tests that need them set them.
+	for _, k := range []string{"ATEAM_HOOK_SCOPE", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"} {
+		if err := os.Unsetenv(k); err != nil {
+			panic(err)
+		}
 	}
 	os.Exit(m.Run())
 }
@@ -361,6 +364,49 @@ func TestStateHandoffWarnsWithoutSessionID(t *testing.T) {
 	if code != 0 || strings.Contains(stderr, "without a session id") {
 		t.Fatalf("handoff with a session id = %d, stderr %q; want 0 and no warning", code, stderr)
 	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Default-branch handoff freshness follows the remote tip
+func TestStateHandoffResolvesAntigravityShell(t *testing.T) {
+	// #540: agy's tool shell sets ANTIGRAVITY_AGENT=1 and ANTIGRAVITY_CONVERSATION_ID; a CLI handoff there
+	// must land in agy@<branch> under that id, not warn and hold the slot against every session.
+	for _, k := range []string{"ATEAM_AGENT", "ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_SESSION_ID", "GEMINI_SESSION_ID", "HC_TERMINAL_ID"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("ANTIGRAVITY_AGENT", "1")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "conv-540")
+	dir := t.TempDir()
+	code, stderr := captureBenchError(t, func() int {
+		return runStateHandoff(dir, []string{"--goal", "agy goal", "--no-post"})
+	})
+	if code != 0 || strings.Contains(stderr, "without a session id") {
+		t.Fatalf("agy shell handoff = %d, stderr %q; want 0 and no session warning", code, stderr)
+	}
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := st.Handoffs["agy@main"]; h == nil || h.SessionID != "conv-540" || h.Goal != "agy goal" {
+		t.Fatalf("agy@main = %+v (slots %v), want goal %q from session conv-540", h, slotKeys(st), "agy goal")
+	}
+
+	// ATEAM_AGENT and ATEAM_SESSION_ID still win over the host's own variables.
+	t.Setenv("ATEAM_AGENT", "codex")
+	t.Setenv("ATEAM_SESSION_ID", "ateam-s")
+	if code := runStateHandoff(dir, []string{"--goal", "override goal", "--no-post"}); code != 0 {
+		t.Fatalf("override handoff = %d, want 0", code)
+	}
+	if st, _ = state.Load(dir); st.Handoffs["codex@main"] == nil || st.Handoffs["codex@main"].SessionID != "ateam-s" {
+		t.Fatalf("codex@main = %+v (slots %v), want session ateam-s", st.Handoffs["codex@main"], slotKeys(st))
+	}
+}
+
+func slotKeys(st *state.State) []string {
+	keys := make([]string, 0, len(st.Handoffs))
+	for k := range st.Handoffs {
+		keys = append(keys, k)
+	}
+	return keys
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
