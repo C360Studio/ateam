@@ -1,5 +1,6 @@
 # Proposal: invariant-siblings-522
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:a02178155474
 
 ## Track
 
