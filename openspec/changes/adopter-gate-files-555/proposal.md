@@ -1,5 +1,6 @@
 # Proposal: adopter-gate-files-555
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:92e5b3f44234
 
 ## Track
 
