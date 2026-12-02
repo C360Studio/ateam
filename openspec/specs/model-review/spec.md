@@ -520,7 +520,8 @@ Every `ateam review notify` command that `ateam review request` hands a reviewer
 - **THEN** the text holds the expanded `{notify}` and no bare `ateam review notify`
 - **AND** herdr's finish line passes the reviewer's hc terminal name, `review-pr-<pr>-` followed by the launch's unix seconds, as `--from`
 - **AND** herdr's launch is one `hc run --bg` call that carries the prompt and wraps the agent CLI in `env ATEAM_ROLE=review`, and its notify command is `hc send {return_to}`
-- **AND** herdr-cli's launch splits a pane from `{return_to}` with `--env ATEAM_ROLE=review`, starts the agent there with `herdr agent start`, sends the prompt with `herdr agent prompt`, and its finish line passes the new pane id as `--from`; its notify command is `herdr agent prompt {return_to}`
+- **AND** herdr-cli's launch splits a pane from `{return_to}` with `--env ATEAM_ROLE=review`, starts the agent there with `herdr agent start`, and its finish line passes the new pane id as `--from`; its notify command is `herdr agent prompt {return_to}`
+- **AND** herdr-cli's launch passes the prompt to a claude agent as claude's last argument on its `herdr agent start` call, and to any other agent with `herdr agent prompt`
 
 ### Requirement: Codex reviewer launch under herdr
 

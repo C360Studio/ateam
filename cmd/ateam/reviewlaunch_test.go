@@ -804,11 +804,14 @@ func TestReviewerNotifyCommand(t *testing.T) {
 			}
 			if host == "herdr-cli" {
 				// herdr 0.9.5 starts an agent only in an existing pane and takes the task afterwards, and the
-				// reviewer reports from the pane the split opened (#558).
+				// reviewer reports from the pane the split opened (#558). claude gets its task as its own
+				// last argument, since a typed agent prompt can sit unsent behind its startup notices; the
+				// wrong behaviour caught is a launch that still types claude's task (#568).
 				for _, want := range []string{
 					"herdr pane split --pane impl-1 --direction right --no-focus --env ATEAM_ROLE=review",
 					"herdr agent start review-pr-42 --kind ",
-					"herdr agent prompt <new pane id> with this text",
+					"(no CLI effort flag)>, and for claude only this text as claude's last argument after those flags; ",
+					"then, for any other agent, herdr agent prompt <new pane id> with this text; ",
 					"--record <record file> --from <new pane id> --return-to impl-1 42",
 				} {
 					if !strings.Contains(expanded, want) {
