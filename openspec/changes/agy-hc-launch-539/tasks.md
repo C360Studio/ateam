@@ -3,7 +3,6 @@
 ## 1. Approval
 
 - [ ] 1.1 Owner (or, under `hold_my_beer`, a judge) approves the proposal and design.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
