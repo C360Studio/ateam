@@ -38,7 +38,7 @@ Goals: the first rejecting round scopes the whole fix; the author proves every s
 - Adopter seam: none beyond D1.
 
 **D4. Mechanical warning (issue ask 3, optional).**
-- A (recommended): not in this change. A check for "any author comment after the latest record" is satisfied by the handoff block `ateam state handoff` posts on the PR (`.agents/protocol.md:102`), so a useful check needs a marker line (for example `invariant-note: <record-sha>`) that sync caches and every adopter must learn. No caller needs it until notes are seen to go missing.
+- A (recommended; decided by judge-522 on PR #576, 2026-12-02): not in this change. A check for "any author comment after the latest record" is satisfied by the handoff block `ateam state handoff` posts on the PR (`.agents/protocol.md:102`), so a useful check needs a marker line (for example `invariant-note: <record-sha>`) that sync caches and every adopter must learn. No caller needs it until notes are seen to go missing.
 - B: add that marker, cache it beside `Rejections`, and print a stderr warning from `ateam review request` on round two or later when absent. Cost: a state field, a parser, a warning, tests and a scenario; new surface adopters inherit.
 
 ## Risks / Trade-offs
@@ -53,4 +53,4 @@ None: contract wording and two rule rows. Open PRs and records stay valid.
 
 ## Open Questions
 
-- D4 (owner ruling): defer the warning (recommended), or build the marker line now?
+- D4: decided A (defer the marker and warning) by judge-522 in the PR #576 comment of 2026-12-02T20:37:33Z; revisit only if later rounds are seen to proceed without the note. No question remains open; the proposal approval itself is still pending.

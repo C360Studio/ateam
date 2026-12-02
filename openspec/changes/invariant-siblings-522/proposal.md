@@ -12,7 +12,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **D1. After a rejecting review, the author posts an invariant note before asking for the next round.** For each blocking finding it names the rule the code broke, every other place that must keep that rule (callers, sibling handlers, entry points) with what was checked there, and the test covering each place. It is one pull request comment in plain prose, with no fixed format a tool parses.
 - **D2. A reviewer who finds one instance of a wider problem says so in the record.** The record names the rule that broke and which sibling places the reviewer did and did not check, so the first rejection scopes the whole fix instead of one path.
 - **D3. The next round checks the note.** The reviewer confirms each finding closed on every place the note lists; a sibling place the note left out and the reviewer finds broken counts as the same finding still open, not a new one.
-- **D4. No tool warning for a missing note in this change.** The optional warning from `ateam review request` is left out; it would need a marker line every adopter learns, because any plain comment check is satisfied by the handoff comment `ateam state handoff` already posts. (Owner question: the issue offered it as optional.)
+- **D4. No tool warning for a missing note in this change.** The optional warning from `ateam review request` is left out; it would need a marker line every adopter learns, because any plain comment check is satisfied by the handoff comment `ateam state handoff` already posts. (Decided A by judge-522 on PR #576, 2026-12-02; the issue offered it as optional.)
 
 ## Why
 
