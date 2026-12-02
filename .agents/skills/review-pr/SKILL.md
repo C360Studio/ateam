@@ -23,7 +23,7 @@ Check out the PR head detached at `.worktrees/<agent>-review-pr-<n>` (`git workt
 
 ## 4. Post the Record
 
-Post one PR comment in the contract grammar (`gh pr comment <n> --body-file <file>`):
+Post one PR comment in the contract grammar with the forge CLI, never a connector or MCP tool, which an unattended run cannot approve (`gh pr comment <n> --body-file <file>`; on Gitea, `tea` or the API):
 
 ```text
 reviewed-by: <agent> (<model>, <effort>)

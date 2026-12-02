@@ -297,6 +297,11 @@ func launchBlockers(m *hostManifest, host, returnTo, provider, root string) []st
 			why = append(why, fmt.Sprintf("codex has not trusted the project hooks in %s, so codex's trust dialog would hold the review prompt; run codex there once and approve its hooks, or rerun with a non-codex --reviewer", root))
 		}
 	}
+	// Under hc, gemini -m M cannot pin the effort the gate ranks, and agy can neither run gh nor reach hc's
+	// socket inside its sandbox, so no gemini reviewer could finish a review the gate accepts (#539).
+	if host == "herdr" && provider == "gemini" {
+		why = append(why, "a gemini reviewer cannot be started under herdr (#539): gemini -m M cannot pin the reasoning effort the gate ranks and agy cannot review unattended; rerun with a codex --reviewer, or print the prompt with ATEAM_HOST=cli and start the reviewer yourself")
+	}
 	return why
 }
 

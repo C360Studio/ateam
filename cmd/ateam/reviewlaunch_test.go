@@ -96,6 +96,7 @@ func TestExpandArgs(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Host launch manifest
+// spec: model-review / Gemini reviewer refused under herdr
 func TestLoadHostManifest(t *testing.T) {
 	root := t.TempDir()
 	if m, err := loadHostManifest(root, "herdr"); m != nil || err != nil {
@@ -148,28 +149,39 @@ func TestLoadHostManifest(t *testing.T) {
 			}
 		})
 	}
-	for _, host := range []string{"herdr", "herdr-cli"} {
-		t.Run("shipped-"+host+"-gemini", func(t *testing.T) {
-			shipped, err := loadHostManifest(repoRoot, host)
-			if err != nil || shipped == nil {
-				t.Fatalf("shipped %s manifest = %+v, %v", host, shipped, err)
+	// No gemini reviewer starts under herdr (#539), so the shipped recipe describes none.
+	t.Run("shipped-herdr-no-gemini", func(t *testing.T) {
+		shipped, err := loadHostManifest(repoRoot, "herdr")
+		if err != nil || shipped == nil {
+			t.Fatalf("shipped herdr manifest = %+v, %v", shipped, err)
+		}
+		for _, stale := range []string{"gemini -m", "CLI default effort"} {
+			if strings.Contains(shipped.Launch.Tool, stale) {
+				t.Errorf("shipped herdr launch tool still names %q:\n%s", stale, shipped.Launch.Tool)
 			}
-			geminiValues := map[string]string{
-				"pr":        "277",
-				"prompt":    "/review-pr 277",
-				"sha":       "0123456789abcdef0123456789abcdef01234567",
-				"agent":     "gemini",
-				"model":     "gemini-4-carbon",
-				"effort":    "high",
-				"return_to": "pane-1",
-			}
-			expanded := expandArgs([]string{shipped.Launch.Tool}, geminiValues)[0]
-			if !strings.Contains(expanded, "provider gemini, model gemini-4-carbon, reasoning effort high") ||
-				!strings.Contains(expanded, "gemini -m M has no CLI effort flag and runs at its CLI default effort rather than high") {
-				t.Fatalf("shipped %s gemini launch tool does not disclose CLI default effort caveat:\n%s", host, expanded)
-			}
-		})
-	}
+		}
+	})
+	// The herdr CLI still starts a gemini reviewer, at its CLI default effort, and says so (#558).
+	t.Run("shipped-herdr-cli-gemini", func(t *testing.T) {
+		shipped, err := loadHostManifest(repoRoot, "herdr-cli")
+		if err != nil || shipped == nil {
+			t.Fatalf("shipped herdr-cli manifest = %+v, %v", shipped, err)
+		}
+		geminiValues := map[string]string{
+			"pr":        "277",
+			"prompt":    "/review-pr 277",
+			"sha":       "0123456789abcdef0123456789abcdef01234567",
+			"agent":     "gemini",
+			"model":     "gemini-4-carbon",
+			"effort":    "high",
+			"return_to": "pane-1",
+		}
+		expanded := expandArgs([]string{shipped.Launch.Tool}, geminiValues)[0]
+		if !strings.Contains(expanded, "provider gemini, model gemini-4-carbon, reasoning effort high") ||
+			!strings.Contains(expanded, "gemini -m M has no CLI effort flag and runs at its CLI default effort rather than high") {
+			t.Fatalf("shipped herdr-cli gemini launch tool does not disclose CLI default effort caveat:\n%s", expanded)
+		}
+	})
 }
 
 // The prompt is the review-pr skill in the reviewer agent's own syntax: codex rejects /review-pr as an
@@ -1123,16 +1135,21 @@ func TestReviewRequestCodexHookTrust(t *testing.T) {
 // spec: model-review / Codex reviewer launch under herdr
 func TestShippedHerdrManifestCodexFlags(t *testing.T) {
 	// --no-daemon is an hc flag: the herdr app runs codex outside its daemon, the herdr CLI does not (#558).
-	for host, codexStart := range map[string]string{"herdr": "codex --no-daemon -m M", "herdr-cli": "codex -m M"} {
-		t.Run(host, func(t *testing.T) {
-			m, err := loadHostManifest(filepath.Join("..", ".."), host)
+	// The app's agent list ends with codex (#539); the CLI's still ends with gemini.
+	for _, tc := range []struct{ host, codexStart, end string }{
+		{"herdr", "codex --no-daemon -m M", ")> with this text"},
+		{"herdr-cli", "codex -m M", ", gemini -m M"},
+	} {
+		t.Run(tc.host, func(t *testing.T) {
+			m, err := loadHostManifest(filepath.Join("..", ".."), tc.host)
 			if err != nil || m == nil {
-				t.Fatalf("shipped %s manifest: %v, %v", host, m, err)
+				t.Fatalf("shipped %s manifest: %v, %v", tc.host, m, err)
 			}
 			tool := m.Launch.Tool
-			start, end := strings.Index(tool, codexStart), strings.Index(tool, ", gemini -m M")
+			start := strings.Index(tool, tc.codexStart)
+			end := start + strings.Index(tool[max(start, 0):], tc.end)
 			if start < 0 || end < start {
-				t.Fatalf("no %q clause between claude and gemini in %q", codexStart, tool)
+				t.Fatalf("no %q clause ending at %q in %q", tc.codexStart, tc.end, tool)
 			}
 			codex := tool[start:end]
 			for _, want := range []string{
@@ -1144,17 +1161,77 @@ func TestShippedHerdrManifestCodexFlags(t *testing.T) {
 					t.Errorf("codex clause %q lacks %q", codex, want)
 				}
 			}
-			if host == "herdr-cli" && strings.Contains(tool, "--no-daemon") {
+			if tc.host == "herdr-cli" && strings.Contains(tool, "--no-daemon") {
 				t.Errorf("herdr-cli launch tool names hc's --no-daemon: %q", tool)
 			}
 			// The other agents' flags are unchanged: unattended flags are codex's alone.
-			for _, want := range []string{"claude takes --model M --effort E, codex", ", gemini -m M (no CLI effort flag)>"} {
-				if !strings.Contains(tool, want) {
-					t.Errorf("launch tool lacks %q", want)
-				}
+			if !strings.Contains(tool, "claude takes --model M --effort E, codex") {
+				t.Errorf("launch tool lacks the claude clause before codex")
 			}
 			if strings.Count(tool, "-a never") != 1 {
 				t.Errorf("launch tool names -a never outside the codex clause: %q", tool)
+			}
+		})
+	}
+}
+
+// Under herdr a gemini reviewer can neither pin its effort (gemini -m M) nor run unattended (agy), so
+// review request refuses it with the ways out (#539). The wrong behaviours this catches are a refusal keyed
+// on the wrong provider or host, one that misses a gemini reviewer chosen by default, and one --dry-run
+// does not soften.
+// spec: model-review / Gemini reviewer refused under herdr
+func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	prevBody, prevTrust := readPullBody, codexHookTrust
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	codexHookTrust = func(string) (string, []string) { return "trusted", nil }
+	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
+	herdr := map[string]string{"HC_TERMINAL_ID": "t1"}
+	// With claude and codex both implementing, cross_provider leaves gemini the only eligible reviewer.
+	bothImpl := []string{"--implementer", "claude:opus:high", "--implementer", "codex:gpt-6-astra:xhigh"}
+	claudeImpl := []string{"--implementer", "claude:opus:high"}
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		env    map[string]string
+		dryRun bool
+		code   int
+		warn   bool
+	}{
+		{"herdr-gemini-named", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), herdr, false, 2, true},
+		{"herdr-gemini-default", bothImpl, herdr, false, 2, true},
+		{"dry-run-warns", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), herdr, true, 0, true},
+		{"herdr-codex", append(claudeImpl, "--reviewer", "codex:gpt-6-astra:xhigh"), herdr, false, 0, false},
+		{"herdr-codex-default", claudeImpl, herdr, false, 0, false},
+		{"other-host-gemini", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), map[string]string{"ATEAM_HOST": "fake"}, false, 0, false},
+		// The herdr CLI launches gemini at its CLI default effort and discloses it; the refusal is the app's (#558).
+		{"herdr-cli-gemini", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), map[string]string{"HERDR_ENV": "1", "HERDR_PANE_ID": "p-1"}, false, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent","cross_provider":true,`+launchTiers+`}`)
+			writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			writeLaunchFile(t, root, ".agents/hosts/herdr-cli.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			args := append(append([]string{}, tc.args...), "--return-to", "impl-1")
+			if tc.dryRun {
+				args = append(args, "--dry-run")
+			}
+			var out bytes.Buffer
+			rec := &recorder{}
+			code, stderr := captureBenchError(t, func() int {
+				return reviewRequest(context.Background(), root, append(args, "42"), envOf(tc.env), &out, rec.run)
+			})
+			if code != tc.code || len(rec.calls) != 0 || (code == 2) != (out.Len() == 0) {
+				t.Fatalf("exit %d, calls %q, output %q, stderr %q; want %d, none, output only on success", code, rec.calls, out.String(), stderr, tc.code)
+			}
+			for _, want := range []string{"gemini reviewer cannot be started under herdr", "codex --reviewer", "ATEAM_HOST=cli"} {
+				if tc.warn != strings.Contains(stderr, want) {
+					t.Fatalf("stderr %q; want %q present=%t", stderr, want, tc.warn)
+				}
+			}
+			if tc.code == 0 && !tc.warn && !strings.Contains(out.String(), "start ") {
+				t.Fatalf("output %q; want the printed launch tool", out.String())
 			}
 		})
 	}
