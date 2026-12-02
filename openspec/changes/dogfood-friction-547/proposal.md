@@ -1,5 +1,6 @@
 # Proposal: dogfood-friction-547
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:ae673faea7e0
 
 ## Track
 
