@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Optional herdr CLI pane identity in the writer lease
-When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL record `HERDR_PANE_ID` from the environment as `herdr_pane_id`. When no caller session id decides ownership, every caller check (handoff release, active-writer and different-writer) SHALL use the caller's innermost terminal identity: a caller with `HERDR_ENV=1` and a non-empty `HERDR_PANE_ID` SHALL match a lease only by `herdr_pane_id` equal to that pane and never by hc terminal; any other caller SHALL match by `hc_terminal_id` only a lease that records no `herdr_pane_id`; a case these rules do not match SHALL fall through to the PID check. Pickup output SHALL name that pane in the writer line and the different-writer warning, in preference to an hc terminal recorded beside it.
+When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL record the pane as `herdr_pane_id`, and pickup SHALL name it in preference to an hc terminal. Without a deciding caller session id, every caller check SHALL use the caller's innermost terminal: a pane caller matches only by `herdr_pane_id`, never by hc terminal; any other caller matches by `hc_terminal_id` only a lease with no `herdr_pane_id`; anything else falls through to the PID check.
 
 #### Scenario: Pane recorded inside herdr
 - **WHEN** `HERDR_ENV=1` and `HERDR_PANE_ID=p-2` are set
@@ -46,7 +46,7 @@ When `HC_TERMINAL_ID` is non-empty, the writer lease SHALL record it from the en
 
 ### Requirement: Handoff releases only the caller's writer lease
 
-`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and positively identifies the caller by session ID, or, without one, by herdr pane or hc terminal under the innermost-identity rule of *Optional herdr CLI pane identity in the writer lease*, or by client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
+`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and names the caller by session ID or, without one, by terminal (the herdr pane rule) or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
 
 #### Scenario: Another session's live lease survives a handoff
 
