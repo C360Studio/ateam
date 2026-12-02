@@ -11,14 +11,17 @@ import (
 
 // Reasons NextResult.None carries when no issue is named (#418, design D2, D3, D5; #543 D1 for a scoped next).
 const (
-	NextNotSynced       = "not synced"
-	NextNoOrdered       = "no ordered milestone"
-	NextAmbiguous       = "milestone order ambiguous"
-	NextCycle           = "milestone order cycle"
-	NextDepsUnread      = "dependencies unread"
-	NextNoOrder         = "milestone has no order"
-	NextNoOpenIssue     = "no open issue in milestone"
-	nextAllSkippedShape = "all of %s skipped"
+	NextNotSynced   = "not synced"
+	NextNoOrdered   = "no ordered milestone"
+	NextAmbiguous   = "milestone order ambiguous"
+	NextCycle       = "milestone order cycle"
+	NextDepsUnread  = "dependencies unread"
+	NextNoOrder     = "milestone has no order"
+	NextNoOpenIssue = "no open issue in milestone"
+	// NextNoSuchMilestone and NextMilestoneAmbiguous lead a scoped reason that goes on to name the value (#577).
+	NextNoSuchMilestone    = "no such milestone"
+	NextMilestoneAmbiguous = "ambiguous milestone"
+	nextAllSkippedShape    = "all of %s skipped"
 )
 
 // NextResult is the one shared "next" issue computed from the forge cache: the first startable issue in the earliest
@@ -112,20 +115,29 @@ func (st *State) ComputeNext() NextResult {
 	return st.ComputeNextIn("")
 }
 
-// ComputeNextIn is ComputeNext scoped to the milestone titled milestone (case-insensitive), ignoring After: lines;
-// an empty milestone is the unscoped queue (#543 D1).
+// ComputeNextIn is ComputeNext scoped to the milestone titled milestone (case-insensitive) or to the one open
+// milestone whose title starts with it and a space, ignoring After: lines; an empty milestone is the unscoped queue
+// (#543 D1, #577).
 func (st *State) ComputeNextIn(milestone string) NextResult {
 	if st == nil || (st.Forge.Provider != ForgeGitHub && st.Forge.Provider != ForgeGitea) || st.SyncedAtFor(st.Forge).IsZero() {
 		return NextResult{None: NextNotSynced}
 	}
-	return computeNextIn(st.Cards, string(st.Forge.Provider), milestone)
+	var listed []string
+	if snap := st.ForgeMilestones[st.Forge.Provider]; snap != nil {
+		for _, m := range snap.Items {
+			listed = append(listed, m.Title)
+		}
+	}
+	return computeNextIn(st.Cards, string(st.Forge.Provider), milestone, listed)
 }
 
 func computeNext(cards []BoardCard, forge string) NextResult {
-	return computeNextIn(cards, forge, "")
+	return computeNextIn(cards, forge, "", nil)
 }
 
-func computeNextIn(cards []BoardCard, forge, milestone string) NextResult {
+// computeNextIn walks the queue; listed holds the synced open-milestone titles, so a named milestone with no open
+// issue is still known (#577 D2).
+func computeNextIn(cards []BoardCard, forge, milestone string, listed []string) NextResult {
 	var res NextResult
 	issues := map[int]BoardCard{}
 	openNums := map[int]bool{}
@@ -184,7 +196,7 @@ func computeNextIn(cards []BoardCard, forge, milestone string) NextResult {
 	}
 
 	if milestone != "" {
-		res.Milestone, res.None = scopedMilestone(milestone, titles, orders)
+		res.Milestone, res.None = scopedMilestone(milestone, titles, listed, orders)
 	} else {
 		res.Milestone, res.None = earliestMilestone(orders, issues, descByMilestone)
 	}
@@ -264,17 +276,48 @@ func earliestMilestone(orders map[string][]int, issues map[int]BoardCard, descs 
 	return roots[0], ""
 }
 
-// scopedMilestone returns the cached milestone titled want, compared case-insensitively, or the reason it cannot be
-// walked: no open issue carries that title, or its description has no Order: line.
-func scopedMilestone(want string, titles []string, orders map[string][]int) (string, string) {
-	i := slices.IndexFunc(titles, func(t string) bool { return strings.EqualFold(t, want) })
-	if i < 0 {
-		return "", NextNoOpenIssue
+// scopedMilestone resolves want against the open milestones (titles on open issues, then the synced listing): a
+// title equal to it case-insensitively, else the one title starting with it and a space (#577 D1). It returns the
+// reason the milestone cannot be walked: none or several match, no open issue carries it, or it has no Order: line.
+func scopedMilestone(want string, titles, listed []string, orders map[string][]int) (string, string) {
+	// shortcut: an empty open milestone reads as unknown when the milestones read failed, upgrade if a run trips on it
+	known := slices.Clone(titles)
+	for _, t := range listed {
+		if !slices.Contains(known, t) {
+			known = append(known, t)
+		}
 	}
-	if _, ok := orders[titles[i]]; !ok {
-		return titles[i], NextNoOrder
+	sort.Strings(known)
+	title := ""
+	if i := slices.IndexFunc(known, func(t string) bool { return strings.EqualFold(t, want) }); i >= 0 {
+		title = known[i]
+	} else {
+		var matches []string
+		for _, t := range known {
+			if strings.HasPrefix(t, want+" ") {
+				matches = append(matches, t)
+			}
+		}
+		switch len(matches) {
+		case 0:
+			return "", NextNoSuchMilestone + ": " + want
+		case 1:
+			title = matches[0]
+		default:
+			// Titles hold commas, so each is quoted.
+			for i, t := range matches {
+				matches[i] = strconv.Quote(t)
+			}
+			return "", NextMilestoneAmbiguous + ": " + want + " matches " + strings.Join(matches, ", ")
+		}
 	}
-	return titles[i], ""
+	if !slices.Contains(titles, title) {
+		return title, NextNoOpenIssue
+	}
+	if _, ok := orders[title]; !ok {
+		return title, NextNoOrder
+	}
+	return title, ""
 }
 
 func hasLabel(labels []string, want string) bool {
