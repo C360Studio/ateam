@@ -504,7 +504,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 #### Scenario: Review strength and known-flake merge check
 
 - **WHEN** `scripts/merge-check.sh` runs for a pull request or a `main` push
-- **THEN** it checks the active `main` ruleset for `Required` (`strict_required_status_checks_policy=true`), treats any path under `openspec/` not ending in `.md`, `.yml`, `.yaml`, or `.json` (such as `.py`, `.sh`, `.go`, `.lock`, or executables) as code, requires non-draft code PRs to carry one `implemented-by:` and one `reviewed-by:` line each naming an agent (`claude`, `codex`, `gemini`) and its model in parentheses after the agent (several comma-separated on `implemented-by:`; a missing or blank model is a finding); once `.agents/review-policy.json` exists, each model is followed by its native effort (`claude (sonnet, medium, opus, high)`), the runs pass to `$ATEAM review compare` (default `ateam`; the CI job and `task merge:check` build it) whose findings, including a missing effort, are review findings and whose exit other than 0 or 1 is unavailable (exit 2), and the two lines must name different agents only when the policy sets `cross_provider: true`; verifies PR commit list completeness against the PR's `commits` count and `head.sha`, requires a PR comment review record (`reviewed-by: <agent>` or a `### Independent Cross-Agent Review` heading) designating a single full or short commit SHA in the PR's commit list, paginates commit file lists (failing closed on truncated pages or the 3,000-file ceiling) to allow later commits after the latest recorded commit only when each is a merge of `main` touching none of the PR's changed files or a documents-only commit (failing any other later commit with `review record at <sha> is older than content commit <sha>; request re-review`), and blocks merges when any open `class:flake` issue is not closed by the pull request
+- **THEN** it checks the active `main` ruleset for `Required` (`strict_required_status_checks_policy=true`), treats any path under `openspec/` not ending in `.md`, `.yml`, `.yaml`, or `.json` (such as `.py`, `.sh`, `.go`, `.lock`, or executables) as code, requires non-draft code PRs to carry one `implemented-by:` and one `reviewed-by:` line each naming an agent (`claude`, `codex`, `gemini`) and its model in parentheses after the agent (several comma-separated on `implemented-by:`; a missing or blank model is a finding); once `.agents/review-policy.json` exists, each model is followed by its native effort (`claude (sonnet, medium, opus, high)`), the runs pass to `$ATEAM review compare` (default `ateam`; the CI job and `task merge:check` build it) whose findings, including a missing effort, are review findings and whose exit other than 0 or 1 is unavailable (exit 2), and the two lines must name different agents only when the policy sets `cross_provider: true`; verifies PR commit list completeness against the PR's `commits` count and `head.sha`, requires a PR comment review record (`reviewed-by: <agent>` or a `### Independent Cross-Agent Review` heading) designating a single full or short commit SHA in the PR's commit list, paginates commit file lists (failing closed on truncated pages or the 3,000-file ceiling) to allow later commits after the latest recorded commit only when each is a merge of `main` touching none of the PR's changed code files (a PR file it touches that is a document, such as the `openspec/specs/<capability>/spec.md` a later archive commit changes, does not count, as a documents-only commit would not) or a documents-only commit (failing any other later commit with `review record at <sha> is older than content commit <sha>; request re-review`), and blocks merges when any open `class:flake` issue is not closed by the pull request
 
 #### Scenario: Gate-file changes wait for the owner
 
@@ -549,6 +549,11 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 - **AND** a non-draft `opened` or `reopened`, a `ready_for_review`, and every `synchronize` while the pull request is not a draft run `Verify`, `Merge check`, `Required`, and `Gate files` against the head revision under their required names, and `push` to `main` still runs `Verify`
 - **AND** whenever `Required` runs for a non-draft revision it fails on any needed result other than `success`, including `skipped`
 - **AND** on Gitea, `.gitea/workflows/ci.yml` adds `edited` to its `pull_request` types and skips `Verify` on a WIP pull request under the same guard, as `.gitea/workflows/merge-check.yml` skips `Merge check`, with `required` under `if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)` and each skipped job renamed `<name> (draft, skipped)` as on GitHub, so a rerun of a WIP run, which re-evaluates its saved `draft=true` event, never posts under a required context; `.gitea/workflows/gate-files.yml` lists `edited`, as its GitHub twin does, runs under `if: ${{ !github.event.pull_request.draft || github.event.action == 'label_updated' || github.event.action == 'label_cleared' }}`, and keeps the name `Gate files` for those two actions; the existing `concurrency` rule cancels an in-flight WIP run when the pull request leaves WIP; and this needs Gitea 28.x, as `docs/adoption.md` states, because older Gitea evaluates neither `name:` nor the compound `always()`
+
+#### Scenario: Archive after a clean main merge
+- **WHEN** on GitHub the commits after an approving record are a merge of `main` that brought in another change's edit to `openspec/specs/harness/spec.md`, then a documents-only archive commit that also changes that file, so it is a PR file at the head
+- **THEN** `Merge check` keeps the record and names no content commit
+- **AND** a merge of `main` that touches a PR file outside the documents, such as a `.go` file or `.agents/contracts/developer.md`, still fails with `review record at <sha> is older than content commit <sha>; request re-review`
 
 ### Requirement: MCP process attribution
 
@@ -1115,9 +1120,9 @@ When `.agents/hosts/<host>.toml` exists for the detected host, ateam SHALL read 
 - **AND** when the record names another sha it is `pending`, and with no record nothing is posted
 
 #### Scenario: Only documents or main merges after the record
-- **WHEN** on GitHub every commit after the record's sha is a non-merge commit changing documents only, or a merge of `main` touching none of the PR's files, as `task merge:check` allows
+- **WHEN** on GitHub every commit after the record's sha is a non-merge commit changing documents only, or a merge of `main` touching none of the PR's code files, as `task merge:check` allows
 - **THEN** `ateam/review-record` on the head carries the record's verdict state and names the record's sha
-- **AND** a code commit, a merge touching a PR file, a commit missing from the checkout, or any later commit on Gitea leaves it `pending` behind head
+- **AND** a code commit, a merge touching a PR code file, a commit missing from the checkout, or any later commit on Gitea leaves it `pending` behind head
 
 #### Scenario: Reviewer notify
 - **WHEN** a reviewer runs `ateam review notify --record <file>` with commit statuses enabled
@@ -1346,7 +1351,7 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 ### Requirement: Proposal decisions section and spec text length
 
-`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL warn on a bullet with fewer than 5 words outside code spans and numbers, a delta Requirement body over 500 characters, and a scenario step over 60 words.
+`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL fail on a delta Requirement body over 500 characters, measured as OpenSpec measures it, and SHALL warn on a bullet with fewer than 5 words outside code spans and numbers and on a scenario step over 60 words.
 
 #### Scenario: Missing decisions section on the design track
 
@@ -1366,9 +1371,11 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 #### Scenario: Long delta Requirement or scenario step
 
-- **WHEN** an ADDED or MODIFIED Requirement body in an open change is 501 characters, or a scenario step has 61 words
-- **THEN** `ateam state spec-check` prints a warning naming the spec file and Requirement, and still exits 0
-- **AND** at 500 characters and 60 words it prints no such warning
+- **WHEN** an ADDED or MODIFIED Requirement body in an open change is 501 characters
+- **THEN** `ateam state spec-check` names the spec file, the Requirement and its length, and exits 1
+- **AND** a 61-word scenario step draws a warning naming the spec file, Requirement and scenario, and the run still exits 0
+- **AND** at 500 characters and 60 words, or in a REMOVED section, it reports nothing
+- **AND** a fenced code block, or a `**Name**:` metadata line beside other body text, does not count toward the 500, and a heading inside a fence neither ends the body nor starts a Requirement
 
 ### Requirement: Design-track trigger paths
 
@@ -1549,7 +1556,7 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 ### Requirement: Judge approvals under the hold-my-beer opt-in
 
-A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents/review-policy.json` sets `hold_my_beer: true`. It SHALL bind to the same digest as `Approved-by:`, which leaves both lines out, and SHALL never be shown as the owner's. While the opt-in is off, `spec-check` SHALL fail a filled `Judged-by:`.
+A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents/review-policy.json` sets `hold_my_beer: true`. It SHALL bind to the same digest as `Approved-by:`, which leaves both lines out, and SHALL never be shown as the owner's. While the opt-in is off, `spec-check` SHALL fail a filled `Judged-by:`. With Ponytail mode on, the shipped judge contract SHALL approve a design only when it is the simplest correct one.
 
 #### Scenario: Judged approval with the opt-in on
 
@@ -1570,6 +1577,13 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 
 - **WHEN** a code pull request touches a change whose `proposal.md` has an empty `Approved-by:` and a filled `Judged-by:`
 - **THEN** the merge check notes that the change was judged by the named agent, not owner-reviewed, and its exit status is unchanged
+
+#### Scenario: Init ships the simplicity question
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** `.agents/contracts/judge.md` tells a judge, when `ateam state mode` reports `on`, to answer for a proposal, design question or developer's question both whether it is correct and whether it is the simplest correct design, walking the Ponytail decision ladder in `AGENTS.md` for each decision
+- **AND** to name each mechanism no binding rule, owner ruling or accepted design requires, with replacement wording that removes it, and to write no `Judged-by:` line while one remains
+- **AND** to ask first whether a mechanism needs to exist when earlier rulings on the same change argued its details
 
 ### Requirement: Doctor checks the verify target
 `ateam doctor` SHALL add a violation when the repository root has no `Taskfile.yml`, or has one whose task list, as `ateam task` discovers it, names no `verify` task, because the shipped skills and protocol run `task verify` by name.
