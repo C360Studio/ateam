@@ -34,7 +34,7 @@
 - **THEN** its launch prompt sends the wake-up line once the draft PR is open and after every handoff, with the reason `claimed`, `ready`, `blocked`, `question`, `holding` or `closed`, and the shipped developer contract sends a design-track proposal's open questions as `question` naming the `design.md` section
 - **AND WHEN** a wake-up arrives for a handoff the coordinator has already read, the skill has it acknowledge the wake-up and do nothing else
 - **AND** the launch prompt carries the wake-up as a literal command: a manifest's `[notify]` command with the coordinator's own id for `{return_to}` and the message as its last argument, or its tool text
-- **AND** the shipped developer contract counts a send the host accepted as accepted, not as read; when the host refuses it because the coordinator is blocked, the run retries once after waiting on that session and never forces it; when the coordinator is gone, or the send failed any other way, it does not resend
+- **AND** the shipped developer contract counts a send the host accepted as accepted, not as read; when the host refuses it because the coordinator is blocked, or the coordinator is gone, or the send failed any other way, the run neither resends nor forces it
 
 #### Scenario: Missed wake-ups are reconciled from handoffs
 
