@@ -21,7 +21,7 @@ Opened in this run at `24ea536`, with `hc` 0.1.23 on this machine:
 
 **Goals:** a coordinator under the herdr app starts developers and judges that survive it, can be found by the owner, and run unattended; a lost wake-up never loses a handoff; owner gates reach the run that must act.
 
-**Non-goals:** any `.agents/hosts/` manifest (#539 PR #559, #558 PR #561); an `ateam notify` command; reviewer launches, which keep hc's default lifetime (`herdr.toml:15`); Enjoy and T3 Code recipes beyond the generic `[notify]` rule.
+**Non-goals:** a sandboxed agy launch (undocumented `--settings` keys, a follow-up); any `.agents/hosts/` manifest (#539 PR #559, #558 PR #561); an `ateam notify` command; reviewer launches, which keep hc's default lifetime (`herdr.toml:15`); Enjoy and T3 Code recipes beyond the generic `[notify]` rule.
 
 ## Decisions
 
@@ -46,11 +46,13 @@ Options: (a) *Recommended* as above. (b) Prove delivery with `hc read <coordinat
 
 **D8. Review record posting.** (a) *Recommended:* review-pr step says post with `gh` (Gitea: `tea` or the API), not a connector tool, which an unattended run cannot approve. (b) Leave it: the #545 reviewer stalled on a connector call.
 
-**D9. agy developer and judge under hc. Owner ruling (security trade-off); not carried by approval.** No sandboxed agy form reaches both `gh` and the hc socket (Context, #539 spike), so each option trades containment for autonomy. All start from D1's `hc run` line with `agy --model M --effort E -i '<prompt>'` (a trailing positional prompt exits 2, #539) and `--cwd <repo root>`, and need that root trusted once by the owner at agy's folder-trust dialog, which no flag skips; the coordinator never answers that dialog (it is a trust grant), and reports it as blocked through D4.
-- (a) *Unattended:* add `--dangerously-skip-permissions`, no `--sandbox`. Runs end to end like a claude or codex developer. Containment is only instruction: the run has the owner's full user rights (`gh` token, keychain, any path; the spike's outside write), while it reads issue text, comments and code that anyone who can comment may have written. "Its own branch" limits what it is told to push, not what it can reach. Forecloses nothing; agy's undocumented sandbox keys stay a follow-up.
-- (b) *Attended:* no bypass flag. agy asks before `gh`, `git push` and `hc send`; the owner approves each in its terminal (named per D5; D4 reports the block). Contained by a person; a run stalls whenever the owner is away, and `hc send` approvals also gate its wake-ups.
-- (c) *Not launched by the coordinator:* step 2 puts an agy developer's or judge's prompt in the owner message (the skill's existing no-launch-tool path, `SKILL.md:18`), and the owner starts agy with flags of their choosing. No new risk; the coordinator cannot route agy work without the owner.
-*Adopter seam:* applies only when a coordinator's developer or judge is agy under herdr; claude and codex follow D1–D2. A coordinator itself run in agy is started by the owner, so this change sets no flags for it; under (a)'s reasoning it needs the same choice. *If the owner rules nothing:* this change ships (c) for agy, the status quo, which takes no new risk.
+**D9. agy developer and judge under hc. Ruled by the owner: (a) behind an opt-in.** No sandboxed agy form reaches both `gh` and the hc socket (Context, #539 spike). Options were (a) unattended with `--dangerously-skip-permissions`, (b) attended, (c) not launched by the coordinator. The owner's words, relayed unchanged by the coordinator (t17) on 2026-12-02: "i am okay with a as long as we are very clea in our docs etc and user has to opt in?". So:
+- *Opted in:* D1's `hc run` line with `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` (a trailing positional prompt exits 2, #539), no `--sandbox`. The run has the owner's full user rights (`gh` token, keychain, any path; the spike's outside write succeeded) while it reads issue, comment and PR text others wrote; "its own branch" limits what it is told to push, not what it can reach.
+- *Not opted in (the default):* (c). Step 2 puts an agy developer's or judge's prompt in the owner message, the skill's existing no-launch-tool path (`SKILL.md:18`), and the owner starts agy as they choose.
+- *Either way:* agy's folder-trust dialog holds the first task until answered once per directory agy starts in: the repository root, and each worktree a developer run is restarted in (the spike trusted its `--cwd` worktree only). No flag skips it; the coordinator never answers it (a trust grant) and reports it through D4.
+
+**D10. Where the D9 opt-in lives.** (a) *Recommended:* a per-machine environment variable, `ATEAM_AGY_UNATTENDED=1`, in the coordinator's own environment (start it as `env ATEAM_AGY_UNATTENDED=1 <agent CLI>`, since `hc run` forwards no caller environment, `herdr.toml:9-10`); unset or any other value is off. Read only by the shipped skill (`printenv`), so no Go code changes. Why: it grants one person's user rights on one machine, which AGENTS.md's settings row assigns to `ATEAM_*` ("per-machine … values"); a commit, including a merged PR, cannot turn it on for anyone. Cost: one documented variable. (b) A committed `.agents/ateam.json` key: reviewable as a team choice, but any merged PR enables unsandboxed agents on every teammate's machine, and the strict decoder needs a new key, code and tests. (c) Both, team allows and machine opts in: two surfaces for one consent. *Adopter seam:* `docs/adoption.md` gets a short section saying plainly what the variable grants (full user rights, no sandbox, unattended; instructed, not confined, to its own branch), that it is off unless set, and the per-directory trust dialog; without it nothing changes.
+*Track and spec:* the variable is new documented surface an adopter can set, which the `design` track already covers; it adds no Requirement, since it is a scenario of the coordinate skill under *Optional coordinator role*.
 
 ## Risks / Trade-offs
 
@@ -65,5 +67,4 @@ One PR. Adopters re-run `ateam init` or copy the skill, contract and review-pr t
 
 ## Open Questions
 
-- **D9 needs the owner's ruling** (a, b or c above): a security trade-off the owner decides, so the coordinator routes it to the owner rather than a judge. Absent a ruling, (c). The ruling goes into this section and the spec delta before approval, which then carries D1–D9.
-- Everything else: none; the approval carries D1–D8's recommended options.
+None open. D9 is ruled by the owner (above); the approval carries D1–D8's and D10's recommended options.

@@ -48,6 +48,13 @@
 - **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
 - **AND** a claude run gets no permission flag, and the shipped developer contract hands off as `blocked` an action its host refuses, never retrying it
 
+#### Scenario: Unattended agy runs need the owner's per-machine opt-in
+
+- **WHEN** the shipped `coordinate` skill would start an agy developer or judge under the herdr app
+- **THEN** only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1` it starts `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` with no sandbox
+- **AND** otherwise it puts the prompt in the owner message for the owner to start
+- **AND** the coordinator never answers agy's folder-trust dialog, and `docs/adoption.md` states that the opt-in grants the owner's full user rights with no sandbox and that the dialog needs one answer per directory agy starts in
+
 #### Scenario: Proposal approvals offer only working routes and are not re-asked
 
 - **WHEN** the shipped `coordinate` skill asks the owner to approve a proposal

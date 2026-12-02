@@ -10,7 +10,7 @@
 - [ ] 2.2 Coordinate skill steps 1 and 4 (premise: `:14` syncs once at start; `:28` "conversation link", three approval routes, gate-file "link to the developer run"): D4 sync after each owner answer and on an hc child note, D5 terminal name, D6 gate yes and refused-arm routes, D7 digest rule.
 - [ ] 2.3 Developer contract (premise: `.agents/contracts/developer.md:9` handles only a refused `Approved-by:`; `:15` arm rule; template `internal/bootstrap/review.go:17`): D2 refused action, D3 send outcomes by exit code (no resend), D6 refused arm.
 - [ ] 2.4 review-pr skill (premise: `.agents/skills/review-pr/SKILL.md:26`, template `templates.go:597`): D8.
-- [ ] 2.5 D9 per the owner's ruling in `design.md` § Open Questions (premise: `SKILL.md:18` no-launch-tool path; #559 comment 7347803562 spike); its spec scenario added to the delta before approval. Accept: step 2 names the ruled agy recipe or route in both copies.
+- [ ] 2.5 D9/D10 (premise: `SKILL.md:18` no-launch-tool path; `docs/adoption.md:263` herdr section, `:205` settings rule; #559 comment 7347803562 spike): step 2's agy branch on `ATEAM_AGY_UNATTENDED=1` in both copies, and a `docs/adoption.md` section on what the opt-in grants and the trust dialog. Accept: both copies and the doc carry it.
 - [ ] 2.6 Shipped-text literals in `internal/bootstrap/coordinator_test.go` for each scenario in the delta; a non-destructive mutation of a template string shown as `detection`. `task verify`, `ateam doctor --check`, `ateam bench --selftest`.
 
 ## 3. Close

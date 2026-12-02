@@ -3,7 +3,7 @@ Approved-by:
 
 ## Track
 
-`design`: it changes acknowledgement behavior (how a wake-up's result is read, when it is retried, and how a missed one is recovered) and the lifetime of coordinator-started runs (judge ruling on PR #562). It touches one capability (`harness`), adds no Requirement, command, flag or gate file. See `design.md`.
+`design`: it changes acknowledgement behavior (how a wake-up's result is read, when it is retried, and how a missed one is recovered) and the lifetime of coordinator-started runs (judge ruling on PR #562). It touches one capability (`harness`), adds no Requirement, command, flag or gate file, and one documented per-machine environment variable (D10). See `design.md`.
 
 ## Decisions you are making by approving
 
@@ -17,7 +17,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A gate-file approval, or arming auto-merge after your assistant refuses it, happens in the developer's own terminal** (D6). When its host refuses the arm, the developer stops and says so, and you confirm there or arm it yourself.
 - **The coordinator passes your proposal approval on only when your own words name that proposal's digest** (D7). Without that, it asks again or points you to the developer's terminal. This matters only while the judge mode is off.
 - **Reviewers post their record with the forge's command-line tool, not a connector** (D8), since an unattended run cannot approve a connector call.
-- **Your ruling, not a default: how a coordinator starts an Antigravity developer or judge** (D9). Antigravity's sandbox blocks the forge tool and the herdr app, so you choose: it runs unattended with your full user rights, it asks you to approve each forge, push and wake-up command in its terminal, or the coordinator does not start it and gives you the prompt to start yourself. If you choose nothing, it is the last.
+- **You ruled: a coordinator may start an Antigravity developer or judge unattended, with your full user rights and no sandbox, only on a machine where you opted in** (D9). Without the opt-in, the coordinator gives you the prompt to start it yourself, as today. Either way, Antigravity asks once per folder it starts in whether you trust it, and only you answer.
+- **The opt-in is a setting on your own machine, not one committed to the repository** (D10), so no merged change can turn it on for anyone, and the adoption guide says plainly what it grants.
 
 ## Why
 
@@ -28,7 +29,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 1. `.agents/skills/coordinate/SKILL.md` steps 1, 2 and 4 and the judge launch, and its template in `internal/bootstrap/templates.go`: D1, D3, D4, D5, D6, D7.
 2. `.agents/contracts/developer.md` and `developerContract` (`internal/bootstrap/review.go`): D2, D3's send rule, D6's refused arm.
 3. `.agents/skills/review-pr/SKILL.md` and its template: D8.
-4. Harness spec: scenarios under *Optional coordinator role*, asserted by shipped-text tests in `internal/bootstrap/coordinator_test.go`.
+4. `docs/adoption.md`: a section on the D10 opt-in (D9).
+5. Harness spec: scenarios under *Optional coordinator role*, asserted by shipped-text tests in `internal/bootstrap/coordinator_test.go`.
 
 ## Scope & Non-Goals
 
