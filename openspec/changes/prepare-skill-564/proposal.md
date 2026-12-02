@@ -1,5 +1,6 @@
 # Proposal: prepare-skill-564
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:58f2f325b6f7
 
 ## Track
 
