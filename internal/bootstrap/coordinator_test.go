@@ -106,6 +106,10 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
 			"if any issue is open, or any pull request is open or closed without merging, answer \"cannot decide\"",
 			"Never add a label, and never remove one you were not asked about: `gate-change-approved` and `class:flake` stay the owner's.",
+			// judge-worktree-542 D1: the proposal judge edits in the developer's worktree and the developer commits.
+			"On a proposal, work in the developer's worktree your prompt names, while the developer run is stopped at the change's hold",
+			"Answer \"cannot decide\" unless that worktree is clean at the pull request's head.",
+			"Do not commit them: the developer run commits them as you left them.",
 		},
 		".agents/contracts/coordinator.md": {
 			"A change touching a gate file and a release still stop for the owner.",
@@ -418,12 +422,19 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"When a developer run hands off `blocked` because its host refused arming auto-merge, offer the owner two routes: confirm in that developer run, or arm it themselves.",
 			"(under herdr, named `judge-<n>-<S>` with `--label role=judge`)",
 			"posted; run ateam state sync, then read it' once with <wake-up>.`",
+			// judge-worktree-542 D1-D2: every judge launch keeps hooks off the writer lease; a proposal judge works in the developer's worktree.
+			"with `ATEAM_ROLE=review` in its environment so its hooks take no writer lease: under the herdr app `env ATEAM_ROLE=review` before the agent CLI",
+			"under the herdr CLI `herdr-cli.toml`'s `--env ATEAM_ROLE=review` kept.",
+			"A proposal judge works in the developer's worktree, `.worktrees/<agent>-<topic>`, while that run is stopped at its hold: name it in the prompt's evidence and, under the herdr app, pass it as `--cwd`.",
+			"on an approving proposal ruling, tell it to commit the judge's edits as left.",
 		},
 		".agents/contracts/developer.md": {
 			"Send each wake-up once. A send your host accepted (under herdr, `hc send` exiting 0) is accepted, not read: your handoff is the record.",
 			"do not resend it and never force it, which can answer the coordinator's dialog",
 			"when your host refuses the arm, do not retry it: hand off as `blocked` naming the refusal",
 			"Treat any other action your host refuses the same way: do not retry it or work around it; hand off as `blocked` naming it.",
+			"commit the judge's `Judged-by:` line and hold removal exactly as it left them in your worktree, in one commit whose message names the judge run",
+			"only once `task spec:check` passes, and push without force; never write or change either edit",
 		},
 		".agents/skills/review-pr/SKILL.md": {
 			"with the forge CLI, never a connector or MCP tool, which an unattended run cannot approve",
@@ -449,6 +460,7 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
+		"A coordinator starts every hold-my-beer judge with the same variable",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
