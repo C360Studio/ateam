@@ -401,6 +401,33 @@ func TestCheckDeprecatedPolicyKeys(t *testing.T) {
 	}
 }
 
+// spec: model-review / Invariant scope after a rejecting review
+func TestGeneratedContractsCarryInvariantScope(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitRepo(context.Background(), root, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"developer": {"After a `Verdict: REQUEST CHANGES` record, and before you request the next round, post one pull request comment that, for each blocking finding, names the invariant it breaks, lists every other path that must hold it (callers, sibling handlers, entry points) with what you checked at each, and names the test covering each path."},
+		"reviewer": {
+			"When a finding is one of several paths or cases that break the same invariant (sibling callers, handlers or entry points, or several inputs or states at one place)",
+			"and name the invariant and which sibling paths you checked and which you did not.",
+			"first confirm that each finding of your previous record is closed on every path the author's invariant note lists, counting a path the note omits where you find the same invariant broken as that finding still open, not a new one;",
+		},
+	}
+	for role, sentences := range want {
+		data, err := os.ReadFile(filepath.Join(root, ".agents/contracts", role+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sentences {
+			if !strings.Contains(string(data), s) {
+				t.Errorf("generated %s contract lacks %q", role, s)
+			}
+		}
+	}
+}
+
 // spec: model-review / Proportionate findings under the Ponytail ladder
 func TestInitReviewerContractPonytailFindings(t *testing.T) {
 	// Literals from the requirement: the ladder pointer, the base as the yardstick
