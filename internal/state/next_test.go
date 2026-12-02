@@ -147,9 +147,12 @@ func TestComputeNextScopedToMilestone(t *testing.T) {
 	const descB = "Order: #4 -> #5"
 	ambiguous := []BoardCard{issue(1, "A", descA), issue(4, "B", descB), issue(5, "B", descB), pr(9, 4)}
 	withUnordered := []BoardCard{issue(1, "A", descA), issue(7, "C", "no order here")}
+	prefixed := []BoardCard{issue(4, "v0.4.13 Review, judge", "Order: #4"), issue(6, "v0.4.1 fixes", "Order: #6")}
+	prefixTitles := []string{"v0.4.1 fixes", "v0.4.13 Review, judge", "v0.5 later"}
 	for _, tc := range []struct {
 		name, milestone string
 		cards           []BoardCard
+		listed          []string
 		want            NextResult
 	}{
 		{
@@ -171,12 +174,43 @@ func TestComputeNextScopedToMilestone(t *testing.T) {
 		},
 		{
 			name: "an unknown title", milestone: "v9", cards: withUnordered,
-			want: NextResult{None: NextNoOpenIssue, NoOrder: []string{"C"}},
+			want: NextResult{None: "no such milestone: v9", NoOrder: []string{"C"}},
 		},
 		{
-			name: "a closed-out milestone has no open issue", milestone: "A",
+			name: "a listed milestone with no open issue", milestone: "A",
+			cards: []BoardCard{issue(1, "A", descA, closed), issue(4, "B", descB)}, listed: []string{"A", "B"},
+			want: NextResult{Milestone: "A", None: NextNoOpenIssue},
+		},
+		{
+			// The D2 fallback: with no listing, a milestone with no open issue is not known.
+			name: "an empty milestone without the listing", milestone: "A",
 			cards: []BoardCard{issue(1, "A", descA, closed), issue(4, "B", descB)},
-			want:  NextResult{None: NextNoOpenIssue},
+			want:  NextResult{None: "no such milestone: A"},
+		},
+		{
+			name: "a unique prefix followed by a space", milestone: "v0.4.13", cards: prefixed, listed: prefixTitles,
+			want: NextResult{Milestone: "v0.4.13 Review, judge", Number: 4, Title: "issue 4"},
+		},
+		{
+			name: "a prefix followed by a digit is not a match", milestone: "v0.4.1", cards: prefixed, listed: prefixTitles,
+			want: NextResult{Milestone: "v0.4.1 fixes", Number: 6, Title: "issue 6"},
+		},
+		{
+			// Without the whole-title match first, "v1" would resolve to "v1 a" by prefix.
+			name: "a whole title wins over a prefix", milestone: "v1", listed: []string{"v1", "v1 a"},
+			want: NextResult{Milestone: "v1", None: NextNoOpenIssue},
+		},
+		{
+			name: "a prefix matches letter case exactly", milestone: "V0.4.13", cards: prefixed, listed: prefixTitles,
+			want: NextResult{None: "no such milestone: V0.4.13"},
+		},
+		{
+			name: "a prefix on a listed milestone with no open issue", milestone: "v0.5", cards: prefixed, listed: prefixTitles,
+			want: NextResult{Milestone: "v0.5 later", None: NextNoOpenIssue},
+		},
+		{
+			name: "an ambiguous prefix names each title", milestone: "v1", listed: []string{"v1 b", "v1 a, c", "v10 x"},
+			want: NextResult{None: `ambiguous milestone: v1 matches "v1 a, c", "v1 b"`},
 		},
 		{
 			name: "every ordered issue in the named milestone skipped", milestone: "A",
@@ -186,13 +220,23 @@ func TestComputeNextScopedToMilestone(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := computeNextIn(tc.cards, "github", tc.milestone); !reflect.DeepEqual(got, tc.want) {
+			if got := computeNextIn(tc.cards, "github", tc.milestone, tc.listed); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("computeNextIn(%q) =\n%+v\nwant\n%+v", tc.milestone, got, tc.want)
 			}
 		})
 	}
 	if got := (&State{}).ComputeNextIn("A"); got.None != NextNotSynced {
 		t.Fatalf("unsynced scoped next = %+v, want %q", got, NextNotSynced)
+	}
+	// ComputeNextIn reads the active forge's synced listing: B has no open issue and is known only from it.
+	st := &State{Forge: ForgeConfig{Provider: ForgeGitHub}}
+	st.MergeForgeCards([]BoardCard{issue(1, "A", descA)}, ForgeGitHub)
+	if got := st.ComputeNextIn("B"); got.None != "no such milestone: B" {
+		t.Fatalf("scoped next without a listing = %+v", got)
+	}
+	st.SetForgeMilestones(ForgeGitHub, []MilestoneCount{{Title: "A"}, {Title: "B later"}}, nil)
+	if got := st.ComputeNextIn("B"); got.Milestone != "B later" || got.None != NextNoOpenIssue {
+		t.Fatalf("scoped next with a listing = %+v, want B later and %q", got, NextNoOpenIssue)
 	}
 }
 
