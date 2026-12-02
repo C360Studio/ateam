@@ -90,6 +90,7 @@ func TestExpandArgs(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Host launch manifest
+// spec: model-review / Gemini reviewer refused under herdr
 func TestLoadHostManifest(t *testing.T) {
 	root := t.TempDir()
 	if m, err := loadHostManifest(root, "herdr"); m != nil || err != nil {
@@ -142,24 +143,16 @@ func TestLoadHostManifest(t *testing.T) {
 			}
 		})
 	}
-	t.Run("shipped-herdr-gemini", func(t *testing.T) {
+	// No gemini reviewer starts under herdr (#539), so the shipped recipe describes none.
+	t.Run("shipped-herdr-no-gemini", func(t *testing.T) {
 		shipped, err := loadHostManifest(repoRoot, "herdr")
 		if err != nil || shipped == nil {
 			t.Fatalf("shipped herdr manifest = %+v, %v", shipped, err)
 		}
-		geminiValues := map[string]string{
-			"pr":        "277",
-			"prompt":    "/review-pr 277",
-			"sha":       "0123456789abcdef0123456789abcdef01234567",
-			"agent":     "gemini",
-			"model":     "gemini-4-carbon",
-			"effort":    "high",
-			"return_to": "pane-1",
-		}
-		expanded := expandArgs([]string{shipped.Launch.Tool}, geminiValues)[0]
-		if !strings.Contains(expanded, "provider gemini, model gemini-4-carbon, reasoning effort high") ||
-			!strings.Contains(expanded, "gemini -m M has no CLI effort flag and runs at its CLI default effort rather than high") {
-			t.Fatalf("shipped herdr gemini launch tool does not disclose CLI default effort caveat:\n%s", expanded)
+		for _, stale := range []string{"gemini -m", "CLI default effort"} {
+			if strings.Contains(shipped.Launch.Tool, stale) {
+				t.Errorf("shipped herdr launch tool still names %q:\n%s", stale, shipped.Launch.Tool)
+			}
 		}
 	})
 }
@@ -1093,9 +1086,10 @@ func TestShippedHerdrManifestCodexFlags(t *testing.T) {
 		t.Fatalf("shipped herdr manifest: %v, %v", m, err)
 	}
 	tool := m.Launch.Tool
-	start, end := strings.Index(tool, "codex --no-daemon -m M"), strings.Index(tool, ", gemini -m M")
+	start := strings.Index(tool, "codex --no-daemon -m M")
+	end := start + strings.Index(tool[max(start, 0):], ")> with this text")
 	if start < 0 || end < start {
-		t.Fatalf("no codex clause between claude and gemini in %q", tool)
+		t.Fatalf("no codex clause closing the agent list in %q", tool)
 	}
 	codex := tool[start:end]
 	for _, want := range []string{
@@ -1108,12 +1102,71 @@ func TestShippedHerdrManifestCodexFlags(t *testing.T) {
 		}
 	}
 	// The other agents' flags are unchanged: unattended flags are codex's alone.
-	for _, want := range []string{"claude takes --model M --effort E, codex", ", gemini -m M (no CLI effort flag)>"} {
+	for _, want := range []string{"claude takes --model M --effort E, codex"} {
 		if !strings.Contains(tool, want) {
 			t.Errorf("launch tool lacks %q", want)
 		}
 	}
 	if strings.Count(tool, "-a never") != 1 {
 		t.Errorf("launch tool names -a never outside the codex clause: %q", tool)
+	}
+}
+
+// Under herdr a gemini reviewer can neither pin its effort (gemini -m M) nor run unattended (agy), so
+// review request refuses it with the ways out (#539). The wrong behaviours this catches are a refusal keyed
+// on the wrong provider or host, one that misses a gemini reviewer chosen by default, and one --dry-run
+// does not soften.
+// spec: model-review / Gemini reviewer refused under herdr
+func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	prevBody, prevTrust := readPullBody, codexHookTrust
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	codexHookTrust = func(string) (string, []string) { return "trusted", nil }
+	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
+	herdr := map[string]string{"HC_TERMINAL_ID": "t1"}
+	// With claude and codex both implementing, cross_provider leaves gemini the only eligible reviewer.
+	bothImpl := []string{"--implementer", "claude:opus:high", "--implementer", "codex:gpt-6-astra:xhigh"}
+	claudeImpl := []string{"--implementer", "claude:opus:high"}
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		env    map[string]string
+		dryRun bool
+		code   int
+		warn   bool
+	}{
+		{"herdr-gemini-named", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), herdr, false, 2, true},
+		{"herdr-gemini-default", bothImpl, herdr, false, 2, true},
+		{"dry-run-warns", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), herdr, true, 0, true},
+		{"herdr-codex", append(claudeImpl, "--reviewer", "codex:gpt-6-astra:xhigh"), herdr, false, 0, false},
+		{"herdr-codex-default", claudeImpl, herdr, false, 0, false},
+		{"other-host-gemini", append(claudeImpl, "--reviewer", "gemini:gemini-4-argon:high"), map[string]string{"ATEAM_HOST": "fake"}, false, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent","cross_provider":true,`+launchTiers+`}`)
+			writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n")
+			args := append(append([]string{}, tc.args...), "--return-to", "impl-1")
+			if tc.dryRun {
+				args = append(args, "--dry-run")
+			}
+			var out bytes.Buffer
+			rec := &recorder{}
+			code, stderr := captureBenchError(t, func() int {
+				return reviewRequest(context.Background(), root, append(args, "42"), envOf(tc.env), &out, rec.run)
+			})
+			if code != tc.code || len(rec.calls) != 0 || (code == 2) != (out.Len() == 0) {
+				t.Fatalf("exit %d, calls %q, output %q, stderr %q; want %d, none, output only on success", code, rec.calls, out.String(), stderr, tc.code)
+			}
+			for _, want := range []string{"gemini reviewer cannot be started under herdr", "codex --reviewer", "ATEAM_HOST=cli"} {
+				if tc.warn != strings.Contains(stderr, want) {
+					t.Fatalf("stderr %q; want %q present=%t", stderr, want, tc.warn)
+				}
+			}
+			if tc.code == 0 && !tc.warn && !strings.Contains(out.String(), "start ") {
+				t.Fatalf("output %q; want the printed launch tool", out.String())
+			}
+		})
 	}
 }
