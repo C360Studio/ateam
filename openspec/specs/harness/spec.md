@@ -1487,6 +1487,7 @@ Session-start SHALL decide whether another writer is active from the cached writ
 - **WHEN** a developer run hands off a coordinated pull request at ready-for-review
 - **THEN** the shipped developer contract allows a `ready` handoff only once every required check at the pull request head other than `Merge check` has passed, and the shipped `coordinate` skill reads those checks before `ateam review request`
 - **AND** on a pull request touching a gate file, `Gate files` is excused as well while it waits for the owner's approval, which the developer asks for last; no other check is excused, and the pull request still merges only once `Gate files` passes at its head
+- **AND** the shipped developer contract names the wait for a running check as `gh pr checks <n> --watch --required` (on Gitea, the head statuses branch protection requires), counts a required check missing from its output as not passed, and says not to wait on every check, since ateam's `ateam/*` statuses can stay `pending` past the `ready` handoff
 - **AND WHEN** any other of them failed or is still running, the coordinator messages the developer run instead of requesting review
 
 #### Scenario: Developer handoffs surface what the owner must see
