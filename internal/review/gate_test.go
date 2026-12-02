@@ -125,6 +125,7 @@ const (
 	shaContent   = "7413d0c05c25db0e9143f7a466a64954855aa979"
 	shaMerge     = "0209eb7f6ebaf44e2dd87c401d61a7a48763799b"
 	shaMainTip   = "dc854c651fbf82695f4d552badc36340e2f7c472"
+	shaArchive   = "5e0a7c2b9d14f3e6a8b0c1d2e3f405162738495a"
 	implRevCodex = "implemented-by: claude (opus)\nreviewed-by: codex (gpt-6)\n"
 )
 
@@ -632,6 +633,25 @@ func TestGateGitea(t *testing.T) {
 		{name: "merge of main touching a changed file", world: func(w *gateWorld) {
 			touching := mergeMain
 			touching.files = []string{"scripts/x.sh"}
+			w.commits = append(w.commits, touching)
+		}, github: &forgeWant{1, []string{"review record at " + shaA + " is older than content commit " + shaMerge}},
+			gitea: &forgeWant{1, []string{giteaRerun + shaMerge}}},
+		// #554 (PR #550): the merge brings main's spec edit, then the archive
+		// commit edits the same spec, so it is a PR file at the head.
+		{name: "merge of main touching a spec file the archive then changes", world: func(w *gateWorld) {
+			const spec = "openspec/specs/harness/spec.md"
+			merge := mergeMain
+			merge.files = []string{"internal/other/main_only.go", spec}
+			archive := worldCommit{sha: shaArchive, message: "openspec: archive x", parents: []string{shaMerge},
+				files: []string{spec, "openspec/changes/archive/2026-12-01-x/proposal.md"}}
+			w.files = append(w.files, spec, "openspec/changes/archive/2026-12-01-x/proposal.md")
+			w.commits = append(w.commits, merge, archive)
+		}, github: &forgeWant{0, []string{"reviewing agent: codex (record at " + shaA + ")"}},
+			gitea: &forgeWant{1, []string{giteaRerun + shaMerge}}},
+		{name: "merge of main touching a shared reviewer contract", world: func(w *gateWorld) {
+			touching := mergeMain
+			touching.files = []string{".agents/contracts/developer.md"}
+			w.files = append(w.files, ".agents/contracts/developer.md")
 			w.commits = append(w.commits, touching)
 		}, github: &forgeWant{1, []string{"review record at " + shaA + " is older than content commit " + shaMerge}},
 			gitea: &forgeWant{1, []string{giteaRerun + shaMerge}}},

@@ -475,6 +475,46 @@ func TestStateNextRejectsUnknownArguments(t *testing.T) {
 	}
 }
 
+// spec: harness / Milestone-scoped next issue
+func TestStateNextUnresolvedMilestoneFails(t *testing.T) {
+	gh := state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "o", Repo: "r"}
+	desc := "Order: #4"
+	for _, tc := range []struct {
+		milestone string
+		wantCode  int
+		wantOut   string
+	}{
+		{"nope", 1, "next: none (no such milestone: nope)\n"},
+		{"v1", 1, `next: none (ambiguous milestone: v1 matches "v1 a", "v1 b")` + "\n"},
+		{"v1 a", 0, "milestone: v1 a\nnext: #4 issue 4\n"},
+		{"v2", 0, "milestone: v2 empty\nnext: none (no open issue in milestone)\n"},
+	} {
+		t.Run(tc.milestone, func(t *testing.T) {
+			root := t.TempDir()
+			st := &state.State{
+				Mode:             state.ModeOn,
+				Forge:            gh,
+				Forges:           []state.ForgeConfig{gh},
+				ForgesConfigured: true,
+				ForgeSyncedAt:    map[state.ForgeProvider]time.Time{state.ForgeGitHub: time.Now()},
+				BoardSyncedAt:    time.Now(),
+				Cards: []state.BoardCard{
+					{ID: "GH-4", Number: 4, Type: "issue", Forge: "github", Column: "todo", Title: "issue 4", Milestone: "v1 a", MilestoneDescription: desc},
+					{ID: "GH-5", Number: 5, Type: "issue", Forge: "github", Column: "todo", Title: "issue 5", Milestone: "v1 b", MilestoneDescription: "Order: #5"},
+				},
+			}
+			st.SetForgeMilestones(state.ForgeGitHub, []state.MilestoneCount{{Title: "v1 a"}, {Title: "v1 b"}, {Title: "v2 empty"}}, nil)
+			if err := state.Save(root, st); err != nil {
+				t.Fatal(err)
+			}
+			code, out := captureStdout(t, func() int { return runState(root, []string{"next", "--milestone", tc.milestone}) })
+			if code != tc.wantCode || out != tc.wantOut {
+				t.Fatalf("next --milestone %q = %d, %q; want %d, %q", tc.milestone, code, out, tc.wantCode, tc.wantOut)
+			}
+		})
+	}
+}
+
 func captureStdout(t *testing.T, run func() int) (int, string) {
 	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "stdout")

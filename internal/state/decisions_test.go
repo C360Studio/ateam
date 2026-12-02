@@ -94,30 +94,51 @@ func TestDeltaSpecLengthWarnings(t *testing.T) {
 	delta := func(section, reqBody, scenarioStep string) string {
 		return "## " + section + " Requirements\n\n### Requirement: Long one\n\n" + reqBody + "\n\n#### Scenario: S\n\n" + scenarioStep + "\n- **THEN** ok\n"
 	}
+	// fence wraps n characters of x in a fenced block opened by open, which OpenSpec leaves out of the Requirement text.
+	fence := func(open string, n int) string {
+		return open + "text\n" + strings.Repeat("x", n) + "\n" + strings.TrimSpace(open) + "\n"
+	}
+	// meta returns a `**ID**:` metadata line of exactly n characters.
+	meta := func(n int) string { return "**ID**: " + strings.Repeat("x", n-len("**ID**: ")) }
+	const short = "The tool SHALL work."
 	const file = "openspec/changes/c1/specs/harness/spec.md"
+	const tooLong = file + ": Requirement \"Long one\" is 501 characters, over the limit of 500"
 	for _, tc := range []struct {
 		name, spec string
-		want       string // "" means no warning
+		wantCode   int
+		want       string // "" means the output names no length finding
 	}{
-		{"ADDED at 500 characters", delta("ADDED", body(500), step(60)), ""},
-		{"ADDED at 501 characters", delta("ADDED", body(501), step(60)), "warning: " + file + ": Requirement \"Long one\" is 501 characters, over the limit of 500"},
-		{"MODIFIED at 501 characters", delta("MODIFIED", body(501), step(60)), "is 501 characters, over the limit of 500"},
-		{"61-word step", delta("ADDED", body(100), step(61)), "warning: " + file + ": Requirement \"Long one\" scenario \"S\" has a 61-word step, over the limit of 60"},
-		{"REMOVED section is not measured", delta("REMOVED", body(501), step(61)), ""},
+		{"ADDED at 500 characters", delta("ADDED", body(500), step(60)), 0, ""},
+		{"ADDED at 501 characters", delta("ADDED", body(501), step(60)), 1, tooLong},
+		{"MODIFIED at 501 characters", delta("MODIFIED", body(501), step(60)), 1, tooLong},
+		{"61-word step", delta("ADDED", body(100), step(61)), 0, "warning: " + file + ": Requirement \"Long one\" scenario \"S\" has a 61-word step, over the limit of 60"},
+		{"REMOVED section is not measured", delta("REMOVED", body(501), step(61)), 0, ""},
+		// OpenSpec 1.14.3 extractRequirementBody measures only the 20 characters of short in these three (#583 review).
+		{"fenced block is not measured", delta("ADDED", short+"\n\n"+fence("```", 501), step(10)), 0, ""},
+		{"fence opened after 4 spaces is not measured", delta("ADDED", short+"\n\n"+fence("    ~~~", 501), step(10)), 0, ""},
+		{"metadata beside text is not measured", delta("ADDED", short+"\n"+meta(501), step(10)), 0, ""},
+		{"metadata-only body is measured", delta("MODIFIED", meta(501), step(10)), 1, tooLong},
+		// Only body(501) is measured; the metadata line and the fence beside it add nothing.
+		{"text beside fence and metadata counts alone", delta("ADDED", meta(30)+"\n"+body(501)+"\n"+fence("```", 40), step(10)), 1, tooLong},
+		// 250 + 1 (OpenSpec joins lines with a newline) + 250 = 501: a fenced header neither ends the body nor starts a Requirement.
+		{"fenced headers do not split the body", delta("ADDED", body(250)+"\n```\n### Requirement: Fake\n#### Scenario: Fake\n```\n"+strings.Repeat("y", 250), step(10)), 1, tooLong},
 	} {
 		dir := writeChange(t, map[string]string{"openspec/changes/c1/proposal.md": proposal, file: tc.spec})
 		out, code, err := CheckOpenSpec(context.Background(), dir)
-		if code != 0 || err != nil {
-			t.Fatalf("%s: code=%d err=%v; length must warn, never fail; output:\n%s", tc.name, code, err, out)
+		if code != tc.wantCode || (code == 0) != (err == nil) {
+			t.Fatalf("%s: code=%d err=%v, want code %d; output:\n%s", tc.name, code, err, tc.wantCode, out)
 		}
 		if tc.want == "" {
-			if strings.Contains(out, "warning:") {
-				t.Errorf("%s: unexpected warning:\n%s", tc.name, out)
+			if strings.Contains(out, "Long one") {
+				t.Errorf("%s: unexpected length finding:\n%s", tc.name, out)
 			}
 			continue
 		}
-		if !strings.Contains(out, tc.want) || strings.Count(out, "warning:") != 1 {
-			t.Errorf("%s: want exactly one warning containing %q, got:\n%s", tc.name, tc.want, out)
+		if !strings.Contains(out, tc.want) || strings.Count(out, "Long one") != 1 {
+			t.Errorf("%s: want exactly one finding containing %q, got:\n%s", tc.name, tc.want, out)
+		}
+		if code == 1 && strings.Contains(out, "warning: "+tooLong) {
+			t.Errorf("%s: an over-long Requirement must print as a failure, not a warning:\n%s", tc.name, out)
 		}
 	}
 }
