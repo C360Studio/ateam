@@ -1,5 +1,6 @@
 # Proposal: codex-launch-update-567
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:01a17de4dd69
 
 ## Track
 
