@@ -440,6 +440,41 @@ func TestStateHelpIsReadOnly(t *testing.T) {
 	}
 }
 
+// spec: harness / Milestone-scoped next issue
+func TestStateNextRejectsUnknownArguments(t *testing.T) {
+	for _, tc := range []struct {
+		args       []string
+		wantCode   int
+		wantStderr string
+	}{
+		{[]string{"next", "--bogus"}, 2, "flag provided but not defined: -bogus"},
+		{[]string{"next", "-milestone"}, 2, "flag needs an argument: -milestone"},
+		{[]string{"next", "extra"}, 2, `unexpected argument "extra"`},
+		{[]string{"next", "--milestone", "v1", "extra"}, 2, `unexpected argument "extra"`},
+		{[]string{"next", "--help"}, 0, "-milestone"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			root := t.TempDir()
+			var code int
+			var stdout string
+			_, stderr := captureBenchError(t, func() int {
+				code, stdout = captureStdout(t, func() int { return runState(root, tc.args) })
+				return code
+			})
+			if code != tc.wantCode || !strings.Contains(stderr, tc.wantStderr) {
+				t.Fatalf("runState(%q) = %d, stderr %q; want %d and %q", tc.args, code, stderr, tc.wantCode, tc.wantStderr)
+			}
+			if stdout != "" {
+				t.Fatalf("runState(%q) printed %q, want no next issue", tc.args, stdout)
+			}
+			// Arguments are checked before any sync, so a typo writes no state.
+			if _, err := os.Stat(filepath.Join(root, ".ateam")); !os.IsNotExist(err) {
+				t.Fatalf("runState(%q) touched .ateam (stat err %v)", tc.args, err)
+			}
+		})
+	}
+}
+
 func captureStdout(t *testing.T, run func() int) (int, string) {
 	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "stdout")

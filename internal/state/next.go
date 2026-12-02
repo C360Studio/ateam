@@ -9,13 +9,15 @@ import (
 	"strings"
 )
 
-// Reasons NextResult.None carries when no issue is named (#418, design D2, D3, D5).
+// Reasons NextResult.None carries when no issue is named (#418, design D2, D3, D5; #543 D1 for a scoped next).
 const (
 	NextNotSynced       = "not synced"
 	NextNoOrdered       = "no ordered milestone"
 	NextAmbiguous       = "milestone order ambiguous"
 	NextCycle           = "milestone order cycle"
 	NextDepsUnread      = "dependencies unread"
+	NextNoOrder         = "milestone has no order"
+	NextNoOpenIssue     = "no open issue in milestone"
 	nextAllSkippedShape = "all of %s skipped"
 )
 
@@ -107,13 +109,23 @@ func parseClaims(body string) []int {
 // ComputeNext names the next issue from the cached cards of the active forge. It reads only the cache, so the
 // session-start hook can show it; it is only as fresh as the last sync.
 func (st *State) ComputeNext() NextResult {
+	return st.ComputeNextIn("")
+}
+
+// ComputeNextIn is ComputeNext scoped to the milestone titled milestone (case-insensitive), ignoring After: lines;
+// an empty milestone is the unscoped queue (#543 D1).
+func (st *State) ComputeNextIn(milestone string) NextResult {
 	if st == nil || (st.Forge.Provider != ForgeGitHub && st.Forge.Provider != ForgeGitea) || st.SyncedAtFor(st.Forge).IsZero() {
 		return NextResult{None: NextNotSynced}
 	}
-	return computeNext(st.Cards, string(st.Forge.Provider))
+	return computeNextIn(st.Cards, string(st.Forge.Provider), milestone)
 }
 
 func computeNext(cards []BoardCard, forge string) NextResult {
+	return computeNextIn(cards, forge, "")
+}
+
+func computeNextIn(cards []BoardCard, forge, milestone string) NextResult {
 	var res NextResult
 	issues := map[int]BoardCard{}
 	openNums := map[int]bool{}
@@ -171,7 +183,11 @@ func computeNext(cards []BoardCard, forge string) NextResult {
 		}
 	}
 
-	res.Milestone, res.None = earliestMilestone(orders, issues, descByMilestone)
+	if milestone != "" {
+		res.Milestone, res.None = scopedMilestone(milestone, titles, orders)
+	} else {
+		res.Milestone, res.None = earliestMilestone(orders, issues, descByMilestone)
+	}
 	if res.None != "" {
 		return res
 	}
@@ -246,6 +262,19 @@ func earliestMilestone(orders map[string][]int, issues map[int]BoardCard, descs 
 		return "", NextAmbiguous
 	}
 	return roots[0], ""
+}
+
+// scopedMilestone returns the cached milestone titled want, compared case-insensitively, or the reason it cannot be
+// walked: no open issue carries that title, or its description has no Order: line.
+func scopedMilestone(want string, titles []string, orders map[string][]int) (string, string) {
+	i := slices.IndexFunc(titles, func(t string) bool { return strings.EqualFold(t, want) })
+	if i < 0 {
+		return "", NextNoOpenIssue
+	}
+	if _, ok := orders[titles[i]]; !ok {
+		return titles[i], NextNoOrder
+	}
+	return titles[i], ""
 }
 
 func hasLabel(labels []string, want string) bool {

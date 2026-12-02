@@ -455,3 +455,49 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		}
 	}
 }
+
+// spec: harness / Named milestone routing in coordinate and judge
+func TestInitShipsNamedMilestoneRoute(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the judged design named-milestone-route-543 (D3-D5): the scoped next and its
+	// missing-order gate ahead of the stop rule in both coordinator files, compare not applicable only
+	// for a ruling on no run, and After: repairs bounded by the judge's question and evidence.
+	gate := "that is a milestone-order gate, which takes precedence over this stop"
+	shipped := map[string][]string{
+		".agents/contracts/coordinator.md": {
+			"Stop the whole run when `main` CI is red or `ateam state next` names nothing, with one exception:",
+			"when the owner named a milestone and `ateam state next --milestone '<title>'` reports `milestone has no order`, " + gate + ".",
+			"Every other reason `next` names nothing still stops the run, and you never coordinate another milestone's issue in its place.",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"When the owner named a milestone, run `ateam state next --milestone '<title>'` in place of `ateam state next`",
+			"The one exception is `milestone has no order` on the milestone the owner named: " + gate + ".",
+			"Ask the owner in step 4, or a judge under Hold-my-beer Mode, and never coordinate another milestone's issue in its place.",
+			// #541's step-1 reconciliation stays beside the exception.
+			"read every in-flight unit's latest handoff (`ateam state pickup`)",
+		},
+		".agents/contracts/judge.md": {
+			"unless your question rules on no implementing run, as a milestone scope or order question does: then write `Compare: not applicable (no run ruled on)`. A proposal or review ruling always rules on a run.",
+			"After an `Order:` edit, run `ateam state sync`, and only once it succeeds, `ateam state next`.",
+			"edit an `After:` line only where your question and its evidence establish which milestone comes first, then sync and run `ateam state next` again, and quote each old and new line in your ruling.",
+			"When they do not establish it, leave every `After:` line unchanged and name the ambiguity in your ruling as a separate ordering question, which you answer \"cannot decide\".",
+		},
+	}
+	for rel, want := range shipped {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range want {
+			if !strings.Contains(string(data), s) {
+				t.Errorf("shipped %s lacks %q", rel, s)
+			}
+		}
+	}
+	if v := CheckParity(dir); len(v) != 0 {
+		t.Fatalf("parity violations: %v", v)
+	}
+}

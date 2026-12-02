@@ -329,6 +329,7 @@ func TestCheckQuotedCommand(t *testing.T) {
 		{"ateam init --check", "flag --check is not defined"},
 		{"ateam review request --reviewer-session --return-to <id> <n>", "flag --reviewer-session takes a value, got --return-to"},
 		{"ateam state next --bogus", "flag --bogus is not defined"},
+		{"ateam state next --milestone '<title>'", ""},
 		{"ateam review request --return-to <your id> <pr>", ""},
 		{"ateam review request --reviewer-session", ""},
 		{"ateam review notify --record <record file> --return-to=<id> <n>", ""},
