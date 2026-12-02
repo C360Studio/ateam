@@ -55,6 +55,8 @@ One PR. No state or file migrates; adopters see warnings on the next binary.
 
 ## Open Questions
 
-- **Q1 (owner ruling): D1.** Recommended: (a), the five-rule table.
-- **Q2 (owner ruling): D2.** Recommended: (a), no `--hosts` diff now.
-- **Q3 (owner ruling): D3.** Recommended: (a), warnings.
+Ruled 2026-12-02 by judge codex (gpt-6-astra, high) at `aa4142c`, design questions only (PR #597 comment 7358938761); the proposal still awaits approval.
+
+- **Q1 (decided): D1.** (a), the five-rule table.
+- **Q2 (decided): D2.** (a), no `--hosts` diff now.
+- **Q3 (decided): D3.** (a), warnings.
