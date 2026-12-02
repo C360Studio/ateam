@@ -13,7 +13,7 @@
 - [x] 2.5 D2 `.agents/protocol.md:32-33`, `.agents/skills/coordinate/SKILL.md:10`, `.agents/skills/pickup/SKILL.md:27` and templates: the `--no-track` claim command and `push -u`. Accept: shipped-text assertion; `ateam doctor --check` parity.
 - [x] 2.6 Spec delta: two ADDED Requirements in `specs/harness/spec.md` (D3, D5); `task spec:check`, `task test:spec`.
 - [x] 2.7 File item 8 as its own issue (Open Question 1, decided) with the post-push reproduction and the requirement that a stale file list cannot report success for the revision being judged (a printed head SHA alone is not the fix); link it on #547 and PR #590 before #547 closes.
-- [ ] 2.8 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output and its commit in the handoff.
+- [x] 2.8 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output and its commit in the handoff.
 
 ## 3. Close
 
