@@ -10,7 +10,7 @@
 - [x] 2.2 D2 `.agents/hosts/herdr.toml:17-26` (gate file): delete `, gemini -m M (no CLI effort flag)` and the `(except when provider is gemini, …)` exception; the comment says gemini reviewers are refused (#539). Accept: `shipped-herdr-gemini` (`reviewlaunch_test.go:145-164`) becomes a check that the tool names no `gemini -m` and no `CLI default effort`; `TestShippedHerdrManifestCodexFlags` (`:1089-1117`) cuts the codex clause at its closing `>` and still counts one `-a never`; the shipped-manifest checks (`:132-143`) pass.
 - [x] 2.3 D3 docs: `docs/adoption.md:265` (interactive agy under hc: sandbox denials, the turn-0 waiting status from the trust dialog or first approval, `hc read`), `:306` (gemini reviewers refused under herdr, the way out). Accept: text matches the code and manifest.
 - [x] 2.4 Spec delta (`specs/model-review/spec.md`): ADDED *Gemini reviewer refused under herdr*; the new tests cite it. `task spec:check`, `task test:spec`.
-- [ ] 2.5 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; `scripts/gate-files.sh <pr>` output quoted in the handoff.
+- [x] 2.5 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; `scripts/gate-files.sh <pr>` output quoted in the handoff.
 
 ## 3. Close
 
