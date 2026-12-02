@@ -1501,13 +1501,46 @@ Session-start SHALL decide whether another writer is active from the cached writ
 - **WHEN** the shipped `coordinate` skill starts a developer run
 - **THEN** its launch prompt sends the wake-up line once the draft PR is open and after every handoff, with the reason `claimed`, `ready`, `blocked`, `question`, `holding` or `closed`, and the shipped developer contract sends a design-track proposal's open questions as `question` naming the `design.md` section
 - **AND WHEN** a wake-up arrives for a handoff the coordinator has already read, the skill has it acknowledge the wake-up and do nothing else
+- **AND** the launch prompt carries the wake-up as a literal command: a manifest's `[notify]` command with the coordinator's own id for `{return_to}` and the message as its last argument, or its tool text
+- **AND** the shipped developer contract counts a send the host accepted as accepted, not as read; when the host refuses it because the coordinator is blocked, or the coordinator is gone, or the send failed any other way, the run neither resends nor forces it
+
+#### Scenario: Missed wake-ups are reconciled from handoffs
+
+- **WHEN** the owner answers the coordinator, or the host reports that a run the coordinator started blocked, errored or exited
+- **THEN** the shipped `coordinate` skill runs `ateam state sync` and reads every in-flight handoff newer than its last read, reading that run's terminal when the host reported it, and queues no timed fallback wake-up
+
+#### Scenario: Coordinator launches under the herdr app outlive the coordinator and are findable
+
+- **WHEN** the shipped `coordinate` skill starts a developer or judge run under the herdr app
+- **THEN** it starts it with `hc run --bg --json --outlive-parent`, a `--name` unique to the launch (`dev-<n>-<S>` or `judge-<n>-<S>`, `<S>` the launch's unix seconds), `--label role=developer` or `role=judge` and `--label issue=<n>`
+- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
+- **AND** a claude run gets no permission flag, and the shipped developer contract hands off as `blocked` an action its host refuses, never retrying it
+
+#### Scenario: Unattended agy runs need the owner's per-machine opt-in
+
+- **WHEN** the shipped `coordinate` skill would start an agy developer or judge under the herdr app
+- **THEN** only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1` it starts `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` with no sandbox
+- **AND** otherwise it puts the prompt in the owner message for the owner to start
+- **AND** the coordinator never answers agy's folder-trust dialog, and `docs/adoption.md` states that the opt-in grants the owner's full user rights with no sandbox and that the dialog needs one answer per directory agy starts in
 
 #### Scenario: Proposal approvals offer only working routes and are not re-asked
 
 - **WHEN** the shipped `coordinate` skill asks the owner to approve a proposal
-- **THEN** the message gives the developer run's conversation link before the pull request and offers approval through the coordinator, in that developer conversation, or by the owner's own commit, leaving out a route the developer reported its host refused
+- **THEN** the message gives the developer run's conversation link, or under the herdr app its terminal name as `hc attach <name>` and as the terminal to select in the app, before the pull request and offers approval through the coordinator, in that developer conversation, or by the owner's own commit, leaving out a route the developer reported its host refused
 - **AND** before sending, the skill syncs and reads the branch and pull request, and drops a gate already answered
 - **AND** the shipped developer contract writes `Approved-by:` only on the owner's own words, quoting them in the commit, and hands off as `blocked` when its host refuses the edit
+- **AND** the coordinator passes an approval on only when the owner's own words name that proposal's digest, and never adds a digest itself
+
+#### Scenario: Gate-file approvals and refused auto-merge arms go to the developer run
+
+- **WHEN** a coordinated pull request waits on the owner's gate-file approval
+- **THEN** the shipped `coordinate` skill's owner message names the developer run's conversation or terminal as the only place for the owner's yes
+- **AND WHEN** a developer run's host refuses arming auto-merge, the shipped developer contract hands off as `blocked` naming the refusal, and the skill offers the owner confirming in that run or arming it themselves
+
+#### Scenario: Unattended reviewers post with the forge CLI
+
+- **WHEN** a reviewer runs the shipped `review-pr` skill
+- **THEN** the skill posts the record with `gh` (on Gitea, `tea` or the API), not a connector tool an unattended run cannot approve
 
 ### Requirement: Judge approvals under the hold-my-beer opt-in
 
