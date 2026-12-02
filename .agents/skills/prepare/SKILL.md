@@ -7,7 +7,7 @@ description: >-
 
 # Prepare Milestones for the Coordinator
 
-Run this before `/coordinate`, in the owner's session. You write to GitHub or Gitea only after the owner approves one whole draft, and you never edit code, specs or `.agents/` files. From `.agents/protocol.md`, read § 1.
+Run this before `/coordinate`, in the owner's session. You write to GitHub or Gitea only after the owner approves one whole draft, and you never edit code, specs or `.agents/` files. From `.agents/protocol.md`, read § 1. If your protocol has no such numbered sections, read all of it.
 
 ## 1. Read Before Asking
 
