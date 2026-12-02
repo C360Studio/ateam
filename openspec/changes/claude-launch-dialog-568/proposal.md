@@ -1,5 +1,6 @@
 # Proposal: claude-launch-dialog-568
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:83af0ce33fd7
 
 ## Track
 
