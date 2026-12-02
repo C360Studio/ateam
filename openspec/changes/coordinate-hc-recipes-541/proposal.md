@@ -17,6 +17,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A gate-file approval, or arming auto-merge after your assistant refuses it, happens in the developer's own terminal** (D6). When its host refuses the arm, the developer stops and says so, and you confirm there or arm it yourself.
 - **The coordinator passes your proposal approval on only when your own words name that proposal's digest** (D7). Without that, it asks again or points you to the developer's terminal. This matters only while the judge mode is off.
 - **Reviewers post their record with the forge's command-line tool, not a connector** (D8), since an unattended run cannot approve a connector call.
+- **Your ruling, not a default: how a coordinator starts an Antigravity developer or judge** (D9). Antigravity's sandbox blocks the forge tool and the herdr app, so you choose: it runs unattended with your full user rights, it asks you to approve each forge, push and wake-up command in its terminal, or the coordinator does not start it and gives you the prompt to start yourself. If you choose nothing, it is the last.
 
 ## Why
 
