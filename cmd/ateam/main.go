@@ -153,7 +153,7 @@ func runState(repoRoot string, args []string) int {
 	case "pickup":
 		return runStatePickup(repoRoot, args[1:])
 	case "next":
-		return runStateNext(repoRoot)
+		return runStateNext(repoRoot, args[1:])
 	case "queue-check", "queue_check":
 		return runStateQueueCheck(repoRoot)
 	case "read-handoff":
@@ -182,7 +182,7 @@ Subcommands:
   status       Refresh state and print it as JSON (default)
   board        Refresh state with a forge sync and print the PM board as JSON (--scope open|done|all, --limit, --after)
   pickup       Refresh state and print the pickup summary (--agent, --session)
-  next         Sync and print the next issue in milestone order, why earlier ones were skipped, and unplaced issues
+  next         Sync and print the next issue in milestone order, why earlier ones were skipped, and unplaced issues (--milestone <title>)
   queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones
   handoff      Record the five-field handoff checkpoint (see ateam state handoff -h)
   read-handoff <agent>@<branch>
@@ -512,13 +512,27 @@ func runStateSnapshot(repoRoot, sub string) int {
 }
 
 // runStateNext exits 1 only when there is no synced forge data to compute from; "none" with a reason is a result.
-func runStateNext(repoRoot string) int {
+// An argument it does not define exits 2 before any sync, so a typo never prints the unscoped answer (#543 D2).
+func runStateNext(repoRoot string, args []string) int {
+	fs := flag.NewFlagSet("state next", flag.ContinueOnError)
+	milestone := fs.String("milestone", "", "name the next issue in the milestone with this title (case-insensitive), ignoring After: lines")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "ateam state next: unexpected argument %q\n", fs.Arg(0))
+		fs.Usage()
+		return 2
+	}
 	st, err := state.RefreshWithBestEffortSync(context.Background(), repoRoot, 30*time.Second)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ateam state next: %v\n", err)
 		return 1
 	}
-	res := st.ComputeNext()
+	res := st.ComputeNextIn(*milestone)
 	fmt.Print(res.Format())
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
 		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)

@@ -141,6 +141,61 @@ func TestComputeNextReasons(t *testing.T) {
 	}
 }
 
+// spec: harness / Milestone-scoped next issue
+func TestComputeNextScopedToMilestone(t *testing.T) {
+	// Expected results are written by hand from each scenario; descB orders two issues in milestone B.
+	const descB = "Order: #4 -> #5"
+	ambiguous := []BoardCard{issue(1, "A", descA), issue(4, "B", descB), issue(5, "B", descB), pr(9, 4)}
+	withUnordered := []BoardCard{issue(1, "A", descA), issue(7, "C", "no order here")}
+	for _, tc := range []struct {
+		name, milestone string
+		cards           []BoardCard
+		want            NextResult
+	}{
+		{
+			name: "unscoped stays ambiguous", milestone: "", cards: ambiguous,
+			want: NextResult{None: NextAmbiguous},
+		},
+		{
+			name: "a named milestone is walked on its own, title case ignored", milestone: "b", cards: ambiguous,
+			want: NextResult{Milestone: "B", Number: 5, Title: "issue 5", Skipped: []NextSkip{{Number: 4, Reason: "claimed by #9"}}},
+		},
+		{
+			name: "a named milestone ignores its After: line", milestone: "B",
+			cards: []BoardCard{issue(1, "A", descA), issue(4, "B", "After: A\nOrder: #4")},
+			want:  NextResult{Milestone: "B", Number: 4, Title: "issue 4"},
+		},
+		{
+			name: "a named milestone without an order", milestone: "C", cards: withUnordered,
+			want: NextResult{Milestone: "C", None: NextNoOrder, NoOrder: []string{"C"}},
+		},
+		{
+			name: "an unknown title", milestone: "v9", cards: withUnordered,
+			want: NextResult{None: NextNoOpenIssue, NoOrder: []string{"C"}},
+		},
+		{
+			name: "a closed-out milestone has no open issue", milestone: "A",
+			cards: []BoardCard{issue(1, "A", descA, closed), issue(4, "B", descB)},
+			want:  NextResult{None: NextNoOpenIssue},
+		},
+		{
+			name: "every ordered issue in the named milestone skipped", milestone: "A",
+			cards: []BoardCard{issue(1, "A", descA, label("status:blocked"))},
+			want: NextResult{Milestone: "A", None: "all of A skipped", Skipped: []NextSkip{
+				{Number: 1, Reason: "status:blocked"}, {Number: 2, Reason: "closed"}, {Number: 3, Reason: "closed"}}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := computeNextIn(tc.cards, "github", tc.milestone); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("computeNextIn(%q) =\n%+v\nwant\n%+v", tc.milestone, got, tc.want)
+			}
+		})
+	}
+	if got := (&State{}).ComputeNextIn("A"); got.None != NextNotSynced {
+		t.Fatalf("unsynced scoped next = %+v, want %q", got, NextNotSynced)
+	}
+}
+
 // spec: harness / Shared computed next issue
 func TestComputeNextIgnoresCardOrder(t *testing.T) {
 	// Two sessions reading one sync must get one answer whatever order the cache holds the cards in.
