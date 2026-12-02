@@ -873,8 +873,10 @@ func gateCodeNames(files []gateFile) []string {
 var gateMergeMain = regexp.MustCompile(`(?i)^merge\b.*\b(origin/)?main\b`)
 
 // gateCommitAllowed allows a commit after the review record only when it is a
-// merge of main touching none of the PR's changed files, or a non-merge commit
-// that changes documents only.
+// merge of main touching none of the PR's changed code files, or a non-merge
+// commit that changes documents only. A shared document gets the trust a
+// documents-only commit already has: a later archive commit makes the spec file
+// a merge brought in from main a PR file (#554).
 func gateCommitAllowed(c gateCommit, prFiles []gateFile) bool {
 	cf := gateNames(c.Files)
 	if c.Parents >= 2 {
@@ -884,7 +886,7 @@ func gateCommitAllowed(c gateCommit, prFiles []gateFile) bool {
 		}
 		prf := gateNames(prFiles)
 		for _, f := range cf {
-			if slices.Contains(prf, f) {
+			if !gateIsDoc(f) && slices.Contains(prf, f) {
 				return false
 			}
 		}

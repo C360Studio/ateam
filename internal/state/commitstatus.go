@@ -570,8 +570,8 @@ func publishTarget(ctx context.Context, root string, cfg ForgeConfig, t statusTa
 }
 
 // recordStillCurrent reports whether, on GitHub, record is an ancestor of head and every commit between them that is
-// not on baseRef is one the merge gate accepts after a review record: a merge of main touching none of the PR's files,
-// or a non-merge commit changing documents only. It copies gateCommitAllowed, gateIsDoc and gateMergeMain
+// not on baseRef is one the merge gate accepts after a review record: a merge of main touching none of the PR's code files
+// (#554), or a non-merge commit changing documents only. It copies gateCommitAllowed, gateIsDoc and gateMergeMain
 // (internal/review/gate.go), which are unexported and gate files; drift only mislabels an informational status. Any
 // git failure, such as a commit missing from this checkout, gives false: the status stays "behind head". Gitea gives
 // false because its gate wants a new review after any later commit.
@@ -617,7 +617,7 @@ func recordStillCurrent(ctx context.Context, provider ForgeProvider, dir, baseRe
 				return false
 			}
 		}
-		if slices.ContainsFunc(files, func(f string) bool { return slices.Contains(prFiles, f) }) {
+		if slices.ContainsFunc(files, func(f string) bool { return !statusIsDoc(f) && slices.Contains(prFiles, f) }) {
 			return false
 		}
 	}

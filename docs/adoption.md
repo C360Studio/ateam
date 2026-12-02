@@ -194,7 +194,7 @@ A record disappears when someone deletes a PR comment, removes a label, deletes 
 | `ateam/handoff` | the handoff tree was dirty | `pending` `handoff at <sha7> has uncommitted changes` |
 | `ateam/handoff` | otherwise | `success` `handoff at <sha7>, <time UTC>` |
 | `ateam/review-record` | no review record | not posted |
-| `ateam/review-record` | on GitHub, every commit after the record's is a document-only commit or a merge of `main` touching none of the PR's files, the commits `task merge:check` accepts | the verdict rows below, with `, current at head <sha7>` appended |
+| `ateam/review-record` | on GitHub, every commit after the record's is a document-only commit or a merge of `main` touching none of the PR's code files, the commits `task merge:check` accepts | the verdict rows below, with `, current at head <sha7>` appended |
 | `ateam/review-record` | the record names another commit | `pending` `record at <sha7> is behind head <sha7>` |
 | `ateam/review-record` | `APPROVE` or `REQUEST CHANGES` | `success` or `failure` `<verdict> self-reported by <agent> (<model>, <effort>) at <sha7>`: the record's own lines name the reviewer and models, and no check reads who wrote the comment |
 | `ateam/review-record` | any other verdict, or none | `pending` `record at <sha7> has no single verdict` |
