@@ -11,7 +11,7 @@ Read [the coordinator contract](../../contracts/coordinator.md) first; it names 
 
 ## 1. Measure the Queue
 
-Run `ateam state sync`, `ateam state next` and `ateam state queue-check`, list the open pull requests, read every in-flight unit's latest handoff (`ateam state pickup`), and read `main`'s latest CI run. Stop the run with a handoff when `main` is red or `next` names nothing; keep its reason for the owner. Queue-check findings go into the owner message in step 4, unchanged.
+Run `ateam state sync`, `ateam state next` and `ateam state queue-check`, list the open pull requests, read every in-flight unit's latest handoff (`ateam state pickup`), and read `main`'s latest CI run. When the owner named a milestone, run `ateam state next --milestone '<title>'` in place of `ateam state next`, with the full title its `milestone:` or `no order:` line prints. Stop the run with a handoff when `main` is red or `next` names nothing; keep its reason for the owner. The one exception is `milestone has no order` on the milestone the owner named: that is a milestone-order gate, which takes precedence over this stop. Ask the owner in step 4, or a judge under Hold-my-beer Mode, and never coordinate another milestone's issue in its place. Queue-check findings go into the owner message in step 4, unchanged.
 
 ## 2. Start the Developer Run
 
