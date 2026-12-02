@@ -33,7 +33,7 @@ Goals: a reviewer judges a `shortcut:` interim by what it makes worse, and names
 - Adopter seam: as D1.
 
 **D3. Hardening versus blocking.**
-- A (recommended): no separate sentence. `reviewer.md:7` already requires every finding's concrete failure mechanism and a *minimal* correction; the D1–D2 paragraph opens by pointing at the Ponytail ladder in `AGENTS.md` (loaded by every host), so `AGENTS.md:24`'s defensive-code test reaches the reviewer without a second copy. Cost: zero extra text. Note: bbstack#126's round 3 did name a concrete failure, so a separate sentence would not have changed it either.
+- A (decided 2026-12-02 by judge codex (gpt-6-astra, high), PR #580 comment): no separate sentence. `reviewer.md:7` already requires every finding's concrete failure mechanism and a *minimal* correction; the D1–D2 paragraph opens by pointing at the Ponytail ladder in `AGENTS.md` (loaded by every host), so `AGENTS.md:24`'s defensive-code test reaches the reviewer without a second copy. Cost: zero extra text. Note: bbstack#126's round 3 did name a concrete failure, so a separate sentence would not have changed it either.
 - B: add "a correction that adds defensive code blocks only when the finding names the concrete failure and how a supported input reaches it". Cost: one more sentence, a near-copy of `reviewer.md:7` and `AGENTS.md:24`.
 - Adopter seam: an adopter's `AGENTS.md` from `ateam init` carries the ladder (`internal/bootstrap/templates.go:181`); one that removed it gets only the pointer.
 
@@ -54,4 +54,4 @@ None: contract wording, one rule row and one ADDED Requirement. Open pull reques
 
 ## Open Questions
 
-- D3 (owner ruling): rely on the existing concrete-failure sentence plus the ladder pointer (recommended), or add the separate defensive-code sentence?
+None open. D3 was ruled A (no separate sentence; keep the ladder pointer) by a judge under `hold_my_beer` on PR #580, 2026-12-02.
