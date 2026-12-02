@@ -116,4 +116,3 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 #### Scenario: Disabled
 - **WHEN** `ATEAM_COMMIT_STATUSES=0` or `commit_statuses: false` is set, or a handoff runs with `--no-post` or `post: false`
 - **THEN** no commit status is read or written
-
