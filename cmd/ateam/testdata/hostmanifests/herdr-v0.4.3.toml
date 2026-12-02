@@ -1,0 +1,5 @@
+# .agents/hosts/herdr.toml as shipped in ateam v0.4.3, comments removed (#536 fixture).
+[launch]
+tool = "run herdr pane split --pane {return_to} --direction right --no-focus --env ATEAM_ROLE=review and read the new pane id; then herdr agent start review-pr-{pr} --kind {agent} --pane <new pane id> -- <{agent}'s own flags for model {model} and effort {effort}: claude takes --model M --effort E, codex -m M -c model_reasoning_effort=E, gemini -m M (no CLI effort flag)>; then herdr agent prompt <new pane id> '{prompt}; launch settings reported by the herdr host for this pane: provider {agent}, model {model}, reasoning effort {effort} (except when provider is gemini, where gemini -m M has no CLI effort flag and runs at its CLI default effort rather than {effort}; you cannot read these from inside the session; use the actual settings in your reviewed-by: line unless you have evidence they are wrong, and if you do, say so in the record); finish with ateam review notify --record <record file> --return-to {return_to} {pr}'"
+[notify]
+command = ["herdr", "agent", "prompt", "{return_to}"]

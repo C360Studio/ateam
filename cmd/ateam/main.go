@@ -690,6 +690,7 @@ func runDoctor(repoRoot string, args []string) int {
 	warnings = append(warnings, bootstrap.CheckReferenceTiers(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckHostConfigModels(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckRelativeCommandPaths(repoRoot)...)
+	warnings = append(warnings, checkHostManifests(repoRoot)...)
 	latencyWarning, latencyViolation := hookLatencyFindings(hookUs)
 	if latencyWarning != "" {
 		warnings = append(warnings, latencyWarning)
