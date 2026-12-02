@@ -18,7 +18,7 @@ Opened at `9a9d871` in this run. #547 lists nine items (body 1–4, comments 5�
 
 **Goals:** a corrected handoff has one documented path; a claimed branch never tracks `main`; a session that starts in the main checkout leaves no lease there; a fresh worktree's `test:spec` failure names its fix; "blocked" in task prose is not a hold; exit 8 is read as pending.
 
-**Non-goals:** items 4 and 6 (no change); item 8 (Open Question 1: split); a new CLI command; editing PR comments; existing worktrees' upstreams (each owner runs `git branch --unset-upstream` once).
+**Non-goals:** items 4 and 6 (no change); item 8 (split into its own issue, Open Question 1); a new CLI command; editing PR comments; existing worktrees' upstreams (each owner runs `git branch --unset-upstream` once).
 
 ## Decisions
 
@@ -47,4 +47,4 @@ One PR. Existing branches tracking `origin/main` are fixed by their owners with 
 
 ## Open Questions
 
-1. **Owner ruling: split item 8 into its own issue?** *Recommended: yes.* Its fix (have `gate-files.sh` print or compare the head it judged) edits a gate file, which puts this PR on the owner's gate-approval path and last in the merge order for one shell line. Alternative: include it here as D7 and take the gate approval.
+1. **Split item 8 into its own issue? Decided: yes** (judge ruling on PR #590, https://github.com/C360Studio/ateam/pull/590#issuecomment-7358573874, under hold-my-beer). Its fix edits a gate file (`scripts/gate-files.sh`), so it goes through the owner's gate approval in its own change; D1–D6 stay here. The new issue keeps the post-push reproduction and requires evidence that a stale file list cannot report success for the revision being judged; printing the head SHA alone is diagnostic, not a fix. Task 2.7 files and links it before #547 closes.

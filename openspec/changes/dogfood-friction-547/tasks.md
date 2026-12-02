@@ -13,7 +13,7 @@
 - [ ] 2.4 D1, D6 `.agents/skills/handoff/SKILL.md:22`, `.agents/contracts/developer.md:11`, `.agents/skills/coordinate/SKILL.md:22` and their copies in `internal/bootstrap/templates.go` / `review.go`: correction posts a new comment that supersedes; `--no-post` is not a correction; `gh pr checks` exit 8 means pending. Accept: shipped-text assertions in `internal/bootstrap`; `ateam doctor --check` parity.
 - [ ] 2.5 D2 `.agents/protocol.md:32-33`, `.agents/skills/coordinate/SKILL.md:10`, `.agents/skills/pickup/SKILL.md:27` and templates: the `--no-track` claim command and `push -u`. Accept: shipped-text assertion; `ateam doctor --check` parity.
 - [ ] 2.6 Spec delta: two ADDED Requirements in `specs/harness/spec.md` (D3, D5); `task spec:check`, `task test:spec`.
-- [ ] 2.7 File item 8 as its own issue (Open Question 1) and link it on #547.
+- [ ] 2.7 File item 8 as its own issue (Open Question 1, decided) with the post-push reproduction and the requirement that a stale file list cannot report success for the revision being judged (a printed head SHA alone is not the fix); link it on #547 and PR #590 before #547 closes.
 - [ ] 2.8 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr>` output and its commit in the handoff.
 
 ## 3. Close

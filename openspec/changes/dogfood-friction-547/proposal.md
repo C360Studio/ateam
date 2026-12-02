@@ -31,7 +31,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **In-bounds:** the files above, their tests and templates, and this change's spec delta.
 - **No change:** item 4 (installed binary older than HEAD, expected) and item 6 (herdr CLI, shipped by #558).
-- **Proposed split (Open Question 1):** item 8, the gate-files check reading a pull request's file list before it reflects a push, filed as its own issue because its fix edits a gate file.
+- **Split (Open Question 1, ruled by a judge on PR #590):** item 8, the gate-files check reading a pull request's file list before it reflects a push, is filed as its own issue because its fix edits a gate file.
 - **Non-goals:** a new `ateam` command; editing forge comments; rewriting existing branches' upstreams.
 
 ## Definition of Done
