@@ -400,3 +400,25 @@ func TestCheckDeprecatedPolicyKeys(t *testing.T) {
 		})
 	}
 }
+
+// spec: model-review / Proportionate findings under the Ponytail ladder
+func TestInitReviewerContractPonytailFindings(t *testing.T) {
+	// Literals from the requirement: the ladder pointer, the base as the yardstick
+	// for a shortcut: interim, the linked issue for its shortfall, and the whole
+	// family in round one. Both record modes ship the same contract body.
+	want := []string{
+		"Apply the Ponytail ladder in `AGENTS.md` to your findings",
+		"code the diff marks `shortcut:` with an open linked issue blocks only when a supported input does worse than on the base",
+		"falls short of the fix its issue tracks goes under `Non-blocking:`",
+		"name the whole family on the first round with the smallest correction that closes all of it",
+	}
+	for _, policy := range []string{"", `{"version":1,"review_record":"aip",` + recordTiers + `}`} {
+		_, files := initWithPolicy(t, policy)
+		contract := files[".agents/contracts/reviewer.md"]
+		for _, s := range want {
+			if !strings.Contains(contract, s) {
+				t.Errorf("policy %q: generated reviewer contract lacks %q", policy, s)
+			}
+		}
+	}
+}
