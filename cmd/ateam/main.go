@@ -211,7 +211,7 @@ func runSpecQueue(repoRoot string) int {
 
 func runSpecCheck(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("spec-check", flag.ContinueOnError)
-	base := fs.String("base", "", "diff design_paths against the merge base of this ref and HEAD (default: origin's default branch)")
+	base := fs.String("base", "", "diff design_paths and newly archived tasks.md files against the merge base of this ref and HEAD (default: origin's default branch)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
