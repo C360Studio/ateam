@@ -21,9 +21,14 @@
 
 ### Requirement: Named milestone routing in coordinate and judge
 
-`ateam init` SHALL ship a `coordinate` skill whose queue step, when the owner names a milestone, runs `ateam state next --milestone <title>` and treats `milestone has no order` as a milestone-order gate, never coordinating another milestone's issue in its place. It SHALL ship a judge contract that records `Compare: not applicable` for a ruling on no implementing run, and that after an `Order:` edit runs `ateam state next` and edits `After:` lines until one ordered milestone is first.
+`ateam init` SHALL ship a coordinator contract and `coordinate` skill that, when the owner names a milestone, run `ateam state next --milestone <title>` and route `milestone has no order` as a milestone-order gate that takes precedence over stopping when `next` names nothing. It SHALL ship a judge contract that writes `Compare: not applicable` only for a ruling on no implementing run, and that edits `After:` lines after an order edit only where its question and evidence establish the precedence.
 
-#### Scenario: Init ships the named-milestone route
+#### Scenario: Init ships the missing-order gate
 
 - **WHEN** `ateam init` runs in an empty directory
-- **THEN** `.agents/skills/coordinate/SKILL.md` step 1 names `ateam state next --milestone` and the milestone-order gate, `.agents/contracts/judge.md` names `Compare: not applicable (no run ruled on)` and the `After:` check, and `ateam doctor --check` parity holds
+- **THEN** `.agents/contracts/coordinator.md` and `.agents/skills/coordinate/SKILL.md` step 1 both name `ateam state next --milestone`, the milestone-order gate and its precedence over the stop rule, say every other reason `next` names nothing still stops the run, and `ateam doctor --check` parity holds
+
+#### Scenario: Init ships the bounded order repair
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** `.agents/contracts/judge.md` names `Compare: not applicable (no run ruled on)` for a ruling on no implementing run, a successful `ateam state sync` before reading `ateam state next` after an `Order:` edit, `After:` edits only where the question and its evidence establish the precedence, and "cannot decide" for an ordering they do not establish
