@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`; on the coordinator's message merge `main`, then ask for the owner's `gate-change-approved` at the live head, and arm auto-merge when the coordinator says so. When removing the worktree, also remove its entry from `~/.gemini/antigravity-cli/settings.json` `trustedWorkspaces` (added by the D3 spike) and say so in the closing handoff.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`; on the coordinator's message merge `main`, then ask for the owner's `gate-change-approved` at the live head, and arm auto-merge when the coordinator says so. When removing the worktree, also remove its entry from `~/.gemini/antigravity-cli/settings.json` `trustedWorkspaces` (added by the D3 spike) and say so in the closing handoff.
