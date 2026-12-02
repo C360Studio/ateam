@@ -1,5 +1,5 @@
 # Proposal: clean-merge-554
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-02) sha256:98bce235dcf0
 
 ## Track
 
