@@ -1,5 +1,6 @@
 # Proposal: herdr-cli-host-558
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:712a67f12647
 
 ## Track
 

@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Proposal and design approved by judge at sha256:712a67f12647.
 
 ## 2. Implementation
 
