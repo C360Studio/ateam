@@ -183,7 +183,7 @@ Subcommands:
   board        Refresh state with a forge sync and print the PM board as JSON (--scope open|done|all, --limit, --after)
   pickup       Refresh state and print the pickup summary (--agent, --session)
   next         Sync and print the next issue in milestone order, why earlier ones were skipped, and unplaced issues (--milestone <title>)
-  queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones
+  queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones, After: lines naming no open milestone
   handoff      Record the five-field handoff checkpoint (see ateam state handoff -h)
   read-handoff <agent>@<branch>
                Print another slot's handoff without changing state
