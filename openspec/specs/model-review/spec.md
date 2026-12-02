@@ -320,11 +320,23 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **THEN** the fresh launch spec is printed with `rereview: unreachable`
 
 ### Requirement: Review blocking bar and round scope
-The reviewer contract SHALL define the findings that block approval and require every other finding to be listed as non-blocking. From the second round, the reviewer SHALL first confirm each prior finding closed and then read the commits since its last record, reading the full diff only when those commits touch files outside it or on request.
+The reviewer contract SHALL define the findings that block approval, SHALL let its corruption and never-cut clauses block only a defect the diff introduces, worsens or hides or one inside a boundary the pull request claims, and SHALL require every other finding to be listed as non-blocking. From the second round, the reviewer SHALL first confirm each prior finding closed and then read the commits since its last record, reading the full diff only when they touch files outside it or on request.
 
 #### Scenario: Corner already caught
 - **WHEN** a finding is refused by an existing later check and the spec makes no load-bearing promise about the earlier refusal
 - **THEN** the record lists it as non-blocking and the verdict can be `APPROVE`
+
+#### Scenario: Defect predates the change
+- **WHEN** a reviewer finds data loss on a path the diff reaches but neither introduced, worsened nor hid, and the pull request's title, issue and spec delta claim no boundary around it
+- **THEN** the record lists it under `Non-blocking:` as `predates this change` with the base commit, and the verdict can be `APPROVE`
+
+#### Scenario: Blocking finding names its condition
+- **WHEN** a corruption or never-cut finding blocks
+- **THEN** the record names which condition it meets: introduced by the diff, made worse or harder to detect by it, or inside a boundary the pull request's title, issue or spec delta claims to enforce
+
+#### Scenario: Generated contract carries the scope
+- **WHEN** `ateam init` writes the reviewer contract
+- **THEN** the contract scopes the corruption and never-cut clauses to the three conditions and asks the record to name the one met
 
 #### Scenario: Re-review message
 - **WHEN** `ateam review request --reviewer-session` sends the re-review text after `REQUEST CHANGES`
@@ -564,3 +576,22 @@ The shipped `.agents/hosts/herdr.toml` and `.agents/hosts/herdr-cli.toml` SHALL 
 
 - **WHEN** the shipped `herdr.toml` `[launch] tool` is read
 - **THEN** it names no `gemini -m` and no CLI default effort, and keeps its claude and codex clauses
+
+### Requirement: Proportionate findings under the Ponytail ladder
+The reviewer contract SHALL point the reviewer at the Ponytail ladder in `AGENTS.md`, SHALL let a finding on code the diff marks `shortcut:` with an open linked issue block only when a supported input does worse than on the base, listing a shortfall against the issue's eventual fix under `Non-blocking:`, and SHALL ask a first-round finding whose cases are several inputs or states breaking one rule to name the whole family and the smallest correction that closes it.
+
+#### Scenario: Interim short of its eventual fix
+- **WHEN** a reviewer finds that a `shortcut:`-marked interim tied to an open issue handles fewer cases than the fix that issue tracks, and no supported input does worse than on the base
+- **THEN** the record lists the finding under `Non-blocking:` naming that issue, and the verdict can be `APPROVE`
+
+#### Scenario: Interim worse than the base
+- **WHEN** a supported input reaches a `shortcut:`-marked interim and does worse than on the base, such as proceeding where the base refused
+- **THEN** the finding can block under the blocking bar
+
+#### Scenario: Family named in round one
+- **WHEN** a first-round finding is one of several inputs or states that break the same rule
+- **THEN** the record names every case of the family and one smallest correction that closes them together
+
+#### Scenario: Generated contract carries the paragraph
+- **WHEN** `ateam init` writes the reviewer contract
+- **THEN** the contract points at the Ponytail ladder, scopes `shortcut:` interims to inputs worse than the base, and asks for the whole family in round one
