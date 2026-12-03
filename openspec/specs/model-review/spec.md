@@ -535,6 +535,8 @@ Every `ateam review notify` command that `ateam review request` hands a reviewer
 - **AND** herdr-cli's launch splits a pane from `{return_to}` with `--env ATEAM_ROLE=review`, starts the agent there with `herdr agent start`, and its finish line passes the new pane id as `--from`; its notify command is `herdr agent prompt {return_to}`
 - **AND** herdr-cli's launch passes the prompt to a claude agent as claude's last argument on its `herdr agent start` call, and to any other agent with `herdr agent prompt`
 
+- **AND** enjoy's launch tells the reviewer to read `.agents/skills/review-pr/SKILL.md` and `.agents/contracts/reviewer.md` from `origin/HEAD` when its starting folder lacks them or the pull request edits them, and to review in the detached `.worktrees/{agent}-review-pr-{pr}` checkout at `{sha}`
+
 ### Requirement: Codex reviewer launch under herdr
 
 The shipped `.agents/hosts/herdr.toml` and `herdr-cli.toml` SHALL start a codex reviewer with no approval prompts, in the `workspace-write` sandbox, network on, git directory, worktrees and state cache writable; `herdr.toml` also outside codex's daemon, `herdr-cli.toml` with its update check off. `ateam review request` SHALL refuse a codex reviewer under `herdr` or `herdr-cli` whose checkout hooks codex (`hooks/list`) does not trust, reading the Codex config only when codex cannot answer.

@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and on the coordinator's message ask the owner for `gate-change-approved` on the live head last.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and on the coordinator's message ask the owner for `gate-change-approved` on the live head last.
