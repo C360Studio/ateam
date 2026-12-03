@@ -26,7 +26,7 @@ const (
 )
 
 var (
-	canonicalSkills = []string{"pickup", "handoff", "preflight", "ponytail", "review-pr", "design", "coordinate"}
+	canonicalSkills = []string{"pickup", "handoff", "preflight", "ponytail", "review-pr", "design", "coordinate", "prepare"}
 	requiredHooks   = []string{"session-start", "before-prompt", "pre-compact", "turn-end"}
 )
 
@@ -443,6 +443,7 @@ var requiredSkillMarkers = map[string][]string{
 	"pickup":     {"## 1.", "ateam state pickup", "Verify Write Ownership"},
 	"ponytail":   {"## 1.", "6-Step Decision Ladder", "// shortcut:"},
 	"preflight":  {"## 1.", "task verify", "Record Evidence"},
+	"prepare":    {"## 1.", "ateam state queue-check", "Owner decision"},
 	"review-pr":  {"## 1.", "reviewed-by:", "Reviewed at"},
 }
 

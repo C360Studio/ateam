@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/c360studio/ateam/internal/review"
 )
@@ -39,23 +40,16 @@ func CheckDesignPaths(ctx context.Context, root, base string) (string, []string,
 	if len(policy.DesignPaths) == 0 {
 		return "", nil, nil
 	}
-	explicit := base != ""
-	if !explicit {
-		base = defaultDesignBase(ctx, root)
-		if base == "" {
-			return "design paths: not checked (no origin default branch to diff against; pass --base <ref>)\n", nil, nil
-		}
-	}
-	changes, err := changedPaths(ctx, root, base)
+	changes, base, skipped, err := changesSinceBase(ctx, root, base)
 	if err != nil {
-		if !explicit {
-			return fmt.Sprintf("design paths: not checked (%v; pass --base <ref>)\n", err), nil, nil
-		}
 		return "", nil, fmt.Errorf("design paths: %w", err)
 	}
+	if skipped != "" {
+		return "design paths: not checked (" + skipped + "; pass --base <ref>)\n", nil, nil
+	}
 	hasDesign := false
-	for p, deleted := range changes {
-		if !deleted && isChangeDesign(p) {
+	for p, status := range changes {
+		if status != "D" && isChangeDesign(p) {
 			hasDesign = true
 			break
 		}
@@ -114,9 +108,31 @@ func defaultDesignBase(ctx context.Context, root string) string {
 	return ""
 }
 
+// changesSinceBase resolves base (empty tries origin's default branch) and returns changedPaths against it with
+// the base it used. When an empty base cannot resolve, skipped says why and the caller prints that its check did
+// not run; an explicit base that cannot resolve is an error.
+func changesSinceBase(ctx context.Context, root, base string) (changes map[string]string, used, skipped string, err error) {
+	explicit := base != ""
+	if !explicit {
+		base = defaultDesignBase(ctx, root)
+		if base == "" {
+			return nil, "", "no origin default branch to diff against", nil
+		}
+	}
+	changes, err = changedPaths(ctx, root, base)
+	if err != nil {
+		if !explicit {
+			return nil, base, err.Error(), nil
+		}
+		return nil, base, "", err
+	}
+	return changes, base, "", nil
+}
+
 // changedPaths maps each root-relative path changed since the merge base of base and HEAD (working tree and
-// untracked files included) to whether it was deleted. Renames count as a delete plus an add.
-func changedPaths(ctx context.Context, root, base string) (map[string]bool, error) {
+// untracked files included) to its git status letter (A added, M modified, D deleted, T type change); an
+// untracked file is A. Renames count as a delete plus an add.
+func changedPaths(ctx context.Context, root, base string) (map[string]string, error) {
 	if strings.HasPrefix(base, "-") {
 		return nil, fmt.Errorf("--base %q: a ref cannot start with '-'", base)
 	}
@@ -131,10 +147,10 @@ func changedPaths(ctx context.Context, root, base string) (map[string]bool, erro
 	if err != nil {
 		return nil, err
 	}
-	changes := map[string]bool{}
+	changes := map[string]string{}
 	fields := strings.Split(out, "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
-		changes[fields[i+1]] = fields[i] == "D"
+		changes[fields[i+1]] = fields[i]
 	}
 	untracked, err := gitRun(ctx, root, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
@@ -142,10 +158,54 @@ func changedPaths(ctx context.Context, root, base string) (map[string]bool, erro
 	}
 	for _, p := range strings.Split(untracked, "\x00") {
 		if p != "" {
-			changes[p] = false
+			changes[p] = "A"
 		}
 	}
 	return changes, nil
+}
+
+// errArchivedTasksUnreadable marks an added archive tasks.md that cannot be read or is not valid UTF-8; spec-check
+// exits 2 on it, as on an unreadable in-flight tasks.md.
+var errArchivedTasksUnreadable = errors.New("archived tasks: queue unavailable")
+
+// CheckArchivedTasks fails each open `- [ ]` task in a tasks.md the diff since the merge base of base and HEAD
+// adds under openspec/changes/archive/ (#570): an archive commit that staged the move but not the tick lands an
+// unfinished change that spec-queue, which skips archive/, never shows. Archives already on the base, and edits
+// to them, are not re-checked; a skipped `[~]` task passes.
+func CheckArchivedTasks(ctx context.Context, root, base string) (string, []string, error) {
+	changes, base, skipped, err := changesSinceBase(ctx, root, base)
+	if err != nil {
+		return "", nil, fmt.Errorf("archived tasks: %w", err)
+	}
+	if skipped != "" {
+		return "archived tasks: not checked (" + skipped + "; pass --base <ref>)\n", nil, nil
+	}
+	var failures []string
+	checked := 0
+	for _, p := range sortedKeys(changes) {
+		if ok, _ := path.Match("openspec/changes/archive/*/tasks.md", p); !ok || changes[p] != "A" {
+			continue
+		}
+		checked++
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil {
+			return "", nil, fmt.Errorf("%w: cannot read %s: %w", errArchivedTasksUnreadable, p, err)
+		}
+		// The task-line regexp would match nothing in UTF-16 or mangled bytes and report the archive ok; reject it
+		// as ParseTasksMarkdown rejects an in-flight tasks.md (#584 review).
+		if !utf8.Valid(data) {
+			return "", nil, fmt.Errorf("%w: cannot read %s: not valid UTF-8", errArchivedTasksUnreadable, p)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if m := taskLineRe.FindStringSubmatch(line); m != nil && m[2] == " " {
+				failures = append(failures, fmt.Sprintf("%s:%d: open task in a change archived since %s", p, i+1, base))
+			}
+		}
+	}
+	if len(failures) > 0 {
+		return "", failures, nil
+	}
+	return fmt.Sprintf("archived tasks: ok (%d tasks.md archived since %s)\n", checked, base), nil, nil
 }
 
 func gitRun(ctx context.Context, root string, args ...string) (string, error) {
@@ -160,7 +220,7 @@ func gitRun(ctx context.Context, root string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-func sortedKeys(m map[string]bool) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -170,18 +230,27 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 // RunSpecCheck is spec-check as both the CLI and the MCP spec_check action run it: OpenSpec validation, then
-// design_paths (#401). A design_paths failure is appended to out, so a caller that prints out on failure shows it.
+// design_paths (#401) and the open tasks of changes archived since the base (#570). Their failures are appended
+// to out, so a caller that prints out on failure shows them.
 func RunSpecCheck(ctx context.Context, root, base string) (string, int, error) {
 	out, code, err := CheckOpenSpec(ctx, root)
 	if code != 0 || err != nil {
 		return out, code, err
 	}
-	report, failures, err := CheckDesignPaths(ctx, root, base)
+	design, designFailures, err := CheckDesignPaths(ctx, root, base)
 	if err != nil {
 		return out + err.Error() + "\n", 1, err
 	}
-	if len(failures) > 0 {
-		return out + strings.Join(failures, "\n") + "\n", 1, fmt.Errorf("design paths: %d changed path(s) need a design.md in the same diff", len(failures))
+	archived, archivedFailures, err := CheckArchivedTasks(ctx, root, base)
+	if errors.Is(err, errArchivedTasksUnreadable) {
+		return out + err.Error() + "\n", 2, err
 	}
-	return out + report, 0, nil
+	if err != nil {
+		return out + err.Error() + "\n", 1, err
+	}
+	failures := append(designFailures, archivedFailures...)
+	if len(failures) > 0 {
+		return out + strings.Join(failures, "\n") + "\n", 1, fmt.Errorf("spec-check: %d design path(s) need a design.md in the same diff, %d open task(s) in changes archived since the base", len(designFailures), len(archivedFailures))
+	}
+	return out + design + archived, 0, nil
 }

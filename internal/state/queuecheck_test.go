@@ -107,6 +107,51 @@ func TestComputeQueueRules(t *testing.T) {
 			want:  []QueueFinding{{Rule: "Q6", Milestone: "Done", Message: "open, with no open issues left: finished, not closed"}},
 		},
 		{
+			name:  "Q7 hit: After names no open milestone, quoted as written",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "Order: #9\nAfter: v0.4.12 Whole-review follow-ups.", OpenIssues: 1},
+			}},
+			want: []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "v0.4.12 Whole-review follow-ups", which matches no open milestone`}},
+		},
+		{
+			// No open issue card carries B's description, so only the milestones read can show its After: line.
+			name:  "Q7 hit: on an open milestone with no open issues, beside its Q6",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "After: Missing", OpenIssues: 0, ClosedIssues: 2},
+			}},
+			want: []QueueFinding{
+				{Rule: "Q6", Milestone: "B", Message: "open, with no open issues left: finished, not closed"},
+				{Rule: "Q7", Milestone: "B", Message: `After: names "Missing", which matches no open milestone`},
+			},
+		},
+		{
+			name:  "Q7 miss: After names an open milestone in another case",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "Alpha One", OpenIssues: 3},
+				{Title: "B", Description: "After: alpha one", OpenIssues: 1},
+			}},
+		},
+		{
+			name:  "Q7 miss: After names an open milestone with no open issues",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "After: Done", OpenIssues: 1},
+				{Title: "Done", OpenIssues: 0, ClosedIssues: 4},
+			}},
+			want: []QueueFinding{{Rule: "Q6", Milestone: "Done", Message: "open, with no open issues left: finished, not closed"}},
+		},
+		{
+			name:  "Q7 miss: no After line",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms:    &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", Description: "Order: #1 -> #2", OpenIssues: 3}}},
+		},
+		{
 			name:  "closed issues are never findings",
 			cards: []BoardCard{issue(1, "A", desc, withLabels("status:blocked"), closed), issue(7, "", "", closed)},
 			ms:    calm,
@@ -128,14 +173,15 @@ func TestQueueUnavailable(t *testing.T) {
 		t.Errorf("unsynced queue = %+v field %q, want not synced and unavailable", got, got.Field())
 	}
 	cards := []BoardCard{issue(7, "", "")}
-	// Never read: the issue rules still run, but the count is not shown as if Q5 and Q6 were clean.
+	// Never read: the issue rules still run, but the count is not shown as if Q5 to Q7 were clean.
 	if got := computeQueue(cards, "github", nil, 15); got.Unavailable != "milestones not read" || got.Field() != "unavailable" || len(got.Findings) != 1 {
 		t.Errorf("no milestone snapshot = %+v field %q, want unavailable with the Q4 finding kept", got, got.Field())
 	}
 	st := &State{}
-	st.SetForgeMilestones(ForgeGitHub, []MilestoneCount{{Title: "A", OpenIssues: 0}}, nil)
+	st.SetForgeMilestones(ForgeGitHub, []MilestoneCount{{Title: "A", Description: "After: Missing", OpenIssues: 0}}, nil)
 	st.SetForgeMilestones(ForgeGitHub, nil, errors.New("gh api milestones: exit status 1"))
-	if got := computeQueue(cards, "github", st.ForgeMilestones[ForgeGitHub], 15); got.Unavailable != "milestones not read: gh api milestones: exit status 1" {
+	// The older list would give Q6 and Q7 for A; only the Q4 finding may remain.
+	if got := computeQueue(cards, "github", st.ForgeMilestones[ForgeGitHub], 15); got.Unavailable != "milestones not read: gh api milestones: exit status 1" || len(got.Findings) != 1 {
 		t.Errorf("an unsuccessful read kept the older list: %+v", got)
 	}
 }
@@ -212,6 +258,7 @@ func TestQueueSettings(t *testing.T) {
 // spec: harness / Queue health checks
 func TestGitHubMilestonesRead(t *testing.T) {
 	log := installForgeCLI(t, "gh", `case "$*" in
+api*milestones*description*) printf '%s\n%s\n' '{"title":"A","description":"After: Z","open_issues":3,"closed_issues":1}' '{"title":"Done","description":"","open_issues":0,"closed_issues":4}'; exit 0;;
 api*milestones*) printf '%s\n%s\n' '{"title":"A","open_issues":3,"closed_issues":1}' '{"title":"Done","open_issues":0,"closed_issues":4}'; exit 0;;
 esac
 exit 1
@@ -220,7 +267,8 @@ exit 1
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []MilestoneCount{{Title: "A", OpenIssues: 3, ClosedIssues: 1}, {Title: "Done", OpenIssues: 0, ClosedIssues: 4}}
+	// The fake gh, like gh's --jq projection, returns a description only when the read asks for one.
+	want := []MilestoneCount{{Title: "A", Description: "After: Z", OpenIssues: 3, ClosedIssues: 1}, {Title: "Done", OpenIssues: 0, ClosedIssues: 4}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("milestones = %+v, want %+v", got, want)
 	}
@@ -243,7 +291,7 @@ func TestGiteaMilestonesRead(t *testing.T) {
 		}
 		switch r.URL.Query().Get("page") {
 		case "1":
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "A", "open_issues": 2, "closed_issues": 5}})
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "A", "description": "After: Z", "open_issues": 2, "closed_issues": 5}})
 		case "2":
 			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "B", "open_issues": 0, "closed_issues": 1}})
 		default:
@@ -258,7 +306,7 @@ func TestGiteaMilestonesRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []MilestoneCount{{Title: "A", OpenIssues: 2, ClosedIssues: 5}, {Title: "B", OpenIssues: 0, ClosedIssues: 1}}
+	want := []MilestoneCount{{Title: "A", Description: "After: Z", OpenIssues: 2, ClosedIssues: 5}, {Title: "B", OpenIssues: 0, ClosedIssues: 1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("milestones = %+v, want %+v (both pages)", got, want)
 	}
