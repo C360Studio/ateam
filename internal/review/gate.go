@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -834,16 +835,29 @@ func (g *gateRun) flakes(ctx context.Context, failed bool) error {
 	return gateFinish(g, failed)
 }
 
-// gateIsDoc reports a document name: it ends in .md, or starts with openspec/
-// and ends in .yml, .yaml, or .json, and is not under .claude/agents/,
-// .agents/contracts/, .agents/skills/review-pr/, or .claude/skills/review-pr/
-// (the adapter Claude loads for /review-pr, #467). Every other name is code:
-// the reviewer's instructions need a review like the contract does (#325).
-func gateIsDoc(name string) bool {
+// IsDocument reports a document name: it ends in .md, or starts with openspec/
+// and ends in .yml, .yaml, or .json, and is not an agent instruction file. An
+// instruction file is AGENTS.md or CLAUDE.md at any depth, .agents/protocol.md,
+// .agents/rules-index.md, or a name under .claude/agents/, .agents/contracts/,
+// .agents/skills/ or .claude/skills/. Every other name is code: the reviewer's
+// instructions need a review like the contract does (#325, #467, #606).
+// internal/state's review-record status calls it too, so both judge alike.
+func IsDocument(name string) bool {
 	doc := strings.HasSuffix(name, ".md") ||
 		(strings.HasPrefix(name, "openspec/") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")))
-	return doc && !strings.HasPrefix(name, ".claude/agents/") && !strings.HasPrefix(name, ".agents/contracts/") &&
-		!strings.HasPrefix(name, ".agents/skills/review-pr/") && !strings.HasPrefix(name, ".claude/skills/review-pr/")
+	if !doc {
+		return false
+	}
+	base := path.Base(name)
+	if base == "AGENTS.md" || base == "CLAUDE.md" || name == ".agents/protocol.md" || name == ".agents/rules-index.md" {
+		return false
+	}
+	for _, dir := range []string{".claude/agents/", ".agents/contracts/", ".agents/skills/", ".claude/skills/"} {
+		if strings.HasPrefix(name, dir) {
+			return false
+		}
+	}
+	return true
 }
 
 // gateNames lists every name and previous name once, sorted.
@@ -863,7 +877,7 @@ func gateNames(files []gateFile) []string {
 func gateCodeNames(files []gateFile) []string {
 	var code []string
 	for _, n := range gateNames(files) {
-		if !gateIsDoc(n) {
+		if !IsDocument(n) {
 			code = append(code, n)
 		}
 	}
@@ -886,7 +900,7 @@ func gateCommitAllowed(c gateCommit, prFiles []gateFile) bool {
 		}
 		prf := gateNames(prFiles)
 		for _, f := range cf {
-			if !gateIsDoc(f) && slices.Contains(prf, f) {
+			if !IsDocument(f) && slices.Contains(prf, f) {
 				return false
 			}
 		}
@@ -896,7 +910,7 @@ func gateCommitAllowed(c gateCommit, prFiles []gateFile) bool {
 		return false
 	}
 	for _, f := range cf {
-		if !gateIsDoc(f) {
+		if !IsDocument(f) {
 			return false
 		}
 	}
