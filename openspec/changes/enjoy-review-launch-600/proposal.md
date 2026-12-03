@@ -1,5 +1,5 @@
 # Proposal: enjoy-review-launch-600
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:759343a566cb
 
 ## Track
 
