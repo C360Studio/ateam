@@ -118,11 +118,15 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"While one remains, answer No with that wording and write no `Judged-by:` line;",
 			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
 			"With the mode `off`, rule on correctness only.",
+			// judge-gate-proposal-608 D2.
+			"Answer \"cannot decide\" too when the change's `tasks.md` names a path `scripts/gate-files.sh` matches: a gate-file change's proposal is the owner's.",
 		},
 		".agents/contracts/coordinator.md": {
 			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
 			"an issue labelled `status:needs-decision`, and an issue labelled `status:blocked` that `ateam state queue-check` reports with every `Depends on:` issue closed.",
 			"Any other `status:blocked` issue stays an owner gate and does not end the run.",
+			// judge-gate-proposal-608 D2.
+			"Start no judge for a proposal whose developer handoff names a gate file the change will touch, or does not say whether it will.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
 			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
 		},
@@ -139,6 +143,8 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
 			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
 			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
+			// judge-gate-proposal-608 D1.
+			"At proposal approval that line covers only the proposal's documents, so the handoff also names each gate file the change's `tasks.md` says it will change, or says it will touch none.",
 		},
 	} {
 		body := read(dir, rel)
