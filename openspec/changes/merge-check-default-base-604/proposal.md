@@ -1,5 +1,5 @@
 # Proposal: merge-check-default-base-604
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:b3e86e65bd50
 
 ## Track
 
