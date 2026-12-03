@@ -612,11 +612,11 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 
 ### Requirement: Adopter skills and adapter aliases
 
-`ateam doctor` SHALL apply its canonical-skill checks only to the seven skills ateam generates (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`, `coordinate`), and SHALL check other skills and adapters only for links that resolve.
+`ateam doctor` SHALL apply its canonical-skill checks only to the eight skills ateam generates (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`, `coordinate`, `prepare`), and SHALL check other skills and adapters only for links that resolve.
 
 #### Scenario: Adopter skill
 
-- **WHEN** `.agents/skills/` holds a skill that is not one of the seven canonical skills and that no canonical adapter aliases
+- **WHEN** `.agents/skills/` holds a skill that is not one of the eight canonical skills and that no canonical adapter aliases
 - **THEN** doctor requires no numbered heading, procedure markers, adapters, line cap or checkbox rule for it, and lists it under `adopter_skills` in its JSON output (an empty list when there is none)
 
 #### Scenario: Dangling adapter link
@@ -1840,3 +1840,17 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 #### Scenario: Hold line still blocks
 - **WHEN** an open task carries `Hold: waiting on #12`
 - **THEN** spec-queue reports one `BLOCKED` caveat for that task
+
+### Requirement: Prepare skill
+
+`ateam init` SHALL write a canonical `prepare` skill with Claude and Gemini adapters. The skill SHALL ask only what it cannot read from the repository or forge, with two to four choices and one recommended; SHALL write no milestone, issue, order, dependency or label change before the owner approves one whole draft; and SHALL then record the approval as a dated `Owner decision` and run `ateam state queue-check` and `ateam state next --milestone` for each prepared milestone.
+
+#### Scenario: Init writes the prepare skill
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** it writes `.agents/skills/prepare/SKILL.md`, `.claude/skills/prepare/SKILL.md` and `.gemini/commands/prepare.toml`, and `ateam doctor --check` applies the canonical-skill checks to `prepare`
+
+#### Scenario: The shipped skill writes only after approval
+
+- **WHEN** `ateam init` writes `.agents/skills/prepare/SKILL.md`
+- **THEN** it names one draft approved once before any forge write, the `Owner decision` record, `ateam state queue-check` and `ateam state next --milestone`, and `ateam doctor --check` fails once `ateam state queue-check` or `Owner decision` is removed from it

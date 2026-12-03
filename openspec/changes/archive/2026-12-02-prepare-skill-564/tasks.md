@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: apply the spec delta to `openspec/specs/harness/spec.md`, archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: apply the spec delta to `openspec/specs/harness/spec.md`, archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so. Done: approving record by codex (gpt-6-astra, high) at 860d3f7 (https://github.com/C360Studio/ateam/pull/594#issuecomment-7365164871); its non-blocking finding filed as #601; spec delta applied and change archived in one document-only commit.
