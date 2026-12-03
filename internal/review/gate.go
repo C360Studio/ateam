@@ -62,6 +62,10 @@ type GateOptions struct {
 	// with no reviewed-by: line and no successful Merge check at its head,
 	// else awaiting=false, and exits 0 either way.
 	Awaiting bool
+	// Head is the head commit of the event that started the run (the
+	// workflows pass pull_request.head.sha); empty on a hand run. When set, the
+	// pull request is judged only once the forge reports that head (#593).
+	Head string
 }
 
 const (
@@ -301,7 +305,7 @@ func (g *gateRun) run(ctx context.Context) error {
 	branch := "main"
 	var pull gatePull
 	if !push {
-		if pull, err = g.src.pullRequest(ctx, g.pr); err != nil {
+		if pull, err = g.pull(ctx); err != nil {
 			return err
 		}
 		// #604: only the default branch's rules hold the gate, and a pass earned
@@ -380,7 +384,44 @@ func (g *gateRun) kind() (bool, error) {
 		return false, gateDie("pull request number '%s' is not a positive integer", pr)
 	}
 	g.pr = n
+	if h := g.opts.Head; h != "" && (len(h) != 40 || strings.Trim(h, "0123456789abcdef") != "") {
+		return false, &gateExit{code: 2, msg: fmt.Sprintf("unavailable: the head '%s' is not a full lowercase 40-hex commit sha", h)}
+	}
 	return false, nil
+}
+
+// gateStaleHead is a pull request read whose head is not the event's.
+type gateStaleHead struct {
+	pr         int
+	live, want string
+}
+
+func (e *gateStaleHead) Error() string {
+	return fmt.Sprintf("pull request #%d is at head %s, not %s, the head this check was started for", e.pr, e.live, e.want)
+}
+
+// pull reads the pull request. Right after a push the forge can still report
+// the previous head, with its file list and changed_files agreeing with each
+// other, so a run started for the new head would judge the old one under the
+// new head's check (#593). With an event head, a read at another head is read
+// again on gateRetryWaits and then ends the run unavailable.
+func (g *gateRun) pull(ctx context.Context) (gatePull, error) {
+	var pull gatePull
+	err := gateRetry(ctx, func() error {
+		var err error
+		if pull, err = g.src.pullRequest(ctx, g.pr); err != nil {
+			return err
+		}
+		if g.opts.Head != "" && !strings.EqualFold(pull.Head, g.opts.Head) {
+			g.say("pull request #%d is at head %s, not the event head %s", g.pr, pull.Head, g.opts.Head)
+			return &gateStaleHead{pr: g.pr, live: pull.Head, want: g.opts.Head}
+		}
+		return nil
+	}, func(err error) bool {
+		var stale *gateStaleHead
+		return errors.As(err, &stale)
+	})
+	return pull, err
 }
 
 // awaiting reports a pull request not yet judgeable (#262, #359): a code pull
@@ -391,7 +432,7 @@ func (g *gateRun) kind() (bool, error) {
 // apart. A skipped job is renamed and never replaces that pass, so a standing
 // pass is judged by the full merge check, which fails on the missing line.
 func (g *gateRun) awaiting(ctx context.Context) (bool, error) {
-	pull, err := g.src.pullRequest(ctx, g.pr)
+	pull, err := g.pull(ctx)
 	if err != nil {
 		return false, err
 	}

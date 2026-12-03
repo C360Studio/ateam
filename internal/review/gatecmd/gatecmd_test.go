@@ -3,7 +3,10 @@ package gatecmd
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -134,5 +137,50 @@ func TestRequiredChecks(t *testing.T) {
 		if got := requiredChecks(tc.in); !slices.Equal(got, tc.want) {
 			t.Errorf("requiredChecks(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+// spec: harness / Gate verdicts are bound to the event head
+func TestRunEventHead(t *testing.T) {
+	// #593 (design D5): under Actions on a pull-request event the gate takes
+	// the head from the event payload, and a run that cannot read it ends
+	// unavailable before any forge read instead of judging the live head.
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	const sha = "99d19a4cfa55e59c62dd49f79bd420e653675767"
+	good := write("good.json", `{"action":"synchronize","pull_request":{"number":7,"head":{"sha":"`+sha+`"}}}`)
+	if got, err := eventHead(good); err != nil || got != sha {
+		t.Fatalf("eventHead(payload) = %q, %v; want %s", got, err, sha)
+	}
+	for _, tc := range []struct{ name, event, path, want string }{
+		{"path unset", "pull_request", "", "GITHUB_EVENT_PATH is unset"},
+		{"file missing", "pull_request", filepath.Join(dir, "absent.json"), "the event payload cannot be read"},
+		{"not JSON", "pull_request_target", write("bad.json", "not json"), "the event payload is not JSON"},
+		{"no head", "pull_request", write("nohead.json", `{"pull_request":{"number":7}}`), "the event payload has no pull_request.head.sha"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GITHUB_ACTIONS", "true")
+			t.Setenv("GITHUB_EVENT_NAME", tc.event)
+			t.Setenv("GITHUB_EVENT_PATH", tc.path)
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout := os.Stdout
+			os.Stdout = w
+			code := Run(t.TempDir(), []string{"7"})
+			os.Stdout = stdout
+			w.Close()
+			out, _ := io.ReadAll(r)
+			if code != 2 || !strings.Contains(string(out), "merge-check: unavailable: "+tc.want) {
+				t.Fatalf("Run exit %d, want 2 naming %q:\n%s", code, tc.want, out)
+			}
+		})
 	}
 }
