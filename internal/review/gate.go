@@ -94,7 +94,6 @@ func gateDie(format string, a ...any) error {
 var errCommitFilesUnproven = errors.New("commit file lists are not proven complete on this forge")
 
 type gatePull struct {
-	Draft        bool
 	Bot          bool
 	Body         string
 	Head         string
@@ -455,15 +454,14 @@ func (g *gateRun) review(ctx context.Context, pull gatePull) (bool, error) {
 			return false, err
 		}
 	}
-	switch {
-	case g.findings == 0:
-		g.say("the review check passes; reviewing agent: %s (record at %s); the reviewer and models are self-reported, the comment author is not checked", lines.reviewer, recSHA)
-	case pull.Draft:
-		g.say("pull request #%d is a draft: a review finding does not fail a draft (%d above)", g.pr, g.findings)
-	default:
+	// A finding fails even when the live pull request is a draft (#605): the
+	// workflows skip drafts from the event, so a draft seen here turned draft
+	// after the event, and a pass would stand under the required check's name.
+	if g.findings > 0 {
 		g.say("FAIL: the review check has %d finding(s); a description edit reruns this check only where it runs on edited (merge-check.yml); elsewhere run the merge-check job again after the edit", g.findings)
 		return true, nil
 	}
+	g.say("the review check passes; reviewing agent: %s (record at %s); the reviewer and models are self-reported, the comment author is not checked", lines.reviewer, recSHA)
 	return false, nil
 }
 

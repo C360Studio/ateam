@@ -251,7 +251,7 @@ func (s *giteaSource) pullRequest(ctx context.Context, pr int) (gatePull, error)
 	if p.Body != nil {
 		body = *p.Body
 	}
-	return gatePull{Draft: *p.Draft, Bot: *p.User.Type == "Bot", Body: body, Head: *p.Head.SHA, ChangedFiles: *p.ChangedFiles, Base: *p.Base.Ref, Default: *p.Base.Repo.DefaultBranch}, nil
+	return gatePull{Bot: *p.User.Type == "Bot", Body: body, Head: *p.Head.SHA, ChangedFiles: *p.ChangedFiles, Base: *p.Base.Ref, Default: *p.Base.Repo.DefaultBranch}, nil
 }
 
 func (s *giteaSource) files(ctx context.Context, pr int) ([]gateFile, error) {

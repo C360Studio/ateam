@@ -702,7 +702,8 @@ func TestGateGitea(t *testing.T) {
 			w.comments = append(w.comments, "reviewed-by: codex\nRe-reviewed at "+shaContent[:7]+"\nVerdict: APPROVE")
 		}, both: &forgeWant{0, []string{"reviewing agent: codex (record at " + shaContent + ")"}}},
 		{name: "draft", world: func(w *gateWorld) { w.draft, w.body = true, "implemented-by: claude (opus)\n" },
-			both: &forgeWant{0, []string{"no line starts reviewed-by:", "is a draft: a review finding does not fail a draft (1 above)"}}},
+			// #605: a pull request turned draft after the event still fails.
+			both: &forgeWant{1, []string{"no line starts reviewed-by:", "FAIL: the review check has 1 finding(s)", "merge-check: FAILED"}}},
 		{name: "bot author", world: func(w *gateWorld) { w.bot, w.body = true, "reviewed-by: codex (gpt-6)\n" },
 			both: &forgeWant{0, []string{"reviewing agent: codex"}}},
 		{name: "open flake closed by the pull request", world: func(w *gateWorld) {
