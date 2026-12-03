@@ -202,6 +202,10 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 			// required-checks-wait-557: the wait is named and scoped to required checks.
 			"While one is still running, wait for it with `gh pr checks <n> --watch --required` (on Gitea, the head commit's statuses for the contexts branch protection requires), which lists only the required checks that have reported, so one missing from its output has not passed yet.",
 			"Never wait on every check, as `gh pr checks <n> --watch` does: ateam's informational `ateam/*` statuses, such as `ateam/review-record`, can stay `pending` until after your `ready` handoff, so that wait may never end.",
+			// draft-ready-order-599: mark ready after the push reaches the PR, and recover a draft-skipped ready head.
+			"On GitHub, mark the pull request ready only once your last push has reached it: `gh pr view <n> --json headRefOid` shows the commit you pushed and `gh run list --commit <sha>` shows a run at it",
+			"when the run there completed with its jobs under their `(draft, skipped)` names and no queued, running or successful non-draft run at that head supersedes it, run `gh pr ready <n> --undo` and then `gh pr ready <n>` to start a fresh run",
+			"Missing required checks alone do not trigger this recovery: wait for an active run as the next paragraph says.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`, which exits 8 while a check is pending, not failed;",
