@@ -8,6 +8,9 @@ name: Merge check
 # file and fails Gate files without the owner label.
 on:
   pull_request:
+    # The default branch only (#604): a pass earned on another base would
+    # stand at the head after a retarget to main until the edited rerun ends.
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, edited]
 
 # One run per pull request at a time, queued, never cancelled: a cancelled
