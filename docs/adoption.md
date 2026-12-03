@@ -350,6 +350,17 @@ ATeam does not write agy's own settings: they are per user, in `~/.gemini/antigr
 - A `command(<prefix>)` rule allows every command that starts with that prefix: `command(git)` also allows `git push`. Keep the list to the tools you would approve anyway. Never use `command(*)`, and do not use `"always-proceed"` or `--dangerously-skip-permissions` outside a throwaway machine. Unattended coordinator runs have their own opt-in (*Unattended agy runs started by a coordinator* above).
 - `read_file(<absolute path>)` takes an absolute path, not `~`. Allowing `~/.config/gh` may let `gh` read its config inside the sandbox; this is unverified, and `hc`'s socket stays blocked (#539).
 - Adding the repository to `trustedWorkspaces` answers the trust question for the root. Each new worktree may still ask once.
+- The sandbox also blocks running binaries from outside the standard system paths, such as `ateam` in `~/go/bin` and `hc` in `~/.local/bin`. agy's own system prompt tells it to try every command in the sandbox first "unless mentioned otherwise", so each of those commands fails once before agy retries it with `BypassSandbox: true`. A personal rules file, `~/.gemini/GEMINI.md`, can mention otherwise, and with an allow rule for the command the retry no longer stops to ask. For example:
+
+  ```markdown
+  - The terminal sandbox cannot run `ateam`, `hc` or `gh` here. Run those three with
+    `BypassSandbox: true` on the first try; run every other command in the sandbox.
+  - For `ateam state` reads, prefer the `ateam_state` MCP tool, which runs outside the sandbox.
+  - When you report to me, write plain sentences: what happened, what you need from me,
+    what you will do next. Leave out raw `key=value` fields and commit hashes unless I ask.
+  ```
+
+  `read_file(<bin dir>)` grants for those directories may make the sandboxed run work as well; this is unverified.
 
 ## Optional model review
 
