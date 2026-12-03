@@ -47,7 +47,8 @@
 
 - **WHEN** the shipped `coordinate` skill starts a developer or judge run under the herdr app
 - **THEN** it starts it with `hc run --bg --json --outlive-parent`, a `--name` unique to the launch (`dev-<n>-<S>` or `judge-<n>-<S>`, `<S>` the launch's unix seconds), `--label role=developer` or `role=judge` and `--label issue=<n>`
-- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
+- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
+- **AND** a developer run starts without `env ATEAM_ROLE=review`, a judge run starts with it so its hooks take no writer lease, and a proposal judge starts with `--cwd` the developer's worktree, which its prompt also names
 - **AND** a claude run gets no permission flag, and the shipped developer contract hands off as `blocked` an action its host refuses, never retrying it
 
 #### Scenario: Unattended agy runs need the owner's per-machine opt-in
