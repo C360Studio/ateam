@@ -13,6 +13,11 @@
 - [x] 2.5 Spec delta applied; `task verify`, `ateam doctor --check`, `ateam bench --selftest` green; evidence recorded here.
   Evidence at `b25edbc`: `task verify` exit 0; `ateam doctor --check` exit 0; `ateam bench --selftest` exit 0. Mutations (`ateam mutate`, overlay): `pull.Base != pull.Default` → `false` in `gate.go` → `detection` (TestGateGitea/base_is_not_the_default_branch, both forges); `rules/branches/` + branch → `main` in `gate_github.go` → `detection` and `/branches/` + branch → `/branches/main` in `gate_gitea.go` → `detection` (TestGateGitea/default_branch_not_named_main). Workflow files (cp + SHA-256, restored and checksums matched): dropping `branches: [main]` from `.github/workflows/merge-check.yml` fails TestMergeCheckWorkflowPinned and from `.gitea/workflows/gate-files.yml` fails TestGateFilesWorkflowTrigger → `detection`. Generated checks: not used; the base/default comparison is one equality on two strings, covered by the equal (main/main, trunk/trunk) and unequal (release/main) examples on both forges. The spec delta is applied to `openspec/specs/harness/spec.md` at archive (task 3.1).
 
-## 3. Close
+## 3. Review round 1 (REQUEST CHANGES at 4f0042e)
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, ask the owner for the gate approval last, then arm auto-merge when the coordinator says so.
+- [x] 3.1 R1: malformed pull request base on both forge readers (premise: `gateBaseJSON.ok`, `internal/review/gate.go`, called from `gate_github.go` and `gate_gitea.go` `pullRequest`; every earlier fixture served a well-formed base). Accept: `TestGateBaseShape` covers base, ref, repo and default_branch omitted, null and empty, on GitHub and Gitea, in the full check and the awaiting probe, each exit 2 with the shape message; mutations `ok()` → `true` (panics: nil pointer dereference), ref-empty check dropped, default_branch-empty check dropped → `detection`.
+- [x] 3.2 N1 filed as #635 (GitHub and Gitea up-to-date failure lines still say `main`).
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record: archive this change in a document-only commit, ask the owner for the gate approval last, then arm auto-merge when the coordinator says so.

@@ -66,6 +66,10 @@ type gateWorld struct {
 	// base and defaultBranch are the pull request's base branch and the
 	// repository's default branch; empty means main (#604, #603).
 	base, defaultBranch string
+	// pullBase, when set, replaces the pull request's base object on both
+	// forges; omitBase removes the key (R1 on #626).
+	pullBase any
+	omitBase bool
 	// proposals serves file content at head; proposalsMissing answers 404.
 	// GitHub fails a read of any other path; Gitea answers it 404.
 	proposals        map[string]string
@@ -82,6 +86,18 @@ type gateWorld struct {
 	headChecks []worldCheck
 	// policy, when set, is the review policy file's content (#467).
 	policy string
+}
+
+// basePayload sets the pull request's base as w asks.
+func (w gateWorld) basePayload(pull map[string]any, base, def string) map[string]any {
+	switch {
+	case w.omitBase:
+	case w.pullBase != nil:
+		pull["base"] = w.pullBase
+	default:
+		pull["base"] = map[string]any{"ref": base, "repo": map[string]any{"default_branch": def}}
+	}
+	return pull
 }
 
 // branches returns the base and default branch the fakes serve, main when unset.
@@ -218,10 +234,9 @@ func runGitHub(t *testing.T, w gateWorld) (int, string) {
 		userType = "Bot"
 	}
 	head := w.commits[len(w.commits)-1].sha
-	answers[fmt.Sprintf("api repos/{owner}/{repo}/pulls/%d", gatePR)] = mustJSON(t, map[string]any{
+	answers[fmt.Sprintf("api repos/{owner}/{repo}/pulls/%d", gatePR)] = mustJSON(t, w.basePayload(map[string]any{
 		"draft": w.draft, "changed_files": len(w.files), "commits": len(w.commits), "body": w.body,
-		"head": map[string]any{"sha": head}, "user": map[string]any{"type": userType},
-		"base": map[string]any{"ref": base, "repo": map[string]any{"default_branch": def}}})
+		"head": map[string]any{"sha": head}, "user": map[string]any{"type": userType}}, base, def))
 	answers[fmt.Sprintf("api --paginate repos/{owner}/{repo}/pulls/%d/files?per_page=100", gatePR)] = mustJSON(t, worldFiles(w.files))
 	commits := []map[string]any{}
 	for _, c := range w.commits {
@@ -416,9 +431,8 @@ func giteaServer(t *testing.T, w gateWorld) *httptest.Server {
 		"/branches/" + def: map[string]any{"name": def, "protected": !w.giteaUnprotected, "effective_branch_protection_name": ruleName,
 			"enable_status_check": !w.giteaChecksOff, "status_check_contexts": contexts},
 		"/branch_protections/" + def: map[string]any{"rule_name": def, "enable_status_check": !w.giteaChecksOff, "status_check_contexts": contexts, "block_on_outdated_branch": w.strict},
-		fmt.Sprintf("/pulls/%d", gatePR): map[string]any{"draft": w.draft, "changed_files": len(w.files), "body": w.body,
-			"head": map[string]any{"sha": w.commits[len(w.commits)-1].sha}, "user": map[string]any{"type": userType},
-			"base": map[string]any{"ref": base, "repo": map[string]any{"default_branch": def}}},
+		fmt.Sprintf("/pulls/%d", gatePR): w.basePayload(map[string]any{"draft": w.draft, "changed_files": len(w.files), "body": w.body,
+			"head": map[string]any{"sha": w.commits[len(w.commits)-1].sha}, "user": map[string]any{"type": userType}}, base, def),
 		fmt.Sprintf("/issues/%d/comments", gatePR): comments,
 	}
 	for path, body := range w.proposals {
@@ -1578,6 +1592,47 @@ func TestIsDocument(t *testing.T) {
 	} {
 		if got := IsDocument(name); got != want {
 			t.Errorf("IsDocument(%q) = %t, want %t", name, got, want)
+		}
+	}
+}
+
+// spec: harness / Merge gate judges only the default branch
+func TestGateBaseShape(t *testing.T) {
+	// R1 on #626: a pull request whose base.ref or base.repo.default_branch is
+	// absent, null or empty is unavailable (exit 2) on both forges, in the full
+	// check and in the awaiting probe, which share the pull request read; the
+	// shape message shows the refusal came from that read, before any rule read.
+	const shape = "base.ref, base.repo.default_branch or user.type is missing"
+	repo := func(def any) map[string]any { return map[string]any{"default_branch": def} }
+	for _, tc := range []struct {
+		name string
+		set  func(w *gateWorld)
+	}{
+		{"base omitted", func(w *gateWorld) { w.omitBase = true }},
+		{"base null", func(w *gateWorld) { w.pullBase = json.RawMessage("null") }},
+		{"base empty object", func(w *gateWorld) { w.pullBase = map[string]any{} }},
+		{"ref omitted", func(w *gateWorld) { w.pullBase = map[string]any{"repo": repo("main")} }},
+		{"ref null", func(w *gateWorld) { w.pullBase = map[string]any{"ref": nil, "repo": repo("main")} }},
+		{"ref empty", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "", "repo": repo("main")} }},
+		{"repo omitted", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "main"} }},
+		{"repo null", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "main", "repo": nil} }},
+		{"default_branch omitted", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "main", "repo": map[string]any{}} }},
+		{"default_branch null", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "main", "repo": repo(nil)} }},
+		{"default_branch empty", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "main", "repo": repo("")} }},
+		{"both empty", func(w *gateWorld) { w.pullBase = map[string]any{"ref": "", "repo": repo("")} }},
+	} {
+		for _, awaiting := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s awaiting=%t", tc.name, awaiting), func(t *testing.T) {
+				w := healthyWorld()
+				w.awaiting = awaiting
+				tc.set(&w)
+				for forge, run := range map[string]func(*testing.T, gateWorld) (int, string){"github": runGitHub, "gitea": runGitea} {
+					code, out := run(t, w)
+					if code != 2 || !strings.Contains(out, shape) || strings.Contains(out, "awaiting=") {
+						t.Errorf("%s: exit %d, want 2 with %q and no awaiting= answer:\n%s", forge, code, shape, out)
+					}
+				}
+			})
 		}
 	}
 }
