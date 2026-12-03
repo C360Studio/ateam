@@ -1,5 +1,6 @@
 # Proposal: draft-ready-order-599
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:5f538009d1c3
 
 ## Track
 
