@@ -960,7 +960,8 @@ func awaitingProbeViolations(jobs map[string]ciJob, perms map[string]string) []s
 		if strings.HasPrefix(st.Uses, "actions/checkout@") && fmt.Sprint(st.With["ref"]) == "${{ github.event.pull_request.base.sha }}" {
 			base = true
 		}
-		if st.ID == "probe" && strings.Contains(st.Run, `"$ATEAM" review gate --awaiting "$PR_NUMBER"`) && strings.Contains(st.Run, ">> \"$GITHUB_OUTPUT\"") {
+		if st.ID == "probe" && strings.Contains(st.Run, `"$ATEAM" review gate --awaiting --head "$HEAD_SHA" "$PR_NUMBER"`) && strings.Contains(st.Run, ">> \"$GITHUB_OUTPUT\"") &&
+			fmt.Sprint(st.Env["HEAD_SHA"]) == "${{ github.event.pull_request.head.sha }}" {
 			probed = true
 		}
 	}
@@ -968,7 +969,7 @@ func awaitingProbeViolations(jobs map[string]ciJob, perms map[string]string) []s
 		out = append(out, "merge-check.yml: job awaiting does not check out the base commit; the probe must not come from the tree it judges (#140)")
 	}
 	if !probed {
-		out = append(out, "merge-check.yml: job awaiting has no step probe running ateam review gate --awaiting into GITHUB_OUTPUT")
+		out = append(out, "merge-check.yml: job awaiting has no step probe running ateam review gate --awaiting --head \"$HEAD_SHA\" into GITHUB_OUTPUT with HEAD_SHA the event head (#593)")
 	}
 	return out
 }
@@ -1162,16 +1163,19 @@ func mergeCheckWorkflowViolations(data []byte, checks string, probePerms map[str
 	violations = append(violations, mergeCheckPermissionViolations("merge-check", job.Permissions, mergeCheckPermissions)...)
 	ran := false
 	for _, st := range job.Steps {
-		if st.Run != `scripts/merge-check.sh "$PR_NUMBER"` {
+		if st.Run != `scripts/merge-check.sh --head "$HEAD_SHA" "$PR_NUMBER"` {
 			continue
 		}
 		ran = true
+		if got := fmt.Sprint(st.Env["HEAD_SHA"]); got != "${{ github.event.pull_request.head.sha }}" {
+			violations = append(violations, fmt.Sprintf("merge-check.yml: HEAD_SHA is %q; the gate must judge the event head, github.event.pull_request.head.sha (#593)", got))
+		}
 		if got := fmt.Sprint(st.Env["ATEAM_REQUIRED_CHECKS"]); got != checks {
 			violations = append(violations, fmt.Sprintf("merge-check.yml: ATEAM_REQUIRED_CHECKS is %q; the merge-gate spec requires %q so a ruleset dropping one fails the check", got, checks))
 		}
 	}
 	if !ran {
-		violations = append(violations, "merge-check.yml: no step runs scripts/merge-check.sh \"$PR_NUMBER\"")
+		violations = append(violations, "merge-check.yml: no step runs scripts/merge-check.sh --head \"$HEAD_SHA\" \"$PR_NUMBER\"")
 	}
 	return violations
 }

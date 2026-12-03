@@ -42,4 +42,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: scripts/gate-files.sh "$PR_NUMBER"
+          # The head this run was started for: the script judges no other (#593).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/gate-files.sh "$PR_NUMBER" "$HEAD_SHA"

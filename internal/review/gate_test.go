@@ -79,6 +79,8 @@ type gateWorld struct {
 	headChecks []worldCheck
 	// policy, when set, is the review policy file's content (#467).
 	policy string
+	// eventHead is GateOptions.Head, the event's head commit (#593).
+	eventHead string
 }
 
 // worldPolicy writes w.policy and returns its path, or a missing file's path.
@@ -267,7 +269,7 @@ func runGitHub(t *testing.T, w gateWorld) (int, string) {
 	}
 	bases := writeGHAnswers(t, dir, w, answers, errs)
 	var out bytes.Buffer
-	code := Gate(context.Background(), &out, ForgeConfig{Provider: "github"}, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.checks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
+	code := Gate(context.Background(), &out, ForgeConfig{Provider: "github"}, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.checks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event, Head: w.eventHead})
 	if w.calls != nil {
 		for argv, base := range bases {
 			if b, err := os.ReadFile(base + ".calls"); err == nil {
@@ -495,7 +497,7 @@ func runGitea(t *testing.T, w gateWorld) (int, string) {
 	srv := giteaServer(t, w)
 	var out bytes.Buffer
 	cfg := ForgeConfig{Provider: "gitea", BaseURL: srv.URL, Owner: gateOwner, Repo: gateRepo, Token: gateToken}
-	code := Gate(context.Background(), &out, cfg, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.giteaChecks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event})
+	code := Gate(context.Background(), &out, cfg, GateOptions{PR: strconv.Itoa(gatePR), PolicyPath: worldPolicy(t, w), Checks: w.giteaChecks, Awaiting: w.awaiting, Actions: w.event != "", Event: w.event, Head: w.eventHead})
 	// Messages name API paths, never the forge host (owner ruling 6 on #143).
 	if host := strings.TrimPrefix(srv.URL, "http://"); strings.Contains(out.String(), host) {
 		t.Errorf("gitea output names the forge host %s\n%s", host, out.String())
@@ -1506,6 +1508,48 @@ func TestGateBotAuthor(t *testing.T) {
 			}
 			if (tc.name == "bot no line under a policy") != strings.Contains(out.String(), skipped) {
 				t.Fatalf("skipped note printed %v, want only for a bot with no line under a policy:\n%s", strings.Contains(out.String(), skipped), out.String())
+			}
+		})
+	}
+}
+
+// spec: harness / Gate verdicts are bound to the event head
+func TestGateEventHead(t *testing.T) {
+	// #593: right after a push the forge can still report the previous head,
+	// whose file list and changed_files agree. A documents-only view of the old
+	// head must not pass the probe or the merge check started for the new one.
+	pullRead := fmt.Sprintf("api repos/{owner}/{repo}/pulls/%d", gatePR)
+	for _, tc := range []struct {
+		name     string
+		head     string
+		awaiting bool
+		code     int
+		line     string
+		reads    int // GitHub pull request reads
+	}{
+		{name: "check at the event head", head: shaA, code: 0, line: "is documents only", reads: 1},
+		{name: "probe at the event head", head: shaA, awaiting: true, code: 0, line: "awaiting=false", reads: 1},
+		{name: "check while the forge shows another head", head: shaContent, code: 2, line: "is at head " + shaA + ", not " + shaContent, reads: 4},
+		{name: "probe while the forge shows another head", head: shaContent, awaiting: true, code: 2, line: "is at head " + shaA + ", not " + shaContent, reads: 4},
+		{name: "event head not a full sha", head: shaContent[:7], code: 2, line: "is not a full lowercase 40-hex commit sha", reads: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := healthyWorld()
+			// Documents only: the false pass #593 is about.
+			w.files, w.commits[0].files = []string{"docs/a.md"}, []string{"docs/a.md"}
+			w.eventHead, w.awaiting = tc.head, tc.awaiting
+			gh := w
+			gh.calls = map[string]int{}
+			code, out := runGitHub(t, gh)
+			if code != tc.code || !strings.Contains(out, tc.line) || (tc.code != 0 && (strings.Contains(out, "documents only") || strings.Contains(out, "awaiting="))) {
+				t.Errorf("github: exit %d, want %d naming %q and no verdict:\n%s", code, tc.code, tc.line, out)
+			}
+			if gh.calls[pullRead] != tc.reads {
+				t.Errorf("github: pull request read %d times, want %d", gh.calls[pullRead], tc.reads)
+			}
+			code, out = runGitea(t, w)
+			if code != tc.code || !strings.Contains(out, tc.line) || (tc.code != 0 && (strings.Contains(out, "documents only") || strings.Contains(out, "awaiting="))) {
+				t.Errorf("gitea: exit %d, want %d naming %q and no verdict:\n%s", code, tc.code, tc.line, out)
 			}
 		})
 	}

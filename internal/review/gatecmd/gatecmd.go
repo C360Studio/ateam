@@ -46,16 +46,29 @@ func Run(root string, args []string) int {
 	}
 	// --awaiting is merge-check.yml's probe (#262): it decides whether the
 	// merge check is skipped while a code pull request awaits its review.
-	awaiting := len(args) > 0 && args[0] == "--awaiting"
-	if awaiting {
-		args = args[1:]
+	// --head <sha> is the event's head commit (#593), checked by the gate.
+	awaiting, head := false, ""
+	for len(args) > 0 {
+		if args[0] == "--awaiting" {
+			awaiting, args = true, args[1:]
+		} else if args[0] == "--head" && len(args) > 1 {
+			// An empty value would silently judge any head: a workflow that
+			// lost its event head must fail, not pass unpinned.
+			if head = args[1]; head == "" {
+				fmt.Println("merge-check: unavailable: --head is empty; pass the event's pull_request.head.sha")
+				return 2
+			}
+			args = args[2:]
+		} else {
+			break
+		}
 	}
 	pr := ""
 	if len(args) > 0 {
 		pr = args[0]
 	}
 	opts := review.GateOptions{PR: pr, Actions: actions, Event: os.Getenv("GITHUB_EVENT_NAME"), PolicyPath: filepath.Join(root, ".agents", "review-policy.json"),
-		Checks: requiredChecks(os.Getenv("ATEAM_REQUIRED_CHECKS")), Awaiting: awaiting}
+		Checks: requiredChecks(os.Getenv("ATEAM_REQUIRED_CHECKS")), Awaiting: awaiting, Head: head}
 	return review.Gate(ctx, os.Stdout, cfg, opts)
 }
 

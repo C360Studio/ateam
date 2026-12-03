@@ -266,7 +266,7 @@ func TestInitShipsDeveloperHandoffFields(t *testing.T) {
 		".agents/contracts/developer.md": {
 			"An action only the owner can take goes in the handoff Goal, named as owed by the owner",
 			"The handoff names the change's track and, for `quick`, the one-line reason no design trigger applies.",
-			"never write \"no gate file touched\"; quote the line `scripts/gate-files.sh <pr>` printed and the commit it ran at, or, in a repository without `scripts/gate-files.sh`, say it is absent and name the commit you checked.",
+			"never write \"no gate file touched\"; run `scripts/gate-files.sh <pr> <sha>` with the full head sha you pushed and quote the line it printed, which names that head, or, in a repository without `scripts/gate-files.sh`, say it is absent and name the commit you checked.",
 			"When you rewrite your pull request body, keep any `owner-prompts:` line you find, unchanged.",
 		},
 		".agents/protocol.md": {

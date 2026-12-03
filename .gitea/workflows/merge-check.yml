@@ -55,10 +55,12 @@ jobs:
           ATEAM: ${{ runner.temp }}/ateam
           GITEA_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          # The head this run was started for: the gate judges no other (#593).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # The step's shell is bash -e: a bare out=$(…) that fails would end the
           # step before the gate's "unavailable" line is printed (#441).
-          out=$("$ATEAM" review gate --awaiting "$PR_NUMBER") || { rc=$?; printf '%s\n' "$out"; exit "$rc"; }
+          out=$("$ATEAM" review gate --awaiting --head "$HEAD_SHA" "$PR_NUMBER") || { rc=$?; printf '%s\n' "$out"; exit "$rc"; }
           printf '%s\n' "$out"
           printf '%s\n' "$out" | grep -xE 'awaiting=(true|false)' >> "$GITHUB_OUTPUT"
 
@@ -107,4 +109,6 @@ jobs:
           # protection rule, so the up-to-date setting prints strict=unverified.
           GITEA_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: scripts/merge-check.sh "$PR_NUMBER"
+          # The head this run was started for: the gate judges no other (#593).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/merge-check.sh --head "$HEAD_SHA" "$PR_NUMBER"
