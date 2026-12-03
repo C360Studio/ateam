@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge only on the coordinator's message.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge only on the coordinator's message. Done: round 2 approved at deda426 (issuecomment-7366968613); archived in this commit; the coordinator's message released auto-merge.
