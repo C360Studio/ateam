@@ -35,6 +35,7 @@ var adopterWording = map[string][]string{
 		"A helper that mirrors the control flow of the code under test is not an oracle",
 		"Once the latest review record approves, move the change to `openspec/changes/archive/<date>-<id>/` in one commit touching only documents, which on GitHub needs no new record, and only then arm auto-merge.",
 		"On Gitea, where every commit after the record needs a new one, make that move before the PR is marked ready.",
+		"That commit ticks every task the change still lists, since `task spec:check` fails an open task in a change archived since the base.",
 	},
 	".agents/contracts/architect.md": {
 		"Keep the repository read-only except the change's `design.md`, the premises in its `tasks.md` and the bullets under `## Decisions you are making by approving` in its `proposal.md`;",

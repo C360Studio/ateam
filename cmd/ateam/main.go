@@ -183,7 +183,7 @@ Subcommands:
   board        Refresh state with a forge sync and print the PM board as JSON (--scope open|done|all, --limit, --after)
   pickup       Refresh state and print the pickup summary (--agent, --session)
   next         Sync and print the next issue in milestone order, why earlier ones were skipped, and unplaced issues (--milestone <title>)
-  queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones
+  queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones, After: lines naming no open milestone
   handoff      Record the five-field handoff checkpoint (see ateam state handoff -h)
   read-handoff <agent>@<branch>
                Print another slot's handoff without changing state
@@ -211,7 +211,7 @@ func runSpecQueue(repoRoot string) int {
 
 func runSpecCheck(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("spec-check", flag.ContinueOnError)
-	base := fs.String("base", "", "diff design_paths against the merge base of this ref and HEAD (default: origin's default branch)")
+	base := fs.String("base", "", "diff design_paths and newly archived tasks.md files against the merge base of this ref and HEAD (default: origin's default branch)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -515,7 +515,7 @@ func runStateSnapshot(repoRoot, sub string) int {
 // An argument it does not define exits 2 before any sync, so a typo never prints the unscoped answer (#543 D2).
 func runStateNext(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state next", flag.ContinueOnError)
-	milestone := fs.String("milestone", "", "name the next issue in the milestone with this title (case-insensitive), ignoring After: lines")
+	milestone := fs.String("milestone", "", "name the next issue in the milestone with this title (case-insensitive), or the one title starting with it and a space, ignoring After: lines")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -537,7 +537,8 @@ func runStateNext(repoRoot string, args []string) int {
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
 		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)
 	}
-	if res.None == state.NextNotSynced {
+	// An unknown or ambiguous milestone is an error, so it never reads as an empty milestone (#577 D3).
+	if res.None == state.NextNotSynced || strings.HasPrefix(res.None, state.NextNoSuchMilestone+":") || strings.HasPrefix(res.None, state.NextMilestoneAmbiguous+":") {
 		return 1
 	}
 	return 0
@@ -690,6 +691,7 @@ func runDoctor(repoRoot string, args []string) int {
 	warnings = append(warnings, bootstrap.CheckReferenceTiers(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckHostConfigModels(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckRelativeCommandPaths(repoRoot)...)
+	warnings = append(warnings, checkHostManifests(repoRoot)...)
 	latencyWarning, latencyViolation := hookLatencyFindings(hookUs)
 	if latencyWarning != "" {
 		warnings = append(warnings, latencyWarning)

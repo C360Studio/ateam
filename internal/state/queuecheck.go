@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,9 +20,11 @@ import (
 // adopter milestone #416 measured as overloaded held 15 open issues.
 const DefaultQueueMaxMilestoneIssues = 15
 
-// MilestoneCount is one open milestone as the forge's milestones listing reports it.
+// MilestoneCount is one open milestone as the forge's milestones listing reports it. Description carries its After:
+// line even when no open issue card does (#569).
 type MilestoneCount struct {
 	Title        string `json:"title"`
+	Description  string `json:"description,omitempty"`
 	OpenIssues   int    `json:"open_issues"`
 	ClosedIssues int    `json:"closed_issues"`
 }
@@ -30,7 +33,7 @@ type MilestoneCount struct {
 // so the board never renders them and a forge with no snapshot reads as unavailable rather than as zero milestones.
 type MilestoneSnapshot struct {
 	Items []MilestoneCount `json:"items"`
-	// Unavailable is why the last read gave no usable list; Q5 and Q6 are then not checked.
+	// Unavailable is why the last read gave no usable list; Q5 to Q7 are then not checked.
 	Unavailable string `json:"unavailable,omitempty"`
 }
 
@@ -70,7 +73,7 @@ func fetchGitHubMilestones(ctx context.Context, root string, cfg ForgeConfig) ([
 	defer cancel()
 	// --jq prints one compact object per milestone across every page, which avoids parsing --paginate's
 	// concatenated arrays.
-	cmd := ghCommand(cctx, ReadToken(), "api", "--paginate", path, "--jq", ".[] | {title, open_issues, closed_issues}")
+	cmd := ghCommand(cctx, ReadToken(), "api", "--paginate", path, "--jq", ".[] | {title, description, open_issues, closed_issues}")
 	cmd.Dir = root
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.Output()
@@ -175,6 +178,7 @@ const (
 	QueueUnplaced         = "Q4"
 	QueueOverloaded       = "Q5"
 	QueueFinished         = "Q6"
+	QueueDanglingAfter    = "Q7"
 	// QueueUnread is a status:blocked issue whose comments were not read, so Q1 and Q2 cannot be decided.
 	QueueUnread = "unread"
 )
@@ -261,6 +265,12 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 		case m.OpenIssues == 0:
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueFinished, Milestone: m.Title,
 				Message: "open, with no open issues left: finished, not closed"})
+		}
+		// Matched as earliestMilestone matches, so a title next would follow is never reported as dangling.
+		after := parseAfter(m.Description)
+		if after != "" && !slices.ContainsFunc(items, func(o MilestoneCount) bool { return strings.EqualFold(o.Title, after) }) {
+			res.Findings = append(res.Findings, QueueFinding{Rule: QueueDanglingAfter, Milestone: m.Title,
+				Message: fmt.Sprintf("After: names %q, which matches no open milestone", after)})
 		}
 	}
 	return res
