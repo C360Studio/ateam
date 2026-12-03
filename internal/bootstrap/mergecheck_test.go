@@ -165,7 +165,7 @@ func pullCommitsJSON(draft bool, userType, body string, changedFiles, commits in
 	if err != nil {
 		panic(err)
 	}
-	return fmt.Sprintf(`{"number":12,"state":"open","draft":%t,"user":{"login":"x","type":%q},"body":%s,"changed_files":%d,"commits":%d,"head":{"sha":%q},"base":{"ref":"main"}}`,
+	return fmt.Sprintf(`{"number":12,"state":"open","draft":%t,"user":{"login":"x","type":%q},"body":%s,"changed_files":%d,"commits":%d,"head":{"sha":%q},"base":{"ref":"main","repo":{"default_branch":"main"}}}`,
 		draft, userType, b, changedFiles, commits, headSHA)
 }
 
