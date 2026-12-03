@@ -21,7 +21,7 @@
 set -uo pipefail
 
 readonly approval=gate-change-approved
-readonly gate='^(\.agents/review-policy\.json|scripts/merge-check\.sh|scripts/gate-files\.sh|\.github/workflows/|\.gitea/workflows/|internal/review/|\.agents/hosts/)'
+readonly gate='^(\.agents/review-policy\.json|scripts/merge-check\.sh|scripts/gate-files\.sh|\.github/workflows/|\.gitea/workflows/|internal/review/|\.agents/hosts/|Taskfile\.yml$|cmd/ateam/review\.go$)'
 
 pr=${1:-}
 case "$pr" in

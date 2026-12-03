@@ -2,8 +2,10 @@
 // gate`: which forge it reads, which status checks it requires and which token
 // it reads with. It lives under internal/review/, a gate path
 // (scripts/gate-files.sh), so a change to it waits for the owner's approval like
-// the gate itself (#466). It is a subpackage because internal/state, whose
-// forge detection and tokens it uses, imports internal/review.
+// the gate itself (#466). Its forge detection and read token are
+// review.DetectForge and review.ReadToken, under internal/review/ for the same
+// reason (#607). It is a subpackage because it still takes internal/state's
+// ForgeConfig type, and internal/state imports internal/review.
 package gatecmd
 
 import (
@@ -103,10 +105,8 @@ func Forge(ctx context.Context, root string, actions bool) (review.ForgeConfig, 
 	if err != nil {
 		remote = ""
 	}
-	cfg := state.DetectForge(ctx, root, remote)
-	switch cfg.Provider {
-	case state.ForgeGitHub, state.ForgeGitea:
-		return review.ForgeConfig{Provider: string(cfg.Provider), BaseURL: cfg.BaseURL, Owner: cfg.Owner, Repo: cfg.Repo}, source, nil
+	if cfg := review.DetectForge(remote); cfg.Provider == "github" || cfg.Provider == "gitea" {
+		return cfg, source, nil
 	}
 	return review.ForgeConfig{Provider: "github"}, "default: no origin forge", nil
 }
@@ -114,7 +114,7 @@ func Forge(ctx context.Context, root string, actions bool) (review.ForgeConfig, 
 // Token is the forge read token the merge check and `ateam review check` use.
 func Token(ctx context.Context, cfg state.ForgeConfig) (string, error) {
 	// Review evidence and the merge check only read the forge, so they take the read role (#160).
-	if token := state.ReadToken(); token != "" {
+	if token := review.ReadToken(); token != "" {
 		return token, nil
 	}
 	if cfg.Provider == state.ForgeGitea {
