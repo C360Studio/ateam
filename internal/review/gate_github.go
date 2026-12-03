@@ -175,12 +175,12 @@ func (p ghRuleParams) contexts() []string {
 	return out
 }
 
-func (s ghSource) upToDate(ctx context.Context, out io.Writer, checks []string) (bool, error) {
+func (s ghSource) upToDate(ctx context.Context, out io.Writer, branch string, checks []string) (bool, error) {
 	if len(checks) == 0 {
 		checks = []string{"Required"}
 	}
-	name := "the rules in force on main"
-	args := []string{"api", "repos/{owner}/{repo}/rules/branches/main"}
+	name := "the rules in force on " + branch
+	args := []string{"api", "repos/{owner}/{repo}/rules/branches/" + url.PathEscape(branch)}
 	var raw []json.RawMessage
 	if err := s.ghRead(ctx, name, &raw, args...); err != nil {
 		return false, err
@@ -266,6 +266,7 @@ func (s ghSource) pullRequest(ctx context.Context, pr int) (gatePull, error) {
 		Head         struct {
 			SHA *string `json:"sha"`
 		} `json:"head"`
+		Base gateBaseJSON `json:"base"`
 		User struct {
 			Type *string `json:"type"`
 		} `json:"user"`
@@ -273,14 +274,14 @@ func (s ghSource) pullRequest(ctx context.Context, pr int) (gatePull, error) {
 	if err := s.ghRead(ctx, name, &p, args...); err != nil {
 		return gatePull{}, err
 	}
-	if p.Draft == nil || p.ChangedFiles == nil || p.Commits == nil || p.Head.SHA == nil || len(*p.Head.SHA) < 7 || p.User.Type == nil {
-		return gatePull{}, ghShape(name, args, []byte("draft, changed_files, commits, head.sha or user.type is missing"))
+	if p.Draft == nil || p.ChangedFiles == nil || p.Commits == nil || p.Head.SHA == nil || len(*p.Head.SHA) < 7 || p.User.Type == nil || !p.Base.ok() {
+		return gatePull{}, ghShape(name, args, []byte("draft, changed_files, commits, head.sha, base.ref, base.repo.default_branch or user.type is missing"))
 	}
 	body := ""
 	if p.Body != nil {
 		body = *p.Body
 	}
-	return gatePull{Bot: *p.User.Type == "Bot", Body: body, Head: *p.Head.SHA, ChangedFiles: *p.ChangedFiles, Commits: *p.Commits}, nil
+	return gatePull{Bot: *p.User.Type == "Bot", Body: body, Head: *p.Head.SHA, ChangedFiles: *p.ChangedFiles, Commits: *p.Commits, Base: *p.Base.Ref, Default: *p.Base.Repo.DefaultBranch}, nil
 }
 
 type ghFile struct {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -97,6 +98,9 @@ type gatePull struct {
 	Body         string
 	Head         string
 	ChangedFiles int
+	// Base is the branch the pull request targets; Default is the repository's
+	// default branch, both from the pull request read (#604, #603).
+	Base, Default string
 	// Commits is GitHub's count; Gitea reports its count with the commit list.
 	Commits int
 }
@@ -120,8 +124,9 @@ type gateIssue struct {
 // error; an error is "unavailable" (exit 2) unless it is a *gateExit.
 type gateSource interface {
 	// upToDate prints the rule lines and reports whether the up-to-date rule
-	// holds with every check in checks required; empty checks is the forge default.
-	upToDate(ctx context.Context, out io.Writer, checks []string) (bool, error)
+	// holds on branch with every check in checks required; empty checks is the
+	// forge default.
+	upToDate(ctx context.Context, out io.Writer, branch string, checks []string) (bool, error)
 	pullRequest(ctx context.Context, pr int) (gatePull, error)
 	files(ctx context.Context, pr int) ([]gateFile, error)
 	// commits returns the PR's commits oldest first and the count the forge reports.
@@ -291,8 +296,23 @@ func (g *gateRun) run(ctx context.Context) error {
 		fmt.Fprintf(g.out, "awaiting=%t\n", awaiting)
 		return nil
 	}
+	// shortcut: a push run reads no pull request, so it judges the branch named
+	// main; read the repository's default branch once a push workflow runs the gate.
+	branch := "main"
+	var pull gatePull
+	if !push {
+		if pull, err = g.src.pullRequest(ctx, g.pr); err != nil {
+			return err
+		}
+		// #604: only the default branch's rules hold the gate, and a pass earned
+		// on another base would stand at the head after a retarget.
+		if pull.Base != pull.Default {
+			return gateDie("pull request #%d targets %s, not the default branch %s; the merge check judges only the default branch", g.pr, pull.Base, pull.Default)
+		}
+		branch = pull.Default
+	}
 	failed := false
-	ok, err := g.src.upToDate(ctx, g.out, g.opts.Checks)
+	ok, err := g.src.upToDate(ctx, g.out, branch, g.opts.Checks)
 	if err != nil {
 		return err
 	}
@@ -302,7 +322,7 @@ func (g *gateRun) run(ctx context.Context) error {
 	if push {
 		return gateFinish(g, failed)
 	}
-	reviewFailed, err := g.review(ctx)
+	reviewFailed, err := g.review(ctx, pull)
 	if err != nil {
 		return err
 	}
@@ -405,11 +425,7 @@ func (g *gateRun) awaiting(ctx context.Context) (bool, error) {
 }
 
 // review is the review check; it reports whether it fails the run.
-func (g *gateRun) review(ctx context.Context) (bool, error) {
-	pull, err := g.src.pullRequest(ctx, g.pr)
-	if err != nil {
-		return false, err
-	}
+func (g *gateRun) review(ctx context.Context, pull gatePull) (bool, error) {
 	files, err := g.src.files(ctx, g.pr)
 	if err != nil {
 		return false, err
@@ -832,16 +848,29 @@ func (g *gateRun) flakes(ctx context.Context, failed bool) error {
 	return gateFinish(g, failed)
 }
 
-// gateIsDoc reports a document name: it ends in .md, or starts with openspec/
-// and ends in .yml, .yaml, or .json, and is not under .claude/agents/,
-// .agents/contracts/, .agents/skills/review-pr/, or .claude/skills/review-pr/
-// (the adapter Claude loads for /review-pr, #467). Every other name is code:
-// the reviewer's instructions need a review like the contract does (#325).
-func gateIsDoc(name string) bool {
+// IsDocument reports a document name: it ends in .md, or starts with openspec/
+// and ends in .yml, .yaml, or .json, and is not an agent instruction file. An
+// instruction file is AGENTS.md or CLAUDE.md at any depth, .agents/protocol.md,
+// .agents/rules-index.md, or a name under .claude/agents/, .agents/contracts/,
+// .agents/skills/ or .claude/skills/. Every other name is code: the reviewer's
+// instructions need a review like the contract does (#325, #467, #606).
+// internal/state's review-record status calls it too, so both judge alike.
+func IsDocument(name string) bool {
 	doc := strings.HasSuffix(name, ".md") ||
 		(strings.HasPrefix(name, "openspec/") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")))
-	return doc && !strings.HasPrefix(name, ".claude/agents/") && !strings.HasPrefix(name, ".agents/contracts/") &&
-		!strings.HasPrefix(name, ".agents/skills/review-pr/") && !strings.HasPrefix(name, ".claude/skills/review-pr/")
+	if !doc {
+		return false
+	}
+	base := path.Base(name)
+	if base == "AGENTS.md" || base == "CLAUDE.md" || name == ".agents/protocol.md" || name == ".agents/rules-index.md" {
+		return false
+	}
+	for _, dir := range []string{".claude/agents/", ".agents/contracts/", ".agents/skills/", ".claude/skills/"} {
+		if strings.HasPrefix(name, dir) {
+			return false
+		}
+	}
+	return true
 }
 
 // gateNames lists every name and previous name once, sorted.
@@ -861,7 +890,7 @@ func gateNames(files []gateFile) []string {
 func gateCodeNames(files []gateFile) []string {
 	var code []string
 	for _, n := range gateNames(files) {
-		if !gateIsDoc(n) {
+		if !IsDocument(n) {
 			code = append(code, n)
 		}
 	}
@@ -884,7 +913,7 @@ func gateCommitAllowed(c gateCommit, prFiles []gateFile) bool {
 		}
 		prf := gateNames(prFiles)
 		for _, f := range cf {
-			if !gateIsDoc(f) && slices.Contains(prf, f) {
+			if !IsDocument(f) && slices.Contains(prf, f) {
 				return false
 			}
 		}
@@ -894,7 +923,7 @@ func gateCommitAllowed(c gateCommit, prFiles []gateFile) bool {
 		return false
 	}
 	for _, f := range cf {
-		if !gateIsDoc(f) {
+		if !IsDocument(f) {
 			return false
 		}
 	}
@@ -1218,4 +1247,16 @@ func gateFailedRecord(body, reviewer string, commits []gateCommit) string {
 		return "it designates more than one commit, or one that is not exactly one commit of this pull request"
 	}
 	return ""
+}
+
+// gateBaseJSON is a pull request's base as both forges return it.
+type gateBaseJSON struct {
+	Ref  *string `json:"ref"`
+	Repo struct {
+		DefaultBranch *string `json:"default_branch"`
+	} `json:"repo"`
+}
+
+func (b gateBaseJSON) ok() bool {
+	return b.Ref != nil && *b.Ref != "" && b.Repo.DefaultBranch != nil && *b.Repo.DefaultBranch != ""
 }

@@ -27,8 +27,9 @@ func TestCheckHostManifests(t *testing.T) {
 	const suffix = "; compare with the shipped .agents/hosts/"
 	beforeUpdateCheck := strings.Replace(shippedHerdrCLI, " -c check_for_update_on_startup=false", "", 1)
 	enjoyLiteral := strings.Replace(shippedEnjoy, "Finish with {notify}", "Finish with ateam review notify", 1)
+	enjoyBefore600 := strings.Replace(shippedEnjoy, "git show origin/HEAD:<path>", "git show <path>", 1)
 	adapted := strings.Replace(shippedHerdrCLI, "[launch]\ntool = \"", "[launch]\ntool = \"never launch gemini here; use effort high or above; ", 1)
-	for _, s := range []string{beforeUpdateCheck, enjoyLiteral, adapted} {
+	for _, s := range []string{beforeUpdateCheck, enjoyLiteral, enjoyBefore600, adapted} {
 		if s == shippedHerdrCLI || s == shippedEnjoy {
 			t.Fatal("fixture edit did not apply; the shipped manifest text moved")
 		}
@@ -68,6 +69,13 @@ func TestCheckHostManifests(t *testing.T) {
 			files: map[string]string{"enjoy.toml": enjoyLiteral},
 			want: []string{
 				".agents/hosts/enjoy.toml spells out ateam review notify; write {notify} (required since v0.4.11, #516)" + suffix + "enjoy.toml",
+			},
+		},
+		{
+			name:  "enjoy before #600",
+			files: map[string]string{"enjoy.toml": enjoyBefore600},
+			want: []string{
+				".agents/hosts/enjoy.toml launch does not say to read the review-pr skill from origin/HEAD (required since v0.4.14, #600)" + suffix + "enjoy.toml",
 			},
 		},
 		{

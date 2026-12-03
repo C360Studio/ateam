@@ -437,12 +437,27 @@ The merge check SHALL NOT read a line whose first non-blank character is `>` whe
 
 ### Requirement: Review record run and the Claude review-pr adapter
 
-The merge check SHALL classify a path under `.claude/skills/review-pr/` as code, as it does `.agents/skills/review-pr/`. When the review policy exists, the merge check SHALL fail unless the chosen review record's `reviewed-by:` run names the same model and effort as the pull request description's `reviewed-by:` run, and SHALL fail a chosen record that names no run.
+The merge check and the `ateam/review-record` status SHALL treat agent instruction files as code: `AGENTS.md` or `CLAUDE.md` at any depth, `.agents/protocol.md`, `.agents/rules-index.md`, and paths under `.claude/agents/`, `.agents/contracts/`, `.agents/skills/` or `.claude/skills/`. When the review policy exists, the merge check SHALL fail unless the chosen record's `reviewed-by:` run names the description's `reviewed-by:` model and effort, and SHALL fail a chosen record naming no run.
 
 #### Scenario: Claude adapter edit is code
 
 - **WHEN** a pull request changes only `.claude/skills/review-pr/SKILL.md`
 - **THEN** the merge check names it a code file and requires a review record on GitHub and Gitea
+
+#### Scenario: Instruction file edit is code
+
+- **WHEN** a pull request changes only `AGENTS.md`, `docs/sub/AGENTS.md`, `CLAUDE.md`, `.agents/protocol.md`, `.agents/rules-index.md` or `.agents/skills/handoff/SKILL.md`
+- **THEN** the merge check names it a code file and requires a review record on GitHub and Gitea
+
+#### Scenario: Instruction edit after the record
+
+- **WHEN** a non-merge commit after the approving record changes only `AGENTS.md`
+- **THEN** the merge check does not keep the record and `ateam/review-record` on the head stays `pending`
+
+#### Scenario: Other documents stay documents
+
+- **WHEN** a pull request changes only `docs/daily-use.md`, `.agents/README.md`, `README.md` or `openspec/config.yaml`
+- **THEN** the merge check treats it as documents only and requires no review lines
 
 #### Scenario: Record run differs from the description
 
@@ -534,6 +549,7 @@ Every `ateam review notify` command that `ateam review request` hands a reviewer
 - **AND** herdr's launch is one `hc run --bg` call that carries the prompt and wraps the agent CLI in `env ATEAM_ROLE=review`, and its notify command is `hc send {return_to}`
 - **AND** herdr-cli's launch splits a pane from `{return_to}` with `--env ATEAM_ROLE=review`, starts the agent there with `herdr agent start`, and its finish line passes the new pane id as `--from`; its notify command is `herdr agent prompt {return_to}`
 - **AND** herdr-cli's launch passes the prompt to a claude agent as claude's last argument on its `herdr agent start` call, and to any other agent with `herdr agent prompt`
+- **AND** enjoy's launch tells the reviewer to read `.agents/skills/review-pr/SKILL.md` and `.agents/contracts/reviewer.md` from `origin/HEAD` when its starting folder lacks them or the pull request edits them, and to review in the detached `.worktrees/{agent}-review-pr-{pr}` checkout at `{sha}`
 
 ### Requirement: Codex reviewer launch under herdr
 

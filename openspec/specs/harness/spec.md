@@ -500,7 +500,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 #### Scenario: Complete workflow and merge-check contract
 
 - **WHEN** the workflow and merge check are evaluated
-- **THEN** `.github/workflows/ci.yml` SHALL trigger on `push` to `main` and `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`), pin every job to `ubuntu-24.04` with read-only permissions, run `Verify` (`15` minute timeout, `ateam doctor --check` and `task verify`), and gate merges on the aggregate `Required` job beside `Merge check` (`scripts/merge-check.sh`, in `.github/workflows/merge-check.yml`) (`if: always()`, reading `join(needs.*.result, ' ')`). `scripts/merge-check.sh` (`task merge:check`) SHALL verify the active `main` ruleset requiring `Required`, or each check `ATEAM_REQUIRED_CHECKS` lists (`strict_required_status_checks_policy=true`), classify a changed file (and any `previous_filename` on rename) as a document only when its path ends in `.md` (outside `.claude/agents/`, `.agents/contracts/`, `.agents/skills/review-pr/` and `.claude/skills/review-pr/`) or starts with `openspec/` and ends in `.md`, `.yml`, `.yaml`, or `.json`, enforce review (`implemented-by:` and `reviewed-by:` each naming one of `claude`, `codex`, `gemini`, the reviewer not weaker by tier then band through `ateam review compare`, and different agents only when the policy sets `cross_provider`) on non-draft code pull requests, and block merges while any open `class:flake` issue is not closed by the pull request.
+- **THEN** `.github/workflows/ci.yml` SHALL trigger on `push` to `main` and `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`), pin every job to `ubuntu-24.04` with read-only permissions, run `Verify` (`15` minute timeout, `ateam doctor --check` and `task verify`), and gate merges on the aggregate `Required` job beside `Merge check` (`scripts/merge-check.sh`, in `.github/workflows/merge-check.yml`) (`if: always()`, reading `join(needs.*.result, ' ')`). `scripts/merge-check.sh` (`task merge:check`) SHALL verify the active `main` ruleset requiring `Required`, or each check `ATEAM_REQUIRED_CHECKS` lists (`strict_required_status_checks_policy=true`), classify a changed file (and any `previous_filename` on rename) as a document only when its path ends in `.md` (other than the instruction files the `model-review` Requirement *Review record run and the Claude review-pr adapter* names as code) or starts with `openspec/` and ends in `.md`, `.yml`, `.yaml`, or `.json`, enforce review (`implemented-by:` and `reviewed-by:` each naming one of `claude`, `codex`, `gemini`, the reviewer not weaker by tier then band through `ateam review compare`, and different agents only when the policy sets `cross_provider`) on non-draft code pull requests, and block merges while any open `class:flake` issue is not closed by the pull request.
 
 #### Scenario: Pinned CI workflow and Required aggregate
 
@@ -1870,6 +1870,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 - **AND** for `herdr` and `herdr-cli`, on a launch `tool` without `--from`, or naming `codex` without `-a never` or `-s workspace-write`
 - **AND** for `herdr`, on a notify `command` beginning `herdr` (a herdr CLI manifest, now read as `herdr-cli.toml`)
 - **AND** for `herdr-cli`, on a launch `tool` naming `codex` without `check_for_update_on_startup=false`
+- **AND** for `enjoy`, on a launch `tool` without `origin/HEAD`, where it says to read the review-pr skill when the starting folder lacks it
 
 #### Scenario: A v0.4.3 herdr manifest
 - **WHEN** `.agents/hosts/herdr.toml` holds the v0.4.3 herdr CLI launch, which finishes with `ateam review notify`, has no `--from`, passes codex only `-m M -c model_reasoning_effort=E`, and notifies with `herdr agent prompt`
@@ -1887,3 +1888,22 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 #### Scenario: Malformed manifest
 - **WHEN** `.agents/hosts/enjoy.toml` is not valid TOML
 - **THEN** doctor adds one warning naming the file with the fixed malformed-manifest text, and no line of the file
+
+### Requirement: Merge gate judges only the default branch
+
+`Merge check` and `Gate files` SHALL run only for pull requests whose base is the default branch (`branches: [main]` under `on.pull_request` in both forges' `merge-check.yml` and `gate-files.yml`). `ateam review gate` SHALL fail a pull request whose base branch differs from the repository's default branch, naming both, and SHALL read the rules (GitHub) or branch protection (Gitea) of the default branch by its name.
+
+#### Scenario: A side-base pull request earns no pass
+
+- **WHEN** the merge-check and gate-files workflows of either forge are evaluated against the merge-gate contract
+- **THEN** each restricts `on.pull_request` to `branches: [main]`
+
+#### Scenario: The gate refuses a non-default base
+
+- **WHEN** `ateam review gate <n>` runs for a pull request whose base is `release` in a repository whose default branch is `main`
+- **THEN** it fails, naming `release` and `main`, before reading any rule
+
+#### Scenario: A default branch not named main
+
+- **WHEN** the default branch is `trunk` and the pull request's base is `trunk`
+- **THEN** the gate reads `trunk`'s rules (GitHub) or branch protection (Gitea), never `main`'s
