@@ -264,14 +264,8 @@ func TestGateFilesWorkflowTrigger(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if job := string(mc); !strings.Contains(job, "ref: ${{ github.event.pull_request.base.sha }}") || strings.Contains(job, "ref: ${{ github.event.pull_request.head") {
+		if job := string(mc); !strings.Contains(job, "ref: ${{ github.event.pull_request.base.sha }}") || strings.Contains(job, "pull_request.head") {
 			t.Fatalf("%s merge-check.yml must check out the base commit, not the pull request:\n%s", forge, job)
-		}
-		// #593: the probe and the check are told the event head and judge no other.
-		for _, want := range []string{"review gate --awaiting --head \"$HEAD_SHA\" \"$PR_NUMBER\"", "run: scripts/merge-check.sh --head \"$HEAD_SHA\" \"$PR_NUMBER\"\n"} {
-			if n := strings.Count(string(mc), "HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n"); !strings.Contains(string(mc), want) || n != 2 {
-				t.Fatalf("%s merge-check.yml lacks %q or sets HEAD_SHA %d times, want 2", forge, want, n)
-			}
 		}
 	}
 }
@@ -297,8 +291,8 @@ func TestGiteaWorkflowsTwinGitHub(t *testing.T) {
 		{"merge-check.yml", []swap{
 			{"      pull-requests: read\n      # The head's Merge check check run (#359).\n      checks: read\n    outputs:\n",
 				"      pull-requests: read\n    outputs:\n"},
-			{"          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n          # The head this run was started for: the gate judges no other (#593).\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n        run: |\n",
-				"          GITEA_TOKEN: ${{ github.token }}\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n          # The head this run was started for: the gate judges no other (#593).\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n        run: |\n"},
+			{"          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n        run: |\n",
+				"          GITEA_TOKEN: ${{ github.token }}\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n        run: |\n"},
 			{"          # Every check the main ruleset must require, so dropping one fails here.\n          ATEAM_REQUIRED_CHECKS: Required,Merge check,Gate files\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n",
 				"          # Every context main's branch protection must require, so dropping one\n          # fails here.\n          ATEAM_REQUIRED_CHECKS: CI / Required (pull_request),Merge check / Merge check (pull_request),Gate files / Gate files (pull_request)\n" +
 					"          # Gitea: the job token only, no extra secret. It cannot read the branch\n" +

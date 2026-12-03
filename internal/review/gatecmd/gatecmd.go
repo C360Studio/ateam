@@ -8,6 +8,7 @@ package gatecmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,6 +26,19 @@ func Run(root string, args []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	actions := os.Getenv("GITHUB_ACTIONS") == "true"
+	event := os.Getenv("GITHUB_EVENT_NAME")
+	// A pull-request run judges only the head its event was started for
+	// (#593). The head comes from the event payload, not from an argument:
+	// merge-check.yml runs from the pull request but builds this binary from
+	// the base, which would misread an argument it does not know (design D5).
+	head := ""
+	if actions && (event == "pull_request" || event == "pull_request_target") {
+		var err error
+		if head, err = eventHead(os.Getenv("GITHUB_EVENT_PATH")); err != nil {
+			fmt.Printf("merge-check: unavailable: %v\n", err)
+			return 2
+		}
+	}
 	cfg, source, err := Forge(ctx, root, actions)
 	if err != nil {
 		fmt.Printf("merge-check: unavailable: %v\n", err)
@@ -46,30 +60,46 @@ func Run(root string, args []string) int {
 	}
 	// --awaiting is merge-check.yml's probe (#262): it decides whether the
 	// merge check is skipped while a code pull request awaits its review.
-	// --head <sha> is the event's head commit (#593), checked by the gate.
-	awaiting, head := false, ""
-	for len(args) > 0 {
-		if args[0] == "--awaiting" {
-			awaiting, args = true, args[1:]
-		} else if args[0] == "--head" && len(args) > 1 {
-			// An empty value would silently judge any head: a workflow that
-			// lost its event head must fail, not pass unpinned.
-			if head = args[1]; head == "" {
-				fmt.Println("merge-check: unavailable: --head is empty; pass the event's pull_request.head.sha")
-				return 2
-			}
-			args = args[2:]
-		} else {
-			break
-		}
+	awaiting := len(args) > 0 && args[0] == "--awaiting"
+	if awaiting {
+		args = args[1:]
 	}
 	pr := ""
 	if len(args) > 0 {
 		pr = args[0]
 	}
-	opts := review.GateOptions{PR: pr, Actions: actions, Event: os.Getenv("GITHUB_EVENT_NAME"), PolicyPath: filepath.Join(root, ".agents", "review-policy.json"),
+	opts := review.GateOptions{PR: pr, Actions: actions, Event: event, PolicyPath: filepath.Join(root, ".agents", "review-policy.json"),
 		Checks: requiredChecks(os.Getenv("ATEAM_REQUIRED_CHECKS")), Awaiting: awaiting, Head: head}
 	return review.Gate(ctx, os.Stdout, cfg, opts)
+}
+
+// eventHead reads pull_request.head.sha from the event payload at path, which
+// GitHub and Gitea Actions both set as GITHUB_EVENT_PATH. An unset path, an
+// unreadable or non-JSON file, or no head is an error: a run that cannot tell
+// which head it was started for must not judge whichever head the forge shows.
+// review.Gate checks the sha's shape.
+func eventHead(path string) (string, error) {
+	if path == "" {
+		return "", fmt.Errorf("GITHUB_EVENT_PATH is unset, so the event's pull_request.head.sha cannot be read")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("the event payload cannot be read: %w", err)
+	}
+	var ev struct {
+		PullRequest struct {
+			Head struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+		} `json:"pull_request"`
+	}
+	if err := json.Unmarshal(data, &ev); err != nil {
+		return "", fmt.Errorf("the event payload is not JSON: %w", err)
+	}
+	if ev.PullRequest.Head.SHA == "" {
+		return "", fmt.Errorf("the event payload has no pull_request.head.sha")
+	}
+	return ev.PullRequest.Head.SHA, nil
 }
 
 // requiredChecks splits ATEAM_REQUIRED_CHECKS on commas; unset or blank leaves

@@ -4,9 +4,7 @@
 # Gitea; this wrapper keeps the entrypoint the workflows and `task merge:check`
 # call. The binary is $ATEAM, else ateam on PATH.
 #
-# Usage: merge-check.sh [--head <sha>] <pr-number>
-#   --head is the event's head commit; the workflows pass it so the gate judges
-#   no other head (#593).
+# Usage: merge-check.sh <pr-number>
 #   Exit 0 pass, 1 fail, 2 unavailable (a read failed or was not the shape asked for).
 #   The kind of run comes from GITHUB_EVENT_NAME only when GITHUB_ACTIONS is true.
 set -euo pipefail
