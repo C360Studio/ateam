@@ -226,6 +226,12 @@ func TestRecordStillCurrent(t *testing.T) {
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into dirty", "main")
 	dirtyHead := gitIn(t, repo, "rev-parse", "HEAD")
 
+	// #554: the merge brings main's spec edit, then the archive edits the same spec, so it is a PR file at the head.
+	archiveRec := pr("archive")
+	mainAdvances("archive", "openspec/specs/h/spec.md", "# h\n\nmain\n")
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into archive", "main")
+	archiveHead := commit("archive change", map[string]string{"openspec/specs/h/spec.md": "# h\n\nmain\n\narchived\n"})
+
 	otherRec := pr("other")
 	gitIn(t, repo, "checkout", "-q", "-b", "side", "main")
 	commit("side", map[string]string{"side.md": "# s\n"})
@@ -248,6 +254,7 @@ func TestRecordStillCurrent(t *testing.T) {
 		{"the Claude review-pr adapter is code (#467)", adapterRec, adapterHead, "origin/main", ForgeGitHub, false},
 		{"clean merge of main", cleanRec, cleanHead, "origin/main", ForgeGitHub, true},
 		{"merge of main touching a PR file", dirtyRec, dirtyHead, "origin/main", ForgeGitHub, false},
+		{"merge of main touching a spec file the archive then changes (#554)", archiveRec, archiveHead, "origin/main", ForgeGitHub, true},
 		{"merge of a branch that is not main", otherRec, otherHead, "origin/main", ForgeGitHub, false},
 		{"record missing from the checkout", "0123456789abcdef0123456789abcdef01234567", docsHead, "origin/main", ForgeGitHub, false},
 		{"record not an ancestor of head", codeHead, docsHead, "origin/main", ForgeGitHub, false},
