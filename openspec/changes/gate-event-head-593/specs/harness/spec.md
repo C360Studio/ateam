@@ -4,7 +4,7 @@
 
 ### Requirement: Gate verdicts are bound to the event head
 
-When given the head commit of the event that started it, `scripts/gate-files.sh` and `ateam review gate` (the probe and the merge check) SHALL judge a pull request only while its live head equals that commit, rereading on the gate retry waits while it differs and then exiting 2 naming both commits, never passing on another head's file list. Both forges' gate workflows SHALL pass `github.event.pull_request.head.sha`.
+`scripts/gate-files.sh`, given a head, and `ateam review gate` under Actions on a pull-request event, taking the head from the event payload, SHALL judge a pull request only while its live head equals the event's head commit, rereading on the gate retry waits while it differs and then exiting 2 naming both commits, never passing on another head's file list. Both forges' `gate-files.yml` SHALL pass `github.event.pull_request.head.sha`.
 
 #### Scenario: A forge that lags the push catches up
 
@@ -15,6 +15,11 @@ When given the head commit of the event that started it, `scripts/gate-files.sh`
 
 - **WHEN** the event head is H and every pull request read reports another head
 - **THEN** `Gate files`, the probe and `Merge check` exit 2 naming H and the live head, never printing that the pull request touches no gate file or is documents only
+
+#### Scenario: An Actions run without a readable event head
+
+- **WHEN** `ateam review gate` runs under Actions on a pull-request event and `GITHUB_EVENT_PATH` is unset, unreadable, or its `pull_request.head.sha` is not a full commit sha
+- **THEN** it exits 2 naming the event payload, never judging the live head unpinned
 
 #### Scenario: A hand run without a head
 

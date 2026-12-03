@@ -1,9 +1,9 @@
 # Proposal: gate-event-head-593
-Approved-by: Coby Leuschke (2026-12-03) sha256:4cf2a771a26f
+Approved-by:
 
 ## Track
 
-`design`: it changes `scripts/gate-files.sh`, both forges' `gate-files.yml` and `merge-check.yml`, and `internal/review/`, all gate files (protocol § 4 *Gate files*), and adds a spec Requirement and an option on `ateam review gate`. It needs the owner's `gate-change-approved` before it can merge.
+`design`: it changes `scripts/gate-files.sh`, both forges' `gate-files.yml`, and `internal/review/`, all gate files (protocol § 4 *Gate files*), adds a spec Requirement, and changes what `ateam review gate` reads under Actions. It needs the owner's `gate-change-approved` before it can merge.
 
 ## Decisions you are making by approving
 
@@ -13,6 +13,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **D2. A check started by a push that the forge has not caught up with waits and reads again** (recommended) rather than going red at once, so an ordinary push does not leave a red check you must rerun by hand.
 - **D3. When you run `scripts/gate-files.sh` by hand, you pass the commit you pushed** (recommended), and the developer contract says so. Without it the script still answers, naming the commit it judged.
 - **D4. The rule is written as one new spec Requirement** (recommended), so it does not collide with PR #626's edit of the merge-gate Requirement.
+- **D5. The merge check finds the commit it was started for by itself** (your ruling A on PR #628), from the record of the push or label that started it, instead of being told by the workflow. The merge check of a change runs the previous version of the gate, which did not understand being told, so this very change could not have passed its own check; now nothing has to be told, and a workflow cannot forget to.
 
 ## Why
 
@@ -21,8 +22,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 ## What Changes
 
 1. `scripts/gate-files.sh <pr> [<head-sha>]`: with a head, reread until the PR's live head equals it, else exit 2; every verdict line names the head judged.
-2. `ateam review gate --head <sha>` (and `--awaiting --head`): the same rule for the probe and the merge check.
-3. Both forges' `gate-files.yml` and `merge-check.yml` pass `github.event.pull_request.head.sha`.
+2. `ateam review gate` (the probe and the merge check): under Actions on a pull-request event it reads `pull_request.head.sha` from the event payload (`GITHUB_EVENT_PATH`) and applies the same rule; a missing or malformed head exits 2. No new flag; a hand run stays unpinned.
+3. Both forges' `gate-files.yml` pass `github.event.pull_request.head.sha`; `merge-check.yml` and `merge-check.sh` are unchanged.
 4. The developer contract (`.agents/contracts/developer.md` and its template in `internal/bootstrap/review.go`) passes the pushed head on a hand run.
 5. One ADDED Requirement in `harness`; tests for the script and the gate on both forges.
 
