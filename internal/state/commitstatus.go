@@ -571,8 +571,9 @@ func publishTarget(ctx context.Context, root string, cfg ForgeConfig, t statusTa
 
 // recordStillCurrent reports whether, on GitHub, record is an ancestor of head and every commit between them that is
 // not on baseRef is one the merge gate accepts after a review record: a merge of main touching none of the PR's code files
-// (#554), or a non-merge commit changing documents only. It copies gateCommitAllowed, gateIsDoc and gateMergeMain
-// (internal/review/gate.go), which are unexported and gate files; drift only mislabels an informational status. Any
+// (#554), or a non-merge commit changing documents only. It calls review.IsDocument, so a commit the merge check counts
+// as code is code here too (#606), and copies the unexported gateCommitAllowed and gateMergeMain (internal/review/gate.go,
+// a gate file); their drift only mislabels an informational status. Any
 // git failure, such as a commit missing from this checkout, gives false: the status stays "behind head". Gitea gives
 // false because its gate wants a new review after any later commit.
 func recordStillCurrent(ctx context.Context, provider ForgeProvider, dir, baseRef, record, head string) bool {
@@ -599,7 +600,7 @@ func recordStillCurrent(ctx context.Context, provider ForgeProvider, dir, baseRe
 			return false
 		}
 		if len(fields) == 2 {
-			if len(files) == 0 || slices.ContainsFunc(files, func(f string) bool { return !statusIsDoc(f) }) {
+			if len(files) == 0 || slices.ContainsFunc(files, func(f string) bool { return !review.IsDocument(f) }) {
 				return false
 			}
 			continue
@@ -617,7 +618,7 @@ func recordStillCurrent(ctx context.Context, provider ForgeProvider, dir, baseRe
 				return false
 			}
 		}
-		if slices.ContainsFunc(files, func(f string) bool { return !statusIsDoc(f) && slices.Contains(prFiles, f) }) {
+		if slices.ContainsFunc(files, func(f string) bool { return !review.IsDocument(f) && slices.Contains(prFiles, f) }) {
 			return false
 		}
 	}
@@ -642,15 +643,6 @@ func commitFiles(ctx context.Context, dir, a, b string) ([]string, bool) {
 
 // statusMergeMain copies gateMergeMain (internal/review/gate.go).
 var statusMergeMain = regexp.MustCompile(`(?i)^merge\b.*\b(origin/)?main\b`)
-
-// statusIsDoc copies gateIsDoc (internal/review/gate.go): a .md name, or an openspec/ .yml, .yaml or .json name,
-// outside the reviewer's own instructions.
-func statusIsDoc(name string) bool {
-	doc := strings.HasSuffix(name, ".md") ||
-		(strings.HasPrefix(name, "openspec/") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")))
-	return doc && !strings.HasPrefix(name, ".claude/agents/") && !strings.HasPrefix(name, ".agents/contracts/") &&
-		!strings.HasPrefix(name, ".agents/skills/review-pr/") && !strings.HasPrefix(name, ".claude/skills/review-pr/")
-}
 
 // statusPublishLimit caps concurrent PR publications in a sync, as giteaCommentFetchLimit caps comment reads.
 const statusPublishLimit = 8

@@ -118,11 +118,15 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"While one remains, answer No with that wording and write no `Judged-by:` line;",
 			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
 			"With the mode `off`, rule on correctness only.",
+			// judge-gate-proposal-608 D2.
+			"Answer \"cannot decide\" too when the change's `tasks.md` names a path `scripts/gate-files.sh` matches: a gate-file change's proposal is the owner's.",
 		},
 		".agents/contracts/coordinator.md": {
 			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
 			"an issue labelled `status:needs-decision`, and an issue labelled `status:blocked` that `ateam state queue-check` reports with every `Depends on:` issue closed.",
 			"Any other `status:blocked` issue stays an owner gate and does not end the run.",
+			// judge-gate-proposal-608 D2.
+			"Start no judge for a proposal whose developer handoff names a gate file the change will touch, or does not say whether it will.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
 			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
 		},
@@ -139,6 +143,8 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
 			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
 			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
+			// judge-gate-proposal-608 D1.
+			"At proposal approval that line covers only the proposal's documents, so the handoff also names each gate file the change's `tasks.md` says it will change, or says it will touch none.",
 		},
 	} {
 		body := read(dir, rel)
@@ -196,6 +202,10 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 			// required-checks-wait-557: the wait is named and scoped to required checks.
 			"While one is still running, wait for it with `gh pr checks <n> --watch --required` (on Gitea, the head commit's statuses for the contexts branch protection requires), which lists only the required checks that have reported, so one missing from its output has not passed yet.",
 			"Never wait on every check, as `gh pr checks <n> --watch` does: ateam's informational `ateam/*` statuses, such as `ateam/review-record`, can stay `pending` until after your `ready` handoff, so that wait may never end.",
+			// draft-ready-order-599: mark ready after the push reaches the PR, and recover a draft-skipped ready head.
+			"On GitHub, mark the pull request ready only once your last push has reached it: `gh pr view <n> --json headRefOid` shows the commit you pushed and `gh run list --commit <sha>` shows a run at it",
+			"when the run there completed with its jobs under their `(draft, skipped)` names and no queued, running or successful non-draft run at that head supersedes it, run `gh pr ready <n> --undo` and then `gh pr ready <n>` to start a fresh run",
+			"Missing required checks alone do not trigger this recovery: wait for an active run as the next paragraph says.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`, which exits 8 while a check is pending, not failed;",

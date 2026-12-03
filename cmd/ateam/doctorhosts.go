@@ -38,6 +38,8 @@ var hostManifestRules = []hostManifestRule{
 		func(launch, _ string, _ *hostManifest) bool {
 			return strings.Contains(launch, "codex") && !strings.Contains(launch, "check_for_update_on_startup=false")
 		}},
+	{[]string{"enjoy"}, "launch does not say to read the review-pr skill from origin/HEAD", "v0.4.14, #600",
+		func(launch, _ string, _ *hostManifest) bool { return !strings.Contains(launch, "origin/HEAD") }},
 }
 
 // checkHostManifests warns once per release-required fix each
