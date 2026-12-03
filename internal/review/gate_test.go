@@ -63,6 +63,9 @@ type gateWorld struct {
 	giteaTotalSkew map[string]int
 	// ghNull answers these gh argv with the JSON literal null.
 	ghNull []string
+	// base and defaultBranch are the pull request's base branch and the
+	// repository's default branch; empty means main (#604, #603).
+	base, defaultBranch string
 	// proposals serves file content at head; proposalsMissing answers 404.
 	// GitHub fails a read of any other path; Gitea answers it 404.
 	proposals        map[string]string
@@ -79,6 +82,12 @@ type gateWorld struct {
 	headChecks []worldCheck
 	// policy, when set, is the review policy file's content (#467).
 	policy string
+}
+
+// branches returns the base and default branch the fakes serve, main when unset.
+func (w gateWorld) branches() (base, def string) {
+	base, def = cmp.Or(w.base, "main"), cmp.Or(w.defaultBranch, "main")
+	return base, def
 }
 
 // worldPolicy writes w.policy and returns its path, or a missing file's path.
@@ -201,7 +210,8 @@ func runGitHub(t *testing.T, w gateWorld) (int, string) {
 		rule = map[string]any{"type": "required_status_checks", "ruleset_id": 7, "parameters": map[string]any{
 			"strict_required_status_checks_policy": w.strict, "required_status_checks": listed}}
 	}
-	answers["api repos/{owner}/{repo}/rules/branches/main"] = mustJSON(t, []any{rule})
+	base, def := w.branches()
+	answers["api repos/{owner}/{repo}/rules/branches/"+def] = mustJSON(t, []any{rule})
 	answers["api repos/{owner}/{repo}/rulesets/7"] = []byte(`{"enforcement":"active"}`)
 	userType := "User"
 	if w.bot {
@@ -210,7 +220,8 @@ func runGitHub(t *testing.T, w gateWorld) (int, string) {
 	head := w.commits[len(w.commits)-1].sha
 	answers[fmt.Sprintf("api repos/{owner}/{repo}/pulls/%d", gatePR)] = mustJSON(t, map[string]any{
 		"draft": w.draft, "changed_files": len(w.files), "commits": len(w.commits), "body": w.body,
-		"head": map[string]any{"sha": head}, "user": map[string]any{"type": userType}})
+		"head": map[string]any{"sha": head}, "user": map[string]any{"type": userType},
+		"base": map[string]any{"ref": base, "repo": map[string]any{"default_branch": def}}})
 	answers[fmt.Sprintf("api --paginate repos/{owner}/{repo}/pulls/%d/files?per_page=100", gatePR)] = mustJSON(t, worldFiles(w.files))
 	commits := []map[string]any{}
 	for _, c := range w.commits {
@@ -396,16 +407,18 @@ func giteaServer(t *testing.T, w gateWorld) *httptest.Server {
 		statuses = append(statuses, map[string]any{"id": c.id, "context": "Merge check / " + c.name + " (pull_request)", "status": state})
 	}
 	lists["/commits/"+w.commits[len(w.commits)-1].sha+"/statuses"] = statuses
-	ruleName := "main"
+	base, def := w.branches()
+	ruleName := def
 	if w.giteaRuleHidden {
 		ruleName = ""
 	}
 	objects := map[string]any{
-		"/branches/main": map[string]any{"name": "main", "protected": !w.giteaUnprotected, "effective_branch_protection_name": ruleName,
+		"/branches/" + def: map[string]any{"name": def, "protected": !w.giteaUnprotected, "effective_branch_protection_name": ruleName,
 			"enable_status_check": !w.giteaChecksOff, "status_check_contexts": contexts},
-		"/branch_protections/main": map[string]any{"rule_name": "main", "enable_status_check": !w.giteaChecksOff, "status_check_contexts": contexts, "block_on_outdated_branch": w.strict},
+		"/branch_protections/" + def: map[string]any{"rule_name": def, "enable_status_check": !w.giteaChecksOff, "status_check_contexts": contexts, "block_on_outdated_branch": w.strict},
 		fmt.Sprintf("/pulls/%d", gatePR): map[string]any{"draft": w.draft, "changed_files": len(w.files), "body": w.body,
-			"head": map[string]any{"sha": w.commits[len(w.commits)-1].sha}, "user": map[string]any{"type": userType}},
+			"head": map[string]any{"sha": w.commits[len(w.commits)-1].sha}, "user": map[string]any{"type": userType},
+			"base": map[string]any{"ref": base, "repo": map[string]any{"default_branch": def}}},
 		fmt.Sprintf("/issues/%d/comments", gatePR): comments,
 	}
 	for path, body := range w.proposals {
@@ -593,6 +606,7 @@ func TestGateAwaitingFailsClosed(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
 // spec: openspec/specs/model-review/spec.md#Requirement: Portable enforcement and honest trust boundaries
+// spec: harness / Merge gate judges only the default branch
 func TestGateGitea(t *testing.T) {
 	// #143: one scenario, the same verdict and lines on GitHub and Gitea, except
 	// where an owner ruling makes Gitea stricter. A nil github want is Gitea only.
@@ -686,6 +700,20 @@ func TestGateGitea(t *testing.T) {
 		}, github: &forgeWant{2, []string{"unavailable: the read of open class:flake issues returned something other than what was asked for"}}},
 		{name: "null label list", world: func(w *gateWorld) { w.ghNull = []string{"label list --json name --limit 100"} },
 			github: &forgeWant{2, []string{"unavailable: the read of labels returned something other than what was asked for"}}},
+		// #604: a pass earned on another base would stand at the head after a
+		// retarget, so the gate refuses a base other than the default branch
+		// before it reads any rule.
+		{name: "base is not the default branch", world: func(w *gateWorld) {
+			// Any rule read would answer unavailable (exit 2), so exit 1 shows none happened.
+			w.base = "release"
+			w.ghNull = []string{"api repos/{owner}/{repo}/rules/branches/main"}
+			w.giteaStatus = map[string]int{"/branches/main": http.StatusNotFound}
+		},
+			both: &forgeWant{1, []string{"pull request #12 targets release, not the default branch main; the merge check judges only the default branch"}}},
+		// #603: the rules read are the default branch's, by its name.
+		{name: "default branch not named main", world: func(w *gateWorld) { w.base, w.defaultBranch = "trunk", "trunk" },
+			github: &forgeWant{0, []string{"merge-check: ok"}},
+			gitea:  &forgeWant{0, []string{"merge-check: ok"}}},
 		{name: "null rules", world: func(w *gateWorld) { w.ghNull = []string{"api repos/{owner}/{repo}/rules/branches/main"} },
 			github: &forgeWant{2, []string{"unavailable: the read of the rules in force on main returned something other than what was asked for"}}},
 		{name: "label missing", world: func(w *gateWorld) {

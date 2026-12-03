@@ -1131,6 +1131,12 @@ func mergeCheckWorkflowViolations(data []byte, checks string, probePerms map[str
 	if o, ok := wf.On.(map[string]any); !ok || len(o) != 1 {
 		violations = append(violations, fmt.Sprintf("merge-check.yml: triggers on %v; the merge-gate spec allows only pull_request", wf.On))
 	}
+	// #604: a pass earned on another base would stand at the head after a
+	// retarget to main, so the workflow runs for the default branch only.
+	o, _ := wf.On.(map[string]any)
+	if pr, _ := o["pull_request"].(map[string]any); fmt.Sprint(pr["branches"]) != "[main]" {
+		violations = append(violations, "merge-check.yml: the pull_request trigger is not limited to branches: [main] (#604)")
+	}
 	c, _ := wf.Concurrency.(map[string]any)
 	if g := fmt.Sprint(c["group"]); !strings.Contains(g, "github.event.pull_request.number") {
 		violations = append(violations, fmt.Sprintf("merge-check.yml: concurrency group %q is not per pull request", g))
@@ -1177,6 +1183,7 @@ func mergeCheckWorkflowViolations(data []byte, checks string, probePerms map[str
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge check runs on pull-request state events
+// spec: harness / Merge gate judges only the default branch
 func TestMergeCheckWorkflowPinned(t *testing.T) {
 	for forge, tc := range map[string]struct {
 		checks string
@@ -1196,6 +1203,7 @@ func TestMergeCheckWorkflowPinned(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge check runs on pull-request state events
+// spec: harness / Merge gate judges only the default branch
 func TestMergeCheckWorkflowPinnedSensitivity(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "merge-check.yml"))
 	if err != nil {
@@ -1208,6 +1216,8 @@ func TestMergeCheckWorkflowPinnedSensitivity(t *testing.T) {
 		wants           []string
 	}{
 		{"edited dropped", "ready_for_review, edited]", "ready_for_review]", []string{"edited is missing"}},
+		{"base filter dropped", "    branches: [main]\n", "", []string{"not limited to branches: [main]"}},
+		{"base filter widened", "    branches: [main]\n", "    branches: [main, 'release/**']\n", []string{"not limited to branches: [main]"}},
 		{"a push trigger", "on:\n", "on:\n  push:\n    branches: [main]\n", []string{"allows only pull_request"}},
 		{"runs cancel", "cancel-in-progress: false", "cancel-in-progress: true", []string{"cancel-in-progress is true"}},
 		{"group per ref", "merge-check-${{ github.event.pull_request.number }}", "merge-check-${{ github.ref }}", []string{"not per pull request"}},
