@@ -106,6 +106,9 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
 			"if any issue is open, or any pull request is open or closed without merging, answer \"cannot decide\"",
 			"Never add a label, and never remove one you were not asked about: `gate-change-approved` and `class:flake` stay the owner's.",
+			// judge-worktree-542 D1: the proposal judge edits in the developer's worktree.
+			"On a proposal, work in the developer's worktree your prompt names, while the developer run is stopped at the change's hold",
+			"Answer \"cannot decide\" unless that worktree is clean at the pull request's head.",
 			// judge-commit-585 D1-D2.
 			"Leave both edits uncommitted and quote your `Judged-by:` line in your comment: the developer run commits them, naming you",
 			"Post it with the forge CLI, never a connector or MCP tool",
@@ -435,6 +438,10 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"Pass an answer on only when the owner's own words name that proposal's digest, one per proposal when one answer covers several; never add a digest yourself",
 			"When a developer run hands off `blocked` because its host refused arming auto-merge, offer the owner two routes: confirm in that developer run, or arm it themselves.",
 			"(under herdr, named `judge-<n>-<S>` with `--label role=judge`)",
+			// judge-worktree-542 D1-D2: every judge launch keeps hooks off the writer lease; a proposal judge works in the developer's worktree.
+			"with `ATEAM_ROLE=review` in its environment so its hooks take no writer lease: under the herdr app `env ATEAM_ROLE=review` before the agent CLI",
+			"under the herdr CLI `herdr-cli.toml`'s `--env ATEAM_ROLE=review` kept.",
+			"A proposal judge works in the developer's worktree, `.worktrees/<agent>-<topic>`, while that run is stopped at its hold: name it in the prompt's evidence and, under the herdr app, pass it as `--cwd`.",
 			"posted; run ateam state sync, then read it' once with <wake-up>.`",
 		},
 		".agents/contracts/developer.md": {
@@ -467,6 +474,7 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
+		"A coordinator starts every hold-my-beer judge with the same variable",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
