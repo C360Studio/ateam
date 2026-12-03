@@ -624,10 +624,10 @@ func TestHookWarnsStaleClientMCPOncePerSession(t *testing.T) {
 	if err := os.MkdirAll(headsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/topic\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(headsDir, "main"), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(headsDir, "topic"), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module github.com/c360studio/ateam\n"), 0o644); err != nil {
@@ -1060,10 +1060,10 @@ func TestProbeIgnoresEnvSessionAndWritesNoLease(t *testing.T) {
 	if err := os.MkdirAll(headsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/topic\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(headsDir, "main"), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(headsDir, "topic"), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module github.com/c360studio/ateam\n"), 0o644); err != nil {
@@ -1149,10 +1149,10 @@ func TestReviewRoleWritesNoWriterLease(t *testing.T) {
 		if err := os.MkdirAll(headsDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/topic\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(headsDir, "main"), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(headsDir, "topic"), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return dir
@@ -1217,6 +1217,117 @@ func TestReviewRoleWritesNoWriterLease(t *testing.T) {
 			}
 		})
 	}
+}
+
+// spec: harness / Default-branch checkout writes no writer lease
+func TestDefaultBranchCheckoutWritesNoWriterLease(t *testing.T) {
+	// newRepo writes a checkout whose HEAD is head (a "ref: refs/heads/<b>" line or a bare SHA for detached) and,
+	// when settings is set, .agents/ateam.json.
+	newRepo := func(t *testing.T, head, settings string) string {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, ".git", "refs", "heads"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte(head+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if b, ok := strings.CutPrefix(head, "ref: refs/heads/"); ok {
+			if err := os.WriteFile(filepath.Join(dir, ".git", "refs", "heads", b), []byte("990e19c000000000000000000000000000000000\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if settings != "" {
+			if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".agents", "ateam.json"), []byte(settings), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	origInspect := inspectClientMCP
+	inspectClientMCP = func(context.Context, string, string, int) ([]state.MCPProcess, []string) { return nil, nil }
+	t.Cleanup(func() { inspectClientMCP = origInspect })
+	t.Setenv("ATEAM_SESSION_ID", "")
+	t.Setenv("CLAUDE_SESSION_ID", "")
+	events := []string{"session-start", "before-prompt", "turn-end"}
+	run := func(t *testing.T, dir, ev string) {
+		t.Helper()
+		if _, err := Handle(dir, ev, strings.NewReader(`{"session_id":"mover"}`)); err != nil {
+			t.Fatalf("Handle %s: %v", ev, err)
+		}
+	}
+	trunk := `{"version":1,"default_branch":"trunk"}`
+
+	for _, c := range []struct{ name, head, settings string }{
+		{"main, nothing configured", "ref: refs/heads/main", ""},
+		{"master, nothing configured", "ref: refs/heads/master", ""},
+		{"configured trunk", "ref: refs/heads/trunk", trunk},
+	} {
+		t.Run(c.name+" takes no lease", func(t *testing.T) {
+			for _, ev := range events {
+				dir := newRepo(t, c.head, c.settings)
+				run(t, dir, ev)
+				if _, err := os.Stat(state.WriterLeasePath(dir)); !os.IsNotExist(err) {
+					t.Fatalf("%s on the default branch wrote a lease (stat err=%v)", ev, err)
+				}
+			}
+		})
+	}
+
+	t.Run("an existing lease on main is unchanged", func(t *testing.T) {
+		for _, ev := range events {
+			dir := newRepo(t, "ref: refs/heads/main", "")
+			if _, err := state.WriteWriterLease(dir, "claude", "earlier"); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(state.WriterLeasePath(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			run(t, dir, ev)
+			after, err := os.ReadFile(state.WriterLeasePath(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatalf("%s on main rewrote the lease:\nbefore %s\nafter  %s", ev, before, after)
+			}
+		}
+	})
+
+	// The same events elsewhere do take the lease, so the fixture reaches every write.
+	for _, c := range []struct{ name, head, settings string }{
+		{"feature branch", "ref: refs/heads/topic", ""},
+		{"detached", "990e19c000000000000000000000000000000000", ""},
+		{"main while trunk is configured", "ref: refs/heads/main", trunk},
+	} {
+		t.Run(c.name+" writes the lease", func(t *testing.T) {
+			for _, ev := range events {
+				dir := newRepo(t, c.head, c.settings)
+				run(t, dir, ev)
+				lease, err := state.ReadWriterLease(dir)
+				if err != nil || lease == nil || lease.SessionID != "mover" {
+					t.Fatalf("%s: lease %+v, err %v; want session mover", ev, lease, err)
+				}
+			}
+		})
+	}
+
+	t.Run("start in main, move to the worktree", func(t *testing.T) {
+		mainDir := newRepo(t, "ref: refs/heads/main", "")
+		wt := newRepo(t, "ref: refs/heads/topic", "")
+		run(t, mainDir, "session-start")
+		run(t, mainDir, "before-prompt")
+		run(t, wt, "before-prompt")
+		if _, err := os.Stat(state.WriterLeasePath(mainDir)); !os.IsNotExist(err) {
+			t.Fatalf("main checkout holds a lease after the move (stat err=%v)", err)
+		}
+		if lease, err := state.ReadWriterLease(wt); err != nil || lease == nil || lease.SessionID != "mover" {
+			t.Fatalf("worktree lease %+v, err %v; want session mover", lease, err)
+		}
+	})
 }
 
 // localPlaceJSON returns the lease fields that place a lease in this host and PID namespace, so its PID is checked.

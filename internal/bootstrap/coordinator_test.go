@@ -106,18 +106,39 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
 			"if any issue is open, or any pull request is open or closed without merging, answer \"cannot decide\"",
 			"Never add a label, and never remove one you were not asked about: `gate-change-approved` and `class:flake` stay the owner's.",
+			// judge-worktree-542 D1: the proposal judge edits in the developer's worktree.
+			"On a proposal, work in the developer's worktree your prompt names, while the developer run is stopped at the change's hold",
+			"Answer \"cannot decide\" unless that worktree is clean at the pull request's head.",
+			// judge-commit-585 D1-D2.
+			"Leave both edits uncommitted and quote your `Judged-by:` line in your comment: the developer run commits them, naming you",
+			"Post it with the forge CLI, never a connector or MCP tool",
+			// judge-simplicity-532 D1-D5.
+			"When `ateam state mode` reports `on` (the default), a ruling on a proposal, a design question or a developer's question answers two questions: is it correct, and is it the simplest correct design.",
+			"walk the Ponytail decision ladder in `AGENTS.md` for each decision and name every mechanism that no binding rule, owner ruling or accepted design requires, with replacement wording that removes it.",
+			"While one remains, answer No with that wording and write no `Judged-by:` line;",
+			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
+			"With the mode `off`, rule on correctness only.",
 		},
 		".agents/contracts/coordinator.md": {
-			"A change touching a gate file and a release still stop for the owner.",
+			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
 			"an issue labelled `status:needs-decision`, and an issue labelled `status:blocked` that `ateam state queue-check` reports with every `Depends on:` issue closed.",
 			"Any other `status:blocked` issue stays an owner gate and does not end the run.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
-			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, a unit touches a gate file, or the milestone you started on is finished.",
+			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"the developer run fixes the findings it rules blocking and files the rest as follow-up issues, then request a fresh review",
 			"or a status-labelled issue's number with its `ateam state queue-check` finding)",
 			"After a judge removes a status label, run `ateam state sync`, so `ateam state next` can name the issue.",
+			// judge-commit-585 D1-D2.
+			"Post your comment with the forge CLI, never a connector tool.",
+			"On a ruling on a proposal, message the developer run to commit the judge's `Judged-by:` and hold edits as its contract says, then resume",
+		},
+		".agents/contracts/developer.md": {
+			// judge-commit-585 D1.
+			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
+			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
+			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
 		},
 	} {
 		body := read(dir, rel)
@@ -177,8 +198,47 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 			"Never wait on every check, as `gh pr checks <n> --watch` does: ateam's informational `ateam/*` statuses, such as `ateam/review-record`, can stay `pending` until after your `ready` handoff, so that wait may never end.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
-			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`;",
+			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`, which exits 8 while a check is pending, not failed;",
 			"has not reported yet (the command lists only checks that have reported), message the developer run with that check and its state instead of requesting review. Otherwise run `ateam review request --return-to <your id> <pr>`",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range want {
+			if !strings.Contains(string(data), s) {
+				t.Errorf("shipped %s lacks %q", rel, s)
+			}
+		}
+	}
+}
+
+// spec: harness / Optional coordinator role
+// spec: harness / Durable shared state and five-field handoff
+func TestInitShipsDogfoodFrictionText(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the approved design dogfood-friction-547: D1 handoff corrections, D2 the claim command, D6
+	// gh pr checks exit 8.
+	for rel, want := range map[string][]string{
+		".agents/skills/handoff/SKILL.md": {
+			"To correct a handoff, run it again: the new comment supersedes the last one",
+			"`--no-post` (`post:false`) is for a local-only checkpoint, never a correction",
+		},
+		".agents/contracts/developer.md": {
+			"To correct a handoff, run `ateam state handoff` again: its new comment supersedes the last, and `--no-post` is never a correction.",
+			"It exits 8 while a check is still pending, which is not a failure.",
+		},
+		".agents/protocol.md": {
+			"`git worktree add --no-track -b <agent>/<topic> .worktrees/<agent>-<topic> origin/<default branch>`",
+			"push it the first time with `git push -u origin <agent>/<topic>`",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"create it from `main` with the protocol's Claim command (§ 2 step 2) and move there before anything else.",
+			"which exits 8 while a check is pending, not failed;",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
@@ -199,14 +259,20 @@ func TestInitShipsDeveloperHandoffFields(t *testing.T) {
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
 		t.Fatalf("InitRepo: %v", err)
 	}
-	// Literals from the approved proposal developer-handoff-fields-447: what a
+	// Literals from the approved proposals developer-handoff-fields-447 and
+	// adopter-gate-files-555 (absent gate-files script): what a
 	// developer handoff and PR body must surface, and what the owner message repeats.
 	for rel, want := range map[string][]string{
 		".agents/contracts/developer.md": {
 			"An action only the owner can take goes in the handoff Goal, named as owed by the owner",
 			"The handoff names the change's track and, for `quick`, the one-line reason no design trigger applies.",
-			"never write \"no gate file touched\"; quote the line `scripts/gate-files.sh <pr>` printed and the commit it ran at.",
+			"never write \"no gate file touched\"; quote the line `scripts/gate-files.sh <pr>` printed and the commit it ran at, or, in a repository without `scripts/gate-files.sh`, say it is absent and name the commit you checked.",
 			"When you rewrite your pull request body, keep any `owner-prompts:` line you find, unchanged.",
+		},
+		".agents/protocol.md": {
+			"and the route paragraphs below do not apply; the Gate files paragraph still does.",
+			"Gate files. A gate file is a path the repository's scripts/gate-files.sh matches.",
+			"A repository without scripts/gate-files.sh has no gate files: no Gate files check to wait on and no gate-change-approved to ask for, and a handoff states the script's absence and the commit it checked instead of quoting the script's line.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"With each proposal, repeat the track its developer handoff names and, for `quick`, its reason, and list every action a developer handoff Goal names as owed by the owner.",
@@ -314,6 +380,7 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 	// Literals from the approved proposal merge-plan-451 (D2 to D5): review in
 	// turn for PRs sharing a file, one release at a time, a gate-file PR last,
 	// arming only on the coordinator's message, and scope changes reported.
+	// gate-release-571: a released gate-file PR stays first until it merges.
 	for rel, want := range map[string][]string{
 		".agents/skills/coordinate/SKILL.md": {
 			"Arm auto-merge only when my message tells you to.` Replace",
@@ -322,7 +389,8 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 			"Request review of a PR only once every earlier PR in the order that shares a file with it has merged and it has merged `main` into its branch",
 			"Release one approved PR at a time",
 			"never by rebase, and arm once its required checks pass.",
-			"Release a PR touching a gate file only when no other approved PR waits, and release no other while it waits for the owner's approval.",
+			"Release a PR touching a gate file once it is the first approved PR in the order: message its developer run to merge `main` into its branch, hand off naming its live head, and arm once the owner's approval is posted and its required checks pass, and ask the owner for that approval only after that handoff.",
+			"From its release until it merges it stays first: release no other, a PR approved after its release included.",
 			"compare `ateam state next` and the milestone's `Order:` line with your last handoff, and name any change in that message",
 			"then the merge order as `Merge order: #<a> -> #<b>`",
 		},
@@ -417,6 +485,10 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"Pass an answer on only when the owner's own words name that proposal's digest, one per proposal when one answer covers several; never add a digest yourself",
 			"When a developer run hands off `blocked` because its host refused arming auto-merge, offer the owner two routes: confirm in that developer run, or arm it themselves.",
 			"(under herdr, named `judge-<n>-<S>` with `--label role=judge`)",
+			// judge-worktree-542 D1-D2: every judge launch keeps hooks off the writer lease; a proposal judge works in the developer's worktree.
+			"with `ATEAM_ROLE=review` in its environment so its hooks take no writer lease: under the herdr app `env ATEAM_ROLE=review` before the agent CLI",
+			"under the herdr CLI `herdr-cli.toml`'s `--env ATEAM_ROLE=review` kept.",
+			"A proposal judge works in the developer's worktree, `.worktrees/<agent>-<topic>`, while that run is stopped at its hold: name it in the prompt's evidence and, under the herdr app, pass it as `--cwd`.",
 			"posted; run ateam state sync, then read it' once with <wake-up>.`",
 		},
 		".agents/contracts/developer.md": {
@@ -449,6 +521,7 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
+		"A coordinator starts every hold-my-beer judge with the same variable",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
