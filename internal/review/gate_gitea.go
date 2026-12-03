@@ -125,34 +125,35 @@ func giteaList[T any](ctx context.Context, s *giteaSource, name, path string, q 
 // admin token (owner ruling on #143: no extra secrets), so a 403 or 404 on the
 // rule leaves the up-to-date setting unverified and the reader-level fields
 // decide; any other failure is unavailable, never a pass.
-func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, checks []string) (bool, error) {
+func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, branch string, checks []string) (bool, error) {
 	if len(checks) == 0 {
 		checks = []string{giteaRequired}
 	}
-	var branch struct {
+	var b struct {
 		Protected         *bool     `json:"protected"`
 		Protection        *string   `json:"effective_branch_protection_name"`
 		EnableStatusCheck *bool     `json:"enable_status_check"`
 		Contexts          *[]string `json:"status_check_contexts"`
 	}
-	if _, err := s.get(ctx, "the main branch", "/branches/main", &branch); err != nil {
+	name, path := "the "+branch+" branch", "/branches/"+url.PathEscape(branch)
+	if _, err := s.get(ctx, name, path, &b); err != nil {
 		return false, err
 	}
-	if branch.Protected == nil || branch.Protection == nil || branch.EnableStatusCheck == nil || branch.Contexts == nil {
-		return false, giteaShape("the main branch", "/branches/main", "protected, effective_branch_protection_name, enable_status_check or status_check_contexts is missing")
+	if b.Protected == nil || b.Protection == nil || b.EnableStatusCheck == nil || b.Contexts == nil {
+		return false, giteaShape(name, path, "protected, effective_branch_protection_name, enable_status_check or status_check_contexts is missing")
 	}
-	if !*branch.Protected {
-		fmt.Fprintf(out, "merge-check: no branch protection in force on main requires %s\n", strings.Join(checks, ", "))
+	if !*b.Protected {
+		fmt.Fprintf(out, "merge-check: no branch protection in force on %s requires %s\n", branch, strings.Join(checks, ", "))
 		return false, nil
 	}
 	// Gitea names the rule in force only to a repository admin; the job token
 	// sees protected=true with an empty name, so the reader-level fields decide.
-	if *branch.Protection == "" {
-		lines, ok := giteaProtection("(hidden from this token)", checks, *branch.EnableStatusCheck, *branch.Contexts, nil)
+	if *b.Protection == "" {
+		lines, ok := giteaProtection("(hidden from this token)", checks, *b.EnableStatusCheck, *b.Contexts, nil)
 		return giteaPrint(out, lines, ok), nil
 	}
-	name := "branch protection " + *branch.Protection
-	path := "/branch_protections/" + url.PathEscape(*branch.Protection)
+	name = "branch protection " + *b.Protection
+	path = "/branch_protections/" + url.PathEscape(*b.Protection)
 	var p struct {
 		EnableStatusCheck *bool     `json:"enable_status_check"`
 		Contexts          *[]string `json:"status_check_contexts"`
@@ -162,7 +163,7 @@ func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, checks []stri
 	var status *forgeStatusError
 	switch {
 	case errors.As(err, &status) && (status.code == http.StatusForbidden || status.code == http.StatusNotFound):
-		lines, ok := giteaProtection(*branch.Protection, checks, *branch.EnableStatusCheck, *branch.Contexts, nil)
+		lines, ok := giteaProtection(*b.Protection, checks, *b.EnableStatusCheck, *b.Contexts, nil)
 		return giteaPrint(out, lines, ok), nil
 	case err != nil:
 		return false, err
@@ -170,7 +171,7 @@ func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, checks []stri
 	if p.EnableStatusCheck == nil || p.Contexts == nil || p.BlockOutdated == nil {
 		return false, giteaShape(name, path, "enable_status_check, status_check_contexts or block_on_outdated_branch is missing")
 	}
-	lines, ok := giteaProtection(*branch.Protection, checks, *p.EnableStatusCheck, *p.Contexts, p.BlockOutdated)
+	lines, ok := giteaProtection(*b.Protection, checks, *p.EnableStatusCheck, *p.Contexts, p.BlockOutdated)
 	return giteaPrint(out, lines, ok), nil
 }
 
@@ -235,6 +236,7 @@ func (s *giteaSource) pullRequest(ctx context.Context, pr int) (gatePull, error)
 		Head         struct {
 			SHA *string `json:"sha"`
 		} `json:"head"`
+		Base gateBaseJSON `json:"base"`
 		User struct {
 			Type *string `json:"type"`
 		} `json:"user"`
@@ -242,14 +244,14 @@ func (s *giteaSource) pullRequest(ctx context.Context, pr int) (gatePull, error)
 	if _, err := s.get(ctx, name, path, &p); err != nil {
 		return gatePull{}, err
 	}
-	if p.Draft == nil || p.ChangedFiles == nil || p.Head.SHA == nil || len(*p.Head.SHA) < 7 || p.User.Type == nil {
-		return gatePull{}, giteaShape(name, path, "draft, changed_files, head.sha or user.type is missing")
+	if p.Draft == nil || p.ChangedFiles == nil || p.Head.SHA == nil || len(*p.Head.SHA) < 7 || p.User.Type == nil || !p.Base.ok() {
+		return gatePull{}, giteaShape(name, path, "draft, changed_files, head.sha, base.ref, base.repo.default_branch or user.type is missing")
 	}
 	body := ""
 	if p.Body != nil {
 		body = *p.Body
 	}
-	return gatePull{Draft: *p.Draft, Bot: *p.User.Type == "Bot", Body: body, Head: *p.Head.SHA, ChangedFiles: *p.ChangedFiles}, nil
+	return gatePull{Bot: *p.User.Type == "Bot", Body: body, Head: *p.Head.SHA, ChangedFiles: *p.ChangedFiles, Base: *p.Base.Ref, Default: *p.Base.Repo.DefaultBranch}, nil
 }
 
 func (s *giteaSource) files(ctx context.Context, pr int) ([]gateFile, error) {
