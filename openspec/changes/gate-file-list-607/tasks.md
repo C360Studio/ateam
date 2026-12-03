@@ -10,7 +10,7 @@
 - [x] 2.2 Move `DetectForge`, `ParseGitRemote`, `sshRemoteRe` (`internal/state/forge.go:62-130`) and `ReadToken`, `WriteToken`, `firstEnv`, token env names (`internal/state/token.go:13-33`) to `internal/review/`; keep one-line wrappers in `internal/state`; `internal/review/gatecmd/gatecmd.go:106`, `:117` call `internal/review/` and its package comment `:5-6` says so. Accept: moved tests pass in `internal/review`; `go build ./...`; `grep -n 'state\.' internal/review/gatecmd/gatecmd.go` shows no forge-detection or token call.
 - [x] 2.3 Rule text: `AGENTS.md:91`, `.agents/rules-index.md:42`, protocol § 4 *Gate files* (`.agents/protocol.md:95`, reworded to name the paths in backticks); ADDED Requirement *One gate-file list* in `harness`; once PR #626 has merged, MODIFIED scenario *Gate-file changes wait for the owner* (`openspec/specs/harness/spec.md:517`, `:525`) to cite it. Accept: `task spec:check`, `ateam doctor --check` (AGENTS.md size and row parity) green.
 - [x] 2.4 Parity test in `internal/bootstrap/gatefiles_test.go`: the regex alternatives equal the backticked set in each copy of 2.3. Accept: removing one name from the script (`cp` + SHA-256) and from `AGENTS.md` each fails it: `detection` both.
-- [ ] 2.5 `task verify`, `ateam doctor --check`, `ateam bench --selftest` green.
+- [x] 2.5 `task verify`, `ateam doctor --check`, `ateam bench --selftest` green.
 
 ## 3. Close
 
