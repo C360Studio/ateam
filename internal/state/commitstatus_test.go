@@ -212,6 +212,9 @@ func TestRecordStillCurrent(t *testing.T) {
 	agentsRec := pr("agents")
 	agentsHead := commit("reviewer contract", map[string]string{".agents/contracts/reviewer.md": "# c\n"})
 
+	instrRec := pr("instructions")
+	instrHead := commit("agent instructions", map[string]string{"AGENTS.md": "# a\n", ".agents/skills/handoff/SKILL.md": "# h\n"})
+
 	adapterRec := pr("adapter")
 	adapterHead := commit("claude review-pr adapter", map[string]string{".claude/skills/review-pr/SKILL.md": "# r\n"})
 
@@ -252,6 +255,7 @@ func TestRecordStillCurrent(t *testing.T) {
 		{"code commit after the record", codeRec, codeHead, "origin/main", ForgeGitHub, false},
 		{"markdown under the reviewer's contracts is code", agentsRec, agentsHead, "origin/main", ForgeGitHub, false},
 		{"the Claude review-pr adapter is code (#467)", adapterRec, adapterHead, "origin/main", ForgeGitHub, false},
+		{"agent instruction files are code (#606)", instrRec, instrHead, "origin/main", ForgeGitHub, false},
 		{"clean merge of main", cleanRec, cleanHead, "origin/main", ForgeGitHub, true},
 		{"merge of main touching a PR file", dirtyRec, dirtyHead, "origin/main", ForgeGitHub, false},
 		{"merge of main touching a spec file the archive then changes (#554)", archiveRec, archiveHead, "origin/main", ForgeGitHub, true},
