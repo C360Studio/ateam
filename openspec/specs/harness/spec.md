@@ -1511,7 +1511,8 @@ Session-start SHALL decide whether another writer is active from the cached writ
 #### Scenario: Developer handoffs surface what the owner must see
 
 - **WHEN** a developer run hands off or rewrites its pull request body
-- **THEN** the shipped developer contract puts owner-owed actions in the handoff Goal, names the track with the reason for `quick`, states a gate-file claim only as the line `scripts/gate-files.sh` printed, and keeps any `owner-prompts:` line unchanged
+- **THEN** the shipped developer contract puts owner-owed actions in the handoff Goal, names the track with the reason for `quick`, states a gate-file claim only as the line `scripts/gate-files.sh` printed or, in a repository without that script, as its absence at the commit named, and keeps any `owner-prompts:` line unchanged
+- **AND** the shipped protocol defines a gate file as a path the repository's `scripts/gate-files.sh` matches, behind a required `Gate files` check, so a repository without that script has no gate files, no `Gate files` check to wait on and no `gate-change-approved` to ask for
 - **AND** the shipped `coordinate` skill's owner message lists those owed actions and repeats each proposal's track
 
 #### Scenario: Wake-up reasons cover every developer signal

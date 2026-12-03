@@ -15,4 +15,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record (codex (gpt-6-astra, high), Verdict: APPROVE at 52c2732, PR #591 comment 7364042506): archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
