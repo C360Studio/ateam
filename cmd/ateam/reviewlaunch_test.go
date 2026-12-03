@@ -803,10 +803,19 @@ func TestReviewerNotifyCommand(t *testing.T) {
 			if err != nil || shipped == nil {
 				t.Fatalf("shipped %s manifest = %+v, %v", host, shipped, err)
 			}
-			expanded := expandArgs([]string{shipped.Launch.Tool}, map[string]string{"pr": "42", "return_to": "impl-1", "notify": notifyCommand(host, "scripts/ateam")})[0]
+			expanded := expandArgs([]string{shipped.Launch.Tool}, map[string]string{"pr": "42", "agent": "codex", "sha": "abc1234", "return_to": "impl-1", "notify": notifyCommand(host, "scripts/ateam")})[0]
 			want := "ATEAM_HOST=" + host + " scripts/ateam review notify --record <record file> "
 			if !strings.Contains(expanded, want) || strings.Count(expanded, "review notify") != 1 {
 				t.Fatalf("shipped %s launch tool has no %q, or names review notify elsewhere:\n%s", host, want, expanded)
+			}
+			if host == "enjoy" {
+				// start_conversation starts the reviewer in the main project folder, whose branch may lack
+				// the harness; the wrong behaviour caught is a launch naming no place to read the skill (#600).
+				want := "read it from the default branch with git show origin/HEAD:<path>, and review in the detached .worktrees/codex-review-pr-42 checkout at abc1234"
+				if !strings.Contains(expanded, ".agents/skills/review-pr/SKILL.md or .agents/contracts/reviewer.md is missing there, or PR 42 edits it, ") || !strings.Contains(expanded, want) {
+					t.Fatalf("shipped enjoy launch tool lacks where to read the review-pr skill:\n%s", expanded)
+				}
+				return
 			}
 			if host == "herdr-cli" {
 				// herdr 0.9.5 starts an agent only in an existing pane and takes the task afterwards, and the

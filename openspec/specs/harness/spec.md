@@ -1870,6 +1870,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 - **AND** for `herdr` and `herdr-cli`, on a launch `tool` without `--from`, or naming `codex` without `-a never` or `-s workspace-write`
 - **AND** for `herdr`, on a notify `command` beginning `herdr` (a herdr CLI manifest, now read as `herdr-cli.toml`)
 - **AND** for `herdr-cli`, on a launch `tool` naming `codex` without `check_for_update_on_startup=false`
+- **AND** for `enjoy`, on a launch `tool` without `origin/HEAD`, where it says to read the review-pr skill when the starting folder lacks it
 
 #### Scenario: A v0.4.3 herdr manifest
 - **WHEN** `.agents/hosts/herdr.toml` holds the v0.4.3 herdr CLI launch, which finishes with `ateam review notify`, has no `--from`, passes codex only `-m M -c model_reasoning_effort=E`, and notifies with `herdr agent prompt`
