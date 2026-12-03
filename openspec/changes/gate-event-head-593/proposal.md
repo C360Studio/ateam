@@ -1,5 +1,5 @@
 # Proposal: gate-event-head-593
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:41672bd7973d
 
 ## Track
 

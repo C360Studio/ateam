@@ -2,8 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design (re-approval after the D5 ruling on PR #628).
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves the proposal and design (re-approval after the D5 ruling on PR #628).
 
 ## 2. Implementation
 
