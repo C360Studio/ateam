@@ -325,6 +325,32 @@ What the opt-in grants. The coordinator then starts `agy --dangerously-skip-perm
 
 agy also asks once per directory it starts in whether you trust it: the repository root, and each worktree a developer run is restarted in. No flag skips that question, and the coordinator never answers it. The coordinator names the terminal it holds in its message to you.
 
+## Tips: a quieter, less blocked interactive agy
+
+ATeam does not write agy's own settings: they are per user, in `~/.gemini/antigravity-cli/settings.json`, and they decide what a session may run (see *What the host governs*). These are settings you can choose for an interactive session. They were checked against agy 1.5.23 and draw on [this post](https://wezzard.com/post/2026/11/making-antigravity-cli-usable-7276/), written for 1.5.10. Back up the file first, and keep any keys you already have, such as `model` and `trustedWorkspaces`:
+
+```json
+{
+  "showTips": false,
+  "enableTerminalSandbox": true,
+  "toolPermission": "proceed-in-sandbox",
+  "permissions": {
+    "allow": [
+      "command(ateam)", "command(git)", "command(gh)", "command(go)",
+      "command(task)", "command(hc)",
+      "read_file(/Users/<you>/.config/gh)"
+    ]
+  },
+  "trustedWorkspaces": ["/path/to/your/repo"]
+}
+```
+
+- `showTips: false` removes the rotating tips under the spinner. To hide the startup logo and the account email in the header, add `export AGY_CLI_HIDE_LOGO=1` and `export AGY_CLI_HIDE_ACCOUNT_INFO=1` to your shell profile. Leave `verbosity` at its default: `high` shows every tool call and thought in full.
+- `proceed-in-sandbox` runs, without asking, every command that stays inside agy's sandbox, and asks only when a command tries to leave it. The default, `request-review`, stops before every file write.
+- A `command(<prefix>)` rule allows every command that starts with that prefix: `command(git)` also allows `git push`. Keep the list to the tools you would approve anyway. Never use `command(*)`, and do not use `"always-proceed"` or `--dangerously-skip-permissions` outside a throwaway machine. Unattended coordinator runs have their own opt-in (*Unattended agy runs started by a coordinator* above).
+- `read_file(<absolute path>)` takes an absolute path, not `~`. Allowing `~/.config/gh` may let `gh` read its config inside the sandbox; this is unverified, and `hc`'s socket stays blocked (#539).
+- Adding the repository to `trustedWorkspaces` answers the trust question for the root. Each new worktree may still ask once.
+
 ## Optional model review
 
 Initialization installs the canonical architect, developer, reviewer, coordinator, and judge contracts (`.agents/contracts/{architect,developer,reviewer,coordinator,judge}.md`) but leaves model policy unconfigured (`.agents/review-policy.json` routes only `developer` and `reviewer`; this repository's role catalog and default tiers live in [ADR 0003](adr/0003-roles-and-routes.md)). To adopt the stronger-reviewer gate:
