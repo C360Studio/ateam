@@ -1,0 +1,2 @@
+description = "Get a forge ready for the coordinator: milestones, issues, Order:, After: and Depends on: lines; writes only after the owner's yes."
+prompt = "Read .agents/skills/prepare/SKILL.md fully and follow the canonical prepare workflow."
