@@ -76,8 +76,8 @@ const decisionsHeading = "## Decisions you are making by approving"
 // minDecisionWords is the fewest words a decision bullet carries outside code spans and numbers before spec:check warns.
 const minDecisionWords = 5
 
-// maxRequirementChars matches OpenSpec's MAX_REQUIREMENT_TEXT_LENGTH, so a delta Requirement warns here, while
-// the change is open, exactly when it would fail strict validation after archive.
+// maxRequirementChars matches OpenSpec's MAX_REQUIREMENT_TEXT_LENGTH. A delta Requirement over it fails spec:check while
+// the change is open, because OpenSpec skips MODIFIED text at change time and refuses it after archive (#556).
 const maxRequirementChars = 500
 
 // maxScenarioStepWords is the longest scenario step (a WHEN/THEN/AND line) before spec:check warns.
@@ -132,44 +132,43 @@ func plainWords(s string) int {
 	return n
 }
 
-// deltaLengthWarnings returns a warning for each ADDED or MODIFIED Requirement over maxRequirementChars and
-// each scenario step over maxScenarioStepWords in the change's spec deltas.
-func deltaLengthWarnings(root, change string) ([]string, error) {
+// deltaLengthFindings returns a failure for each ADDED or MODIFIED Requirement over maxRequirementChars and a
+// warning for each scenario step over maxScenarioStepWords in the change's spec deltas.
+func deltaLengthFindings(root, change string) (failures, warnings []string, err error) {
 	paths, err := filepath.Glob(filepath.Join(root, "openspec", "changes", change, "specs", "*", "spec.md"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Strings(paths)
-	var out []string
 	for _, abs := range paths {
 		rel, err := filepath.Rel(root, abs)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rel = filepath.ToSlash(rel)
 		data, err := os.ReadFile(abs)
 		if err != nil {
-			return nil, fmt.Errorf("cannot read %s", rel)
+			return nil, nil, fmt.Errorf("cannot read %s", rel)
 		}
-		sp, err := ParseSpecMarkdown(filepath.Base(filepath.Dir(abs)), rel, data)
+		sp, blocks, err := parseSpecBlocks(filepath.Base(filepath.Dir(abs)), rel, data)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		for _, req := range sp.Requirements {
+		for i, req := range sp.Requirements {
 			// shortcut: counts runes where OpenSpec counts UTF-16 units; they differ only past the BMP, when an emoji-heavy Requirement appears.
-			if n := utf8.RuneCountInString(req.Statement); n > maxRequirementChars {
-				out = append(out, fmt.Sprintf("warning: %s: Requirement %q is %d characters, over the limit of %d; move detail into scenarios or split it", rel, req.Name, n, maxRequirementChars))
+			if n := utf8.RuneCountInString(requirementBody(blocks[i])); n > maxRequirementChars {
+				failures = append(failures, fmt.Sprintf("%s: Requirement %q is %d characters, over the limit of %d; OpenSpec refuses it after archive, so move detail into scenarios or split it", rel, req.Name, n, maxRequirementChars))
 			}
 			for _, sc := range req.Scenarios {
 				for _, step := range sc.Steps {
 					if n := len(strings.Fields(step)); n > maxScenarioStepWords {
-						out = append(out, fmt.Sprintf("warning: %s: Requirement %q scenario %q has a %d-word step, over the limit of %d", rel, req.Name, sc.Name, n, maxScenarioStepWords))
+						warnings = append(warnings, fmt.Sprintf("warning: %s: Requirement %q scenario %q has a %d-word step, over the limit of %d", rel, req.Name, sc.Name, n, maxScenarioStepWords))
 					}
 				}
 			}
 		}
 	}
-	return out, nil
+	return failures, warnings, nil
 }
 
 // ParseProposal returns the first `Approved-by:` header value outside code fences and the
@@ -706,16 +705,22 @@ func CheckOpenSpec(ctx context.Context, root string) (string, int, error) {
 	if missingDecisions(changes, &out) {
 		return out.String(), 1, fmt.Errorf("missing decisions section")
 	}
+	tooLong := false
 	for _, ch := range changes {
-		if err := reviewabilityWarnings(root, ch, &out); err != nil {
+		failed, err := reviewabilityFindings(root, ch, &out)
+		if err != nil {
 			return out.String(), 2, err
 		}
+		tooLong = tooLong || failed
 		if ch.proposalLines > maxProposalLines {
 			fmt.Fprintf(&out, "warning: openspec/changes/%s/proposal.md has %d lines, over the one-page limit of %d; move detail to tasks.md or design.md\n", ch.Name, ch.proposalLines, maxProposalLines)
 		}
 		if ch.designLines > maxDesignLines {
 			fmt.Fprintf(&out, "warning: openspec/changes/%s/design.md has %d lines, over the limit of %d; cut to the decisions the owner must approve\n", ch.Name, ch.designLines, maxDesignLines)
 		}
+	}
+	if tooLong {
+		return out.String(), 1, fmt.Errorf("delta Requirement over %d characters", maxRequirementChars)
 	}
 	if strictSkipped {
 		out.WriteString("openspec: strict validation skipped (openspec not found in node_modules/.bin or on PATH; run npm ci at the repository root or install @fission-ai/openspec)\n")
@@ -746,33 +751,105 @@ func missingDecisions(changes []OpenSpecChange, out *strings.Builder) bool {
 	return failed
 }
 
-// reviewabilityWarnings writes the change's decision-bullet and delta-length warnings.
-func reviewabilityWarnings(root string, ch OpenSpecChange, out *strings.Builder) error {
+// reviewabilityFindings writes the change's decision-bullet and delta-length findings and reports whether a delta
+// Requirement is over the length limit.
+func reviewabilityFindings(root string, ch OpenSpecChange, out *strings.Builder) (bool, error) {
 	for _, d := range ch.decisions {
 		if plainWords(d) < minDecisionWords {
 			fmt.Fprintf(out, "warning: openspec/changes/%s/proposal.md: decision %q has fewer than %d plain words; say what changes for the user, not only names or numbers\n", ch.Name, d, minDecisionWords)
 		}
 	}
-	warnings, err := deltaLengthWarnings(root, ch.Name)
+	failures, warnings, err := deltaLengthFindings(root, ch.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
-	for _, w := range warnings {
-		out.WriteString(w + "\n")
+	for _, line := range append(failures, warnings...) {
+		out.WriteString(line + "\n")
 	}
-	return nil
+	return len(failures) > 0, nil
+}
+
+// openspecMetadataLine and openspecHeaderLine are OpenSpec's METADATA_LINE and HEADER_LINE
+// (dist/core/parsers/requirement-text.js, 1.14.3).
+var (
+	openspecMetadataLine = regexp.MustCompile(`^\*\*[^*]+\*\*:`)
+	openspecHeaderLine   = regexp.MustCompile(`^#{1,6}\s`)
+)
+
+// openspecFenceMask marks each line inside a fenced code block, its opening and closing lines included, as
+// OpenSpec's buildCodeFenceMask does: three or more backticks or tildes after any indentation open a fence, and
+// only a line holding nothing but a run of the same character at least as long closes it.
+func openspecFenceMask(lines []string) []bool {
+	mask := make([]bool, len(lines))
+	var marker byte
+	length := 0
+	for i, line := range lines {
+		trimmed := strings.TrimLeftFunc(line, unicode.IsSpace)
+		n := 0
+		for n < len(trimmed) && (trimmed[n] == '`' || trimmed[n] == '~') && trimmed[n] == trimmed[0] {
+			n++
+		}
+		if marker == 0 {
+			if n >= 3 {
+				marker, length, mask[i] = trimmed[0], n, true
+			}
+			continue
+		}
+		mask[i] = true
+		if n >= length && trimmed[0] == marker && strings.TrimSpace(trimmed[n:]) == "" {
+			marker = 0
+		}
+	}
+	return mask
+}
+
+// requirementBody returns the Requirement text OpenSpec measures against its length limit, from the lines after
+// the `### Requirement:` header, as its extractRequirementBody does: lines up to the first header outside a code
+// fence, without blank or fenced lines, and without `**Name**:` metadata lines unless they are the whole body.
+func requirementBody(lines []string) string {
+	fenced := openspecFenceMask(lines)
+	var captured, metadata []string
+	for i, line := range lines {
+		if fenced[i] {
+			continue
+		}
+		if openspecHeaderLine.MatchString(line) {
+			break
+		}
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case trimmed == "":
+		case openspecMetadataLine.MatchString(trimmed):
+			metadata = append(metadata, trimmed)
+		default:
+			captured = append(captured, trimmed)
+		}
+	}
+	if len(captured) > 0 {
+		return strings.Join(captured, "\n")
+	}
+	return strings.Join(metadata, "\n")
 }
 
 // ParseSpecMarkdown parses a canonical openspec/specs/<name>/spec.md file into Purpose, Requirements, and Scenarios.
 func ParseSpecMarkdown(specName, relPath string, data []byte) (OpenSpecSpec, error) {
+	spec, _, err := parseSpecBlocks(specName, relPath, data)
+	return spec, err
+}
+
+// parseSpecBlocks is ParseSpecMarkdown that also returns, for each Requirement, the raw lines after its header up to
+// the next Requirement or `## ` section. A heading inside a code fence is text, as it is to OpenSpec.
+func parseSpecBlocks(specName, relPath string, data []byte) (OpenSpecSpec, [][]string, error) {
 	if !utf8.Valid(data) {
-		return OpenSpecSpec{}, fmt.Errorf("cannot read %s: invalid UTF-8", relPath)
+		return OpenSpecSpec{}, nil, fmt.Errorf("cannot read %s: invalid UTF-8", relPath)
 	}
 	spec := OpenSpecSpec{
 		Name: specName,
 		Path: relPath,
 	}
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	fenced := openspecFenceMask(lines)
+	var blocks [][]string
 	section := ""
 	var purposeLines []string
 	var curReq *OpenSpecRequirement
@@ -793,9 +870,9 @@ func ParseSpecMarkdown(specName, relPath string, data []byte) (OpenSpecSpec, err
 		}
 	}
 
-	for _, raw := range lines {
+	for i, raw := range lines {
 		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "## ") {
+		if !fenced[i] && strings.HasPrefix(trimmed, "## ") {
 			flushReq()
 			heading := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
 			switch {
@@ -818,8 +895,9 @@ func ParseSpecMarkdown(specName, relPath string, data []byte) (OpenSpecSpec, err
 		if section != "requirements" {
 			continue
 		}
-		if strings.HasPrefix(trimmed, "### ") {
+		if !fenced[i] && strings.HasPrefix(trimmed, "### ") {
 			flushReq()
+			blocks = append(blocks, nil)
 			reqTitle := strings.TrimSpace(strings.TrimPrefix(trimmed, "### "))
 			reqTitle = strings.TrimSpace(strings.TrimPrefix(reqTitle, "Requirement:"))
 			curReq = &OpenSpecRequirement{
@@ -829,7 +907,10 @@ func ParseSpecMarkdown(specName, relPath string, data []byte) (OpenSpecSpec, err
 			}
 			continue
 		}
-		if strings.HasPrefix(trimmed, "#### ") && curReq != nil {
+		if curReq != nil {
+			blocks[len(blocks)-1] = append(blocks[len(blocks)-1], raw)
+		}
+		if !fenced[i] && strings.HasPrefix(trimmed, "#### ") && curReq != nil {
 			flushScenario()
 			scenTitle := strings.TrimSpace(strings.TrimPrefix(trimmed, "#### "))
 			scenTitle = strings.TrimSpace(strings.TrimPrefix(scenTitle, "Scenario:"))
@@ -854,7 +935,7 @@ func ParseSpecMarkdown(specName, relPath string, data []byte) (OpenSpecSpec, err
 	}
 	flushReq()
 	spec.Purpose = strings.Join(purposeLines, " ")
-	return spec, nil
+	return spec, blocks, nil
 }
 
 // ScanOpenSpecSpecs scans openspec/specs/*/spec.md in deterministic order.
