@@ -1,5 +1,5 @@
 # Proposal: gate-draft-findings-605
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:ed6362a0e824
 
 ## Track
 
