@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 Archive this change after the approving review record.
+- [x] 3.1 Archive this change after the approving review record. Evidence: approving record by codex (gpt-6-astra, medium) at e04ac5c, PR #629.
