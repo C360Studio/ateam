@@ -172,6 +172,12 @@ func defaultBranchLabel(configured string) string {
 	return fallbackDefaultBranches[0]
 }
 
+// IsDefaultBranchAt reports whether branch is the default branch root's .agents/ateam.json configures, else main
+// or master. The hook reads the file, not the cache, which a checkout no command has refreshed yet lacks (#547).
+func IsDefaultBranchAt(root, branch string) bool {
+	return isDefaultBranchName(settingsOrDefault(root).DefaultBranch, branch)
+}
+
 // IsDefaultBranch reports whether branch is st's default branch (configured, else main or master).
 func (st *State) IsDefaultBranch(branch string) bool { return st.isDefaultBranch(branch) }
 

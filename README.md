@@ -76,7 +76,7 @@ Run these in the repository you want agents to work in. A repository that alread
    ateam init
    ```
 
-   It writes `AGENTS.md`, `CLAUDE.md`, `.agents/` (protocol, rules index, seven skills, five role contracts), the hook, MCP, and compaction settings for each agent CLI, and `openspec/`. Existing client configuration is kept, even with `--force`. It writes no `Taskfile.yml`; [`.agents/README.md`](.agents/README.md) maps every file to its agent.
+   It writes `AGENTS.md`, `CLAUDE.md`, `.agents/` (protocol, rules index, eight skills, five role contracts), the hook, MCP, and compaction settings for each agent CLI, and `openspec/`. Existing client configuration is kept, even with `--force`. It writes no `Taskfile.yml`; [`.agents/README.md`](.agents/README.md) maps every file to its agent.
 
 2. **Add a `verify` target.** The shipped skills and protocol run `task verify`, and `ateam doctor --check` fails without one. Put your own checks in `Taskfile.yml`:
 

@@ -144,6 +144,11 @@ func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 		cmd.Dir = root
 		cmd.Stdin = strings.NewReader(vitestScanner)
 		out, err := cmd.Output()
+		// A fresh worktree has no ui/node_modules, and node's own error ends in a bare exit status (#547).
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "Cannot find module 'typescript'") {
+			return nil, fmt.Errorf("scan Vitest tests: typescript is not installed for ui/: run npm ci in ui/ (or task ui:install)")
+		}
 		if err != nil {
 			return nil, fmt.Errorf("scan Vitest tests (requires node and ui/node_modules/typescript): %w", err)
 		}

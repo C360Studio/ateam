@@ -87,7 +87,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: OpenSpec queue and stray Hold detection
 
-`ateam state spec-queue` SHALL scan `openspec/changes/*/tasks.md` and report open-task holds (`Hold:`) and caveats (`WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`). `ateam state spec-check` SHALL fail with exit code 1 when any `Hold:` appears below a file's first `## ` heading outside every task block, or when an in-flight change's `Approved-by:` digest is stale, or exit code 2 when a `tasks.md` is unreadable or invalid UTF-8. Truncated caveat display text SHALL remain valid UTF-8.
+`ateam state spec-queue` SHALL scan `openspec/changes/*/tasks.md` and report open-task holds (`Hold:`) and caveats (`WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`). `ateam state spec-check` SHALL exit 1 on a `Hold:` below a file's first `## ` heading outside every task block, a stale in-flight `Approved-by:` digest, or an open task in a change archived since the base, and exit 2 on an unreadable or invalid-UTF-8 `tasks.md`. Truncated caveat text SHALL remain valid UTF-8.
 
 #### Scenario: Stray Hold below heading
 
@@ -131,6 +131,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** `ateam state spec-check` finds `node_modules/.bin/openspec` or `openspec` on `PATH` and `openspec validate --all --strict` exits 0
 - **THEN** it prints `openspec: strict ok (<resolved path>, <version>, <n> changes)`, where `<version>` is the first line of `openspec --version` or `version unknown`, and `<n>` counts the in-flight changes
 - **AND** when no validator is found it prints the skip notice and no `strict ok` line, and when validation fails it exits 1 with the validator's output and no `strict ok` line
+
+#### Scenario: Open task in a change archived since the base
+
+- **WHEN** the diff from the merge base of the base and `HEAD` adds `openspec/changes/archive/<dir>/tasks.md` with an open `- [ ]` task at line `<n>`
+- **THEN** `ateam state spec-check` prints `openspec/changes/archive/<dir>/tasks.md:<n>: open task in a change archived since <base>` and exits 1
+- **AND** a `- [~]` task, a `tasks.md` already archived at the merge base, and an archive the diff deletes are not checked, and with no resolvable base it prints `archived tasks: not checked` and the check does not fail
 
 ### Requirement: Dual-forge GitHub and Gitea state sync
 
@@ -504,7 +510,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 #### Scenario: Review strength and known-flake merge check
 
 - **WHEN** `scripts/merge-check.sh` runs for a pull request or a `main` push
-- **THEN** it checks the active `main` ruleset for `Required` (`strict_required_status_checks_policy=true`), treats any path under `openspec/` not ending in `.md`, `.yml`, `.yaml`, or `.json` (such as `.py`, `.sh`, `.go`, `.lock`, or executables) as code, requires non-draft code PRs to carry one `implemented-by:` and one `reviewed-by:` line each naming an agent (`claude`, `codex`, `gemini`) and its model in parentheses after the agent (several comma-separated on `implemented-by:`; a missing or blank model is a finding); once `.agents/review-policy.json` exists, each model is followed by its native effort (`claude (sonnet, medium, opus, high)`), the runs pass to `$ATEAM review compare` (default `ateam`; the CI job and `task merge:check` build it) whose findings, including a missing effort, are review findings and whose exit other than 0 or 1 is unavailable (exit 2), and the two lines must name different agents only when the policy sets `cross_provider: true`; verifies PR commit list completeness against the PR's `commits` count and `head.sha`, requires a PR comment review record (`reviewed-by: <agent>` or a `### Independent Cross-Agent Review` heading) designating a single full or short commit SHA in the PR's commit list, paginates commit file lists (failing closed on truncated pages or the 3,000-file ceiling) to allow later commits after the latest recorded commit only when each is a merge of `main` touching none of the PR's changed files or a documents-only commit (failing any other later commit with `review record at <sha> is older than content commit <sha>; request re-review`), and blocks merges when any open `class:flake` issue is not closed by the pull request
+- **THEN** it checks the active `main` ruleset for `Required` (`strict_required_status_checks_policy=true`), treats any path under `openspec/` not ending in `.md`, `.yml`, `.yaml`, or `.json` (such as `.py`, `.sh`, `.go`, `.lock`, or executables) as code, requires non-draft code PRs to carry one `implemented-by:` and one `reviewed-by:` line each naming an agent (`claude`, `codex`, `gemini`) and its model in parentheses after the agent (several comma-separated on `implemented-by:`; a missing or blank model is a finding); once `.agents/review-policy.json` exists, each model is followed by its native effort (`claude (sonnet, medium, opus, high)`), the runs pass to `$ATEAM review compare` (default `ateam`; the CI job and `task merge:check` build it) whose findings, including a missing effort, are review findings and whose exit other than 0 or 1 is unavailable (exit 2), and the two lines must name different agents only when the policy sets `cross_provider: true`; verifies PR commit list completeness against the PR's `commits` count and `head.sha`, requires a PR comment review record (`reviewed-by: <agent>` or a `### Independent Cross-Agent Review` heading) designating a single full or short commit SHA in the PR's commit list, paginates commit file lists (failing closed on truncated pages or the 3,000-file ceiling) to allow later commits after the latest recorded commit only when each is a merge of `main` touching none of the PR's changed code files (a PR file it touches that is a document, such as the `openspec/specs/<capability>/spec.md` a later archive commit changes, does not count, as a documents-only commit would not) or a documents-only commit (failing any other later commit with `review record at <sha> is older than content commit <sha>; request re-review`), and blocks merges when any open `class:flake` issue is not closed by the pull request
 
 #### Scenario: Gate-file changes wait for the owner
 
@@ -549,6 +555,11 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 - **AND** a non-draft `opened` or `reopened`, a `ready_for_review`, and every `synchronize` while the pull request is not a draft run `Verify`, `Merge check`, `Required`, and `Gate files` against the head revision under their required names, and `push` to `main` still runs `Verify`
 - **AND** whenever `Required` runs for a non-draft revision it fails on any needed result other than `success`, including `skipped`
 - **AND** on Gitea, `.gitea/workflows/ci.yml` adds `edited` to its `pull_request` types and skips `Verify` on a WIP pull request under the same guard, as `.gitea/workflows/merge-check.yml` skips `Merge check`, with `required` under `if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)` and each skipped job renamed `<name> (draft, skipped)` as on GitHub, so a rerun of a WIP run, which re-evaluates its saved `draft=true` event, never posts under a required context; `.gitea/workflows/gate-files.yml` lists `edited`, as its GitHub twin does, runs under `if: ${{ !github.event.pull_request.draft || github.event.action == 'label_updated' || github.event.action == 'label_cleared' }}`, and keeps the name `Gate files` for those two actions; the existing `concurrency` rule cancels an in-flight WIP run when the pull request leaves WIP; and this needs Gitea 28.x, as `docs/adoption.md` states, because older Gitea evaluates neither `name:` nor the compound `always()`
+
+#### Scenario: Archive after a clean main merge
+- **WHEN** on GitHub the commits after an approving record are a merge of `main` that brought in another change's edit to `openspec/specs/harness/spec.md`, then a documents-only archive commit that also changes that file, so it is a PR file at the head
+- **THEN** `Merge check` keeps the record and names no content commit
+- **AND** a merge of `main` that touches a PR file outside the documents, such as a `.go` file or `.agents/contracts/developer.md`, still fails with `review record at <sha> is older than content commit <sha>; request re-review`
 
 ### Requirement: MCP process attribution
 
@@ -601,11 +612,11 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 
 ### Requirement: Adopter skills and adapter aliases
 
-`ateam doctor` SHALL apply its canonical-skill checks only to the seven skills ateam generates (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`, `coordinate`), and SHALL check other skills and adapters only for links that resolve.
+`ateam doctor` SHALL apply its canonical-skill checks only to the eight skills ateam generates (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`, `coordinate`, `prepare`), and SHALL check other skills and adapters only for links that resolve.
 
 #### Scenario: Adopter skill
 
-- **WHEN** `.agents/skills/` holds a skill that is not one of the seven canonical skills and that no canonical adapter aliases
+- **WHEN** `.agents/skills/` holds a skill that is not one of the eight canonical skills and that no canonical adapter aliases
 - **THEN** doctor requires no numbered heading, procedure markers, adapters, line cap or checkbox rule for it, and lists it under `adopter_skills` in its JSON output (an empty list when there is none)
 
 #### Scenario: Dangling adapter link
@@ -1115,9 +1126,9 @@ When `.agents/hosts/<host>.toml` exists for the detected host, ateam SHALL read 
 - **AND** when the record names another sha it is `pending`, and with no record nothing is posted
 
 #### Scenario: Only documents or main merges after the record
-- **WHEN** on GitHub every commit after the record's sha is a non-merge commit changing documents only, or a merge of `main` touching none of the PR's files, as `task merge:check` allows
+- **WHEN** on GitHub every commit after the record's sha is a non-merge commit changing documents only, or a merge of `main` touching none of the PR's code files, as `task merge:check` allows
 - **THEN** `ateam/review-record` on the head carries the record's verdict state and names the record's sha
-- **AND** a code commit, a merge touching a PR file, a commit missing from the checkout, or any later commit on Gitea leaves it `pending` behind head
+- **AND** a code commit, a merge touching a PR code file, a commit missing from the checkout, or any later commit on Gitea leaves it `pending` behind head
 
 #### Scenario: Reviewer notify
 - **WHEN** a reviewer runs `ateam review notify --record <file>` with commit statuses enabled
@@ -1346,7 +1357,7 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 ### Requirement: Proposal decisions section and spec text length
 
-`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL warn on a bullet with fewer than 5 words outside code spans and numbers, a delta Requirement body over 500 characters, and a scenario step over 60 words.
+`ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL fail on a delta Requirement body over 500 characters, measured as OpenSpec measures it, and SHALL warn on a bullet with fewer than 5 words outside code spans and numbers and on a scenario step over 60 words.
 
 #### Scenario: Missing decisions section on the design track
 
@@ -1366,9 +1377,11 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 #### Scenario: Long delta Requirement or scenario step
 
-- **WHEN** an ADDED or MODIFIED Requirement body in an open change is 501 characters, or a scenario step has 61 words
-- **THEN** `ateam state spec-check` prints a warning naming the spec file and Requirement, and still exits 0
-- **AND** at 500 characters and 60 words it prints no such warning
+- **WHEN** an ADDED or MODIFIED Requirement body in an open change is 501 characters
+- **THEN** `ateam state spec-check` names the spec file, the Requirement and its length, and exits 1
+- **AND** a 61-word scenario step draws a warning naming the spec file, Requirement and scenario, and the run still exits 0
+- **AND** at 500 characters and 60 words, or in a REMOVED section, it reports nothing
+- **AND** a fenced code block, or a `**Name**:` metadata line beside other body text, does not count toward the 500, and a heading inside a fence neither ends the body nor starts a Requirement
 
 ### Requirement: Design-track trigger paths
 
@@ -1498,7 +1511,8 @@ Session-start SHALL decide whether another writer is active from the cached writ
 #### Scenario: Developer handoffs surface what the owner must see
 
 - **WHEN** a developer run hands off or rewrites its pull request body
-- **THEN** the shipped developer contract puts owner-owed actions in the handoff Goal, names the track with the reason for `quick`, states a gate-file claim only as the line `scripts/gate-files.sh` printed, and keeps any `owner-prompts:` line unchanged
+- **THEN** the shipped developer contract puts owner-owed actions in the handoff Goal, names the track with the reason for `quick`, states a gate-file claim only as the line `scripts/gate-files.sh` printed or, in a repository without that script, as its absence at the commit named, and keeps any `owner-prompts:` line unchanged
+- **AND** the shipped protocol defines a gate file as a path the repository's `scripts/gate-files.sh` matches, behind a required `Gate files` check, so a repository without that script has no gate files, no `Gate files` check to wait on and no `gate-change-approved` to ask for
 - **AND** the shipped `coordinate` skill's owner message lists those owed actions and repeats each proposal's track
 
 #### Scenario: Wake-up reasons cover every developer signal
@@ -1518,7 +1532,8 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 - **WHEN** the shipped `coordinate` skill starts a developer or judge run under the herdr app
 - **THEN** it starts it with `hc run --bg --json --outlive-parent`, a `--name` unique to the launch (`dev-<n>-<S>` or `judge-<n>-<S>`, `<S>` the launch's unix seconds), `--label role=developer` or `role=judge` and `--label issue=<n>`
-- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, without `env ATEAM_ROLE=review`, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
+- **AND** it passes the model and effort flags `herdr.toml` `[launch]` gives that agent's reviewer, with the prompt last, then reads the terminal to confirm the task arrived; the run outlives the coordinator while staying its child
+- **AND** a developer run starts without `env ATEAM_ROLE=review`, a judge run starts with it so its hooks take no writer lease, and a proposal judge starts with `--cwd` the developer's worktree, which its prompt also names
 - **AND** a claude run gets no permission flag, and the shipped developer contract hands off as `blocked` an action its host refuses, never retrying it
 
 #### Scenario: Unattended agy runs need the owner's per-machine opt-in
@@ -1549,7 +1564,7 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 ### Requirement: Judge approvals under the hold-my-beer opt-in
 
-A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents/review-policy.json` sets `hold_my_beer: true`. It SHALL bind to the same digest as `Approved-by:`, which leaves both lines out, and SHALL never be shown as the owner's. While the opt-in is off, `spec-check` SHALL fail a filled `Judged-by:`.
+A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents/review-policy.json` sets `hold_my_beer: true`. It SHALL bind to the same digest as `Approved-by:`, which leaves both lines out, and SHALL never be shown as the owner's. While the opt-in is off, `spec-check` SHALL fail a filled `Judged-by:`. With Ponytail mode on, the shipped judge contract SHALL approve a design only when it is the simplest correct one.
 
 #### Scenario: Judged approval with the opt-in on
 
@@ -1570,6 +1585,13 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 
 - **WHEN** a code pull request touches a change whose `proposal.md` has an empty `Approved-by:` and a filled `Judged-by:`
 - **THEN** the merge check notes that the change was judged by the named agent, not owner-reviewed, and its exit status is unchanged
+
+#### Scenario: Init ships the simplicity question
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** `.agents/contracts/judge.md` tells a judge, when `ateam state mode` reports `on`, to answer for a proposal, design question or developer's question both whether it is correct and whether it is the simplest correct design, walking the Ponytail decision ladder in `AGENTS.md` for each decision
+- **AND** to name each mechanism no binding rule, owner ruling or accepted design requires, with replacement wording that removes it, and to write no `Judged-by:` line while one remains
+- **AND** to ask first whether a mechanism needs to exist when earlier rulings on the same change argued its details
 
 ### Requirement: Doctor checks the verify target
 `ateam doctor` SHALL add a violation when the repository root has no `Taskfile.yml`, or has one whose task list, as `ateam task` discovers it, names no `verify` task, because the shipped skills and protocol run `task verify` by name.
@@ -1645,7 +1667,7 @@ On GitHub Actions, `ateam review gate` SHALL treat `pull_request_target` as a pu
 
 ### Requirement: Coordinator merge plan
 
-The shipped `coordinate` skill SHALL merge coordinated pull requests in the order they hand off `ready`, a pull request touching a gate file last, and SHALL release one approved pull request at a time. It SHALL request review of a pull request sharing a changed file with an earlier one only after that one has merged. The shipped developer contract SHALL arm auto-merge on a coordinated pull request only on the coordinator's message.
+The shipped `coordinate` skill SHALL merge coordinated pull requests in the order they hand off `ready`, a pull request touching a gate file last until its release and first from then until it merges, and SHALL release one approved pull request at a time. It SHALL request review of a pull request sharing a changed file with an earlier one only after that one has merged. The shipped developer contract SHALL arm auto-merge on a coordinated pull request only on the coordinator's message.
 
 #### Scenario: Units sharing a file are reviewed in turn
 
@@ -1660,7 +1682,8 @@ The shipped `coordinate` skill SHALL merge coordinated pull requests in the orde
 #### Scenario: A gate-file pull request goes last
 
 - **WHEN** an approved coordinated pull request touches a gate file
-- **THEN** the shipped `coordinate` skill releases it only when no other approved pull request waits, and releases no other while it waits for the owner's approval
+- **THEN** the shipped `coordinate` skill releases it only once it is the first approved pull request in the order, and asks the owner for its approval only after its developer has merged `main` and handed off naming its live head
+- **AND WHEN** another pull request is approved while the released gate-file pull request waits for that approval, the skill releases the other one only after the gate-file pull request has merged
 
 #### Scenario: A mid-run scope change reaches the owner
 
@@ -1741,7 +1764,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 ### Requirement: Milestone-scoped next issue
 
-`ateam state next --milestone <title>` SHALL apply the next-issue rules to the open milestone with that title, compared case-insensitively, whatever any `After:` line says. It SHALL name nothing, with the reason `milestone has no order`, when that milestone has open issues and no `Order:` line. Any argument `next` does not define SHALL exit 2 with usage on stderr.
+`ateam state next --milestone <value>` SHALL apply the next-issue rules, whatever any `After:` line says, to the open milestone titled `<value>`, compared case-insensitively, or else to the one whose title starts with `<value>` and a space. When none or several match, it SHALL name no issue and exit 1. It SHALL name nothing, with the reason `milestone has no order`, when that milestone has open issues and no `Order:` line. Any argument `next` does not define SHALL exit 2 with usage on stderr.
 
 #### Scenario: A named milestone is walked on its own
 
@@ -1758,6 +1781,26 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 - **WHEN** `ateam state next --bogus` or `ateam state next extra` runs
 - **THEN** it exits 2 with usage on stderr and prints no next issue, while `--help` prints usage and exits 0
 
+#### Scenario: A unique title prefix resolves
+
+- **WHEN** the open milestones are `v0.4.13 Review` and `v0.4.1 fixes` and `ateam state next --milestone v0.4.13` runs
+- **THEN** it prints `milestone: v0.4.13 Review` and walks that milestone, and `--milestone v0.4.1` resolves to `v0.4.1 fixes` only
+
+#### Scenario: An unknown milestone is an error
+
+- **WHEN** no open milestone's title is `nope` or starts with `nope ` and `ateam state next --milestone nope` runs
+- **THEN** it prints `next: none (no such milestone: nope)` and exits 1
+
+#### Scenario: An ambiguous prefix is an error
+
+- **WHEN** the open milestones are `v1 a` and `v1 b` and `ateam state next --milestone v1` runs
+- **THEN** it prints a reason starting `ambiguous milestone: v1` that names both titles, and exits 1
+
+#### Scenario: An open milestone with no open issue
+
+- **WHEN** the synced open-milestones list holds `A` and no open issue is in `A`, and `ateam state next --milestone A` runs
+- **THEN** it prints `next: none (no open issue in milestone)` and exits 0
+
 ### Requirement: Named milestone routing in coordinate and judge
 
 `ateam init` SHALL ship a coordinator contract and `coordinate` skill that, when the owner names a milestone, run `ateam state next --milestone <title>` and route `milestone has no order` as a milestone-order gate that takes precedence over stopping when `next` names nothing. It SHALL ship a judge contract that writes `Compare: not applicable` only for a ruling on no implementing run, and that edits `After:` lines after an order edit only where its question and evidence establish the precedence.
@@ -1771,3 +1814,43 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** `ateam init` runs in an empty directory
 - **THEN** `.agents/contracts/judge.md` names `Compare: not applicable (no run ruled on)` for a ruling on no implementing run, a successful `ateam state sync` before reading `ateam state next` after an `Order:` edit, `After:` edits only where the question and its evidence establish the precedence, and "cannot decide" for an ordering they do not establish
+
+### Requirement: Default-branch checkout writes no writer lease
+`ateam hook` SHALL NOT write or refresh the writer lease on `session-start`, `before-prompt`, or `turn-end` while the checkout is on the default branch (`default_branch` from `.agents/ateam.json`, else `main` or `master`), and SHALL otherwise behave as for any session. A checkout on any other branch, or detached, SHALL keep today's lease behavior.
+
+#### Scenario: Session starts in the main checkout and moves to its worktree
+- **WHEN** a session runs session-start, before-prompt, and turn-end in a checkout on `main`, then before-prompt in a linked worktree on `claude/topic`
+- **THEN** the main checkout has no `.ateam/writer.json` written by that session, and the worktree's lease names the session
+
+#### Scenario: Existing lease on the default branch is left alone
+- **WHEN** a default-branch checkout already holds a writer lease and a session runs the three events there
+- **THEN** the lease file is byte-for-byte unchanged
+
+#### Scenario: Feature branch and detached checkout
+- **WHEN** a session runs session-start on a feature branch or a detached checkout with no competing writer
+- **THEN** it writes the writer lease as before
+
+### Requirement: BLOCKED caveat comes only from a Hold line
+`ateam state spec-queue` SHALL report an open task as `BLOCKED` only through a `Hold:` line whose leading token is not `HALT`, `RED`, or `OPEN-Q`. The words `blocked`, `blocking`, or `hold` in a task's own text SHALL add no caveat. The `HALT`, `RED`, `WONTDO`, and `OPEN-Q` word rules SHALL stay unchanged.
+
+#### Scenario: Prose mention of blocked
+- **WHEN** an open task's first line reads `- [ ] 2.1 Unblock the queue when #12 is no longer blocked`
+- **THEN** spec-queue reports no caveat for that task
+
+#### Scenario: Hold line still blocks
+- **WHEN** an open task carries `Hold: waiting on #12`
+- **THEN** spec-queue reports one `BLOCKED` caveat for that task
+
+### Requirement: Prepare skill
+
+`ateam init` SHALL write a canonical `prepare` skill with Claude and Gemini adapters. The skill SHALL ask only what it cannot read from the repository or forge, with two to four choices and one recommended; SHALL write no milestone, issue, order, dependency or label change before the owner approves one whole draft; and SHALL then record the approval as a dated `Owner decision` and run `ateam state queue-check` and `ateam state next --milestone` for each prepared milestone.
+
+#### Scenario: Init writes the prepare skill
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** it writes `.agents/skills/prepare/SKILL.md`, `.claude/skills/prepare/SKILL.md` and `.gemini/commands/prepare.toml`, and `ateam doctor --check` applies the canonical-skill checks to `prepare`
+
+#### Scenario: The shipped skill writes only after approval
+
+- **WHEN** `ateam init` writes `.agents/skills/prepare/SKILL.md`
+- **THEN** it names one draft approved once before any forge write, the `Owner decision` record, `ateam state queue-check` and `ateam state next --milestone`, and `ateam doctor --check` fails once `ateam state queue-check` or `Owner decision` is removed from it
