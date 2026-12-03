@@ -201,19 +201,22 @@ func TestGateFilesCheck(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
+// spec: harness / Merge gate judges only the default branch
 func TestGateFilesWorkflowTrigger(t *testing.T) {
 	// #360: the gate-files workflow runs on pull_request, never pull_request_target,
 	// which GitHub's default event policy blocks in public repositories; it checks
 	// out no head ref and holds no write permission, and the merge-check job still
 	// builds and runs from the base commit (#140). #143: the Gitea twins hold to the same.
 	// #466: both list edited, so retargeting a pull request's base reruns the check.
+	// #604: both run for the default branch only, so no pass earned on another
+	// base stands at the head after a retarget to main.
 	for _, forge := range []string{".github", ".gitea"} {
 		data, err := os.ReadFile(filepath.Join(repoRoot(t), forge, "workflows", "gate-files.yml"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		wf := string(data)
-		for _, want := range []string{"\non:\n  pull_request:\n", "    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]\n", "runs-on: ubuntu-24.04", "persist-credentials: false", "run: scripts/gate-files.sh \"$PR_NUMBER\"", "  contents: read\n  pull-requests: read\n"} {
+		for _, want := range []string{"\non:\n  pull_request:\n", "\n    branches: [main]\n", "    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]\n", "runs-on: ubuntu-24.04", "persist-credentials: false", "run: scripts/gate-files.sh \"$PR_NUMBER\"", "  contents: read\n  pull-requests: read\n"} {
 			if !strings.Contains(wf, want) {
 				t.Fatalf("%s gate-files.yml lacks %q", forge, want)
 			}

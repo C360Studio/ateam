@@ -10,6 +10,9 @@ name: Gate files
 # a skipped job under that name counts as passing, so it is review's to catch. The pull request's state is read through the API only.
 on:
   pull_request:
+    # The default branch only (#604): a pass earned on another base would
+    # stand at the head after a retarget to main until the edited rerun ends.
+    branches: [main]
     # edited: retargeting a pull request's base changes its file list but not
     # its head, so the check must run again (#466).
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
