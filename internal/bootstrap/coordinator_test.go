@@ -198,8 +198,47 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 			"Never wait on every check, as `gh pr checks <n> --watch` does: ateam's informational `ateam/*` statuses, such as `ateam/review-record`, can stay `pending` until after your `ready` handoff, so that wait may never end.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
-			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`;",
+			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`, which exits 8 while a check is pending, not failed;",
 			"has not reported yet (the command lists only checks that have reported), message the developer run with that check and its state instead of requesting review. Otherwise run `ateam review request --return-to <your id> <pr>`",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range want {
+			if !strings.Contains(string(data), s) {
+				t.Errorf("shipped %s lacks %q", rel, s)
+			}
+		}
+	}
+}
+
+// spec: harness / Optional coordinator role
+// spec: harness / Durable shared state and five-field handoff
+func TestInitShipsDogfoodFrictionText(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the approved design dogfood-friction-547: D1 handoff corrections, D2 the claim command, D6
+	// gh pr checks exit 8.
+	for rel, want := range map[string][]string{
+		".agents/skills/handoff/SKILL.md": {
+			"To correct a handoff, run it again: the new comment supersedes the last one",
+			"`--no-post` (`post:false`) is for a local-only checkpoint, never a correction",
+		},
+		".agents/contracts/developer.md": {
+			"To correct a handoff, run `ateam state handoff` again: its new comment supersedes the last, and `--no-post` is never a correction.",
+			"It exits 8 while a check is still pending, which is not a failure.",
+		},
+		".agents/protocol.md": {
+			"`git worktree add --no-track -b <agent>/<topic> .worktrees/<agent>-<topic> origin/<default branch>`",
+			"push it the first time with `git push -u origin <agent>/<topic>`",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"create it from `main` with the protocol's Claim command (§ 2 step 2) and move there before anything else.",
+			"which exits 8 while a check is pending, not failed;",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
