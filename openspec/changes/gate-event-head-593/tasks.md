@@ -11,7 +11,7 @@
 - [x] 2.3 Workflows (premise `.github/workflows/gate-files.yml:42-46` and its Gitea twin): pass `github.event.pull_request.head.sha`; revert the `merge-check.yml` and `merge-check.sh` edits on both forges. Accept: `gatefiles_test.go` and `mergecheck_test.go` workflow-content assertions.
 - [x] 2.4 Developer contract and template (premise `.agents/contracts/developer.md`, `internal/bootstrap/review.go:37`): `scripts/gate-files.sh <pr> <pushed sha>`. Accept: `coordinator_test.go` strings and `ateam doctor --check` green.
 - [x] 2.5 `task mutate:check` dropping the head comparison in `gate.go` against 2.2's test, and the `cp` + SHA-256 mutation of the script against 2.1's test. Accept: `detection` both.
-- [ ] 2.6 `task verify`, `ateam doctor --check`, `ateam bench --selftest` green.
+- [x] 2.6 `task verify`, `ateam doctor --check`, `ateam bench --selftest` green.
 
 ## 3. Close
 
