@@ -1,5 +1,5 @@
 # Proposal: gate-instruction-docs-606
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:f0837fcaf9a4
 
 ## Track
 
