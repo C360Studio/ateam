@@ -197,10 +197,17 @@ func codexListHooks(ctx context.Context, cwd string) ([]codexHook, error) {
 	case <-ctx.Done():
 		r.err = ctx.Err()
 	}
-	// Closing stdin ends codex app-server; the context kills it if it does not.
+	// Closing stdin ends codex app-server (exit 0 in 0.172.0); the context kills it if it does not. A reply followed
+	// by a nonzero exit, or by a hang the deadline kills, is still a failed exchange (#552 D1, D4), so it falls back;
+	// Wait reports both, since it errors whenever the context cancelled the command.
 	_ = stdin.Close()
-	_ = cmd.Wait()
-	return r.hooks, r.err
+	if err := cmd.Wait(); r.err == nil && err != nil {
+		r.err = err
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.hooks, nil
 }
 
 // codexExchange writes the three JSON-RPC messages and reads replies, skipping notifications, until hooks/list's.
@@ -259,9 +266,11 @@ func codexExchange(w io.Writer, lines *bufio.Scanner, cwd string) ([]codexHook, 
 	if err != nil {
 		return nil, err
 	}
+	// Hooks is a pointer so an absent or null list reads as a changed protocol; only an explicit [] means codex
+	// lists no hooks (D3).
 	var listed struct {
 		Data []struct {
-			Hooks  []codexHook      `json:"hooks"`
+			Hooks  *[]codexHook     `json:"hooks"`
 			Errors []map[string]any `json:"errors"`
 		} `json:"data"`
 	}
@@ -274,10 +283,14 @@ func codexExchange(w io.Writer, lines *bufio.Scanner, cwd string) ([]codexHook, 
 	if len(listed.Data[0].Errors) > 0 {
 		return nil, fmt.Errorf("hooks/list reported %d errors", len(listed.Data[0].Errors))
 	}
-	for _, h := range listed.Data[0].Hooks {
+	if listed.Data[0].Hooks == nil {
+		return nil, errors.New("hooks/list reply has no hooks list")
+	}
+	hooks := *listed.Data[0].Hooks
+	for _, h := range hooks {
 		if h.Enabled == nil || h.TrustStatus == nil {
 			return nil, fmt.Errorf("hooks/list hook %q lacks enabled or trustStatus", h.Key)
 		}
 	}
-	return listed.Data[0].Hooks, nil
+	return hooks, nil
 }

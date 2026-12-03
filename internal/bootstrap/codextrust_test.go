@@ -194,6 +194,7 @@ printf '%s\n' '{"method":"remoteControl/status/changed","params":{"status":"disa
 read -r a; printf '%s\n' "$a" >> "$FAKE_CODEX_LOG"; read -r a; printf '%s\n' "$a" >> "$FAKE_CODEX_LOG"
 [ -s "$FAKE_CODEX_REPLY" ] || exit 3
 cat "$FAKE_CODEX_REPLY"
+case "$FAKE_CODEX_AFTER" in exit) exit 23 ;; hang) exec sleep 30 ;; esac
 cat > /dev/null
 `
 	}
@@ -228,7 +229,8 @@ func TestCodexHookTrustLive(t *testing.T) {
 		name         string
 		hooks        func(project, user string) string // the hooks/list reply line
 		hang, noPath bool
-		dropStop     bool // remove Stop from the checkout's .codex/hooks.json
+		after        string // FAKE_CODEX_AFTER: what the fake does once it has replied (exit 23, or hang)
+		dropStop     bool   // remove Stop from the checkout's .codex/hooks.json
 		wantStatus   string
 		wantWarnings func(project, user string) []string
 	}{
@@ -357,6 +359,17 @@ func TestCodexHookTrustLive(t *testing.T) {
 		{name: "hook without trustStatus", wantStatus: "trusted", hooks: func(p, _ string) string {
 			return reply(`{"key":"` + p + `:stop:0:0","eventName":"stop","command":"ateam hook --event turn-end --agent codex","enabled":true}`)
 		}},
+		{name: "hooks list absent", wantStatus: "trusted", hooks: func(string, string) string {
+			return `{"id":2,"result":{"data":[{"cwd":"x","warnings":[],"errors":[]}]}}` + "\n"
+		}},
+		{name: "hooks list null", wantStatus: "trusted", hooks: func(string, string) string {
+			return `{"id":2,"result":{"data":[{"cwd":"x","hooks":null,"warnings":[],"errors":[]}]}}` + "\n"
+		}},
+		// A reply that codex then fails to finish is a failed exchange: the empty list must not refuse.
+		{name: "codex exits nonzero after replying", after: "exit", wantStatus: "trusted", hooks: func(string, string) string { return reply() }},
+		{name: "codex hangs after replying", after: "hang", wantStatus: "trusted", hooks: func(string, string) string { return reply() }},
+		{name: "reply line not JSON", wantStatus: "trusted", hooks: func(string, string) string { return "hooks: none\n" }},
+		{name: "data not a list", wantStatus: "trusted", hooks: func(string, string) string { return `{"id":2,"result":{"data":{}}}` + "\n" }},
 		{name: "no directory answered", wantStatus: "trusted", hooks: func(string, string) string { return `{"id":2,"result":{"data":[]}}` + "\n" }},
 		{name: "codex exits without answering", wantStatus: "trusted", hooks: func(string, string) string { return "" }},
 		{name: "codex not installed", noPath: true, wantStatus: "trusted"},
@@ -399,14 +412,17 @@ func TestCodexHookTrustLive(t *testing.T) {
 			logPath, replyPath := filepath.Join(scratch, "log"), filepath.Join(scratch, "reply")
 			t.Setenv("FAKE_CODEX_LOG", logPath)
 			t.Setenv("FAKE_CODEX_REPLY", replyPath)
+			t.Setenv("FAKE_CODEX_AFTER", tc.after)
+			if tc.hang || tc.after == "hang" {
+				prev := codexAppServerTimeout
+				codexAppServerTimeout = 300 * time.Millisecond
+				t.Cleanup(func() { codexAppServerTimeout = prev })
+			}
 			switch {
 			case tc.noPath:
 				t.Setenv("PATH", t.TempDir())
 			case tc.hang:
 				fakeCodex(t, true)
-				prev := codexAppServerTimeout
-				codexAppServerTimeout = 300 * time.Millisecond
-				t.Cleanup(func() { codexAppServerTimeout = prev })
 			default:
 				fakeCodex(t, false)
 				writeFiles(t, scratch, map[string]string{"reply": tc.hooks(project, filepath.Join(codexHome, "hooks.json"))})
