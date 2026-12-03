@@ -1,5 +1,5 @@
 # Proposal: gate-file-list-607
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:85243264ac07
 
 ## Track
 
