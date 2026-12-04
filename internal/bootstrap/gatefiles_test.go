@@ -143,6 +143,10 @@ func TestGateFilesCheck(t *testing.T) {
 		{name: "review package without label", files: names("internal/review/compare.go"), reported: -1, wantCode: 1, wantOut: "internal/review/compare.go"},
 		{name: "merge check command entry without label", files: names("internal/review/gatecmd/gatecmd.go"), reported: -1, wantCode: 1, wantOut: "internal/review/gatecmd/gatecmd.go"},
 		{name: "host manifest without label", files: names(".agents/hosts/herdr.toml"), reported: -1, wantCode: 1, wantOut: ".agents/hosts/herdr.toml"},
+		// #607: the Taskfile decides which gates Required runs, and review.go routes `review gate`.
+		{name: "taskfile without label", files: names("Taskfile.yml"), reported: -1, wantCode: 1, wantOut: "Taskfile.yml"},
+		{name: "review gate dispatch without label", files: names("cmd/ateam/review.go"), reported: -1, wantCode: 1, wantOut: "cmd/ateam/review.go"},
+		{name: "names beside the taskfile and review.go are not gate files", files: names("Taskfile.yml.bak", "ui/Taskfile.yml", "cmd/ateam/review_test.go", "cmd/ateam/reviewlaunch.go"), reported: -1, wantOut: "touches no gate file"},
 		{name: "this script without label", files: names("scripts/gate-files.sh"), reported: -1, wantCode: 1, wantOut: "scripts/gate-files.sh"},
 		{name: "renamed away from a gate path", files: []gateFile{{Filename: "scripts/old-check.sh", PreviousFilename: "scripts/merge-check.sh"}}, reported: -1, wantCode: 1, wantOut: "scripts/merge-check.sh"},
 		{name: "gate file on a later page", files: many, reported: -1, wantCode: 1, wantOut: "scripts/merge-check.sh"},
@@ -405,6 +409,7 @@ func TestGateFilesCheckGitea(t *testing.T) {
 		{name: "forge never reaches the event head", files: names("README.md"), reported: -1, head: gateOld, pullRead: 4, wantCode: 2, wantOut: "is at head " + gateHead + ", not " + gateOld, notOut: "ok:"},
 		{name: "forge catches up with the event head", files: names(".gitea/workflows/ci.yml"), reported: -1, head: gateHead, live: gateOld, pullRead: 2, wantCode: 1, wantOut: "touches gate files at " + gateHead},
 		{name: "gitea workflow without label", files: names(".gitea/workflows/gate-files.yml"), reported: -1, labels: []string{"bug"}, wantCode: 1, wantOut: ".gitea/workflows/gate-files.yml"},
+		{name: "taskfile without label", files: names("Taskfile.yml"), reported: -1, wantCode: 1, wantOut: "Taskfile.yml"},
 		{name: "gate file on a later page", files: many, reported: -1, wantCode: 1, wantOut: ".gitea/workflows/ci.yml"},
 		{name: "listing cut short", files: many[:100], reported: 121, wantCode: 2, wantOut: "incomplete"},
 		{name: "gate file with owner label", files: names("internal/review/gate.go"), reported: -1, labels: []string{"gate-change-approved"}, comments: approvalAt(t, gateHead), wantOut: "approved at " + gateHead},
@@ -532,6 +537,92 @@ func TestProbeStepPrintsGateOutput(t *testing.T) {
 			got, _ := os.ReadFile(outputs)
 			if code != tc.code || !strings.Contains(string(out), first) || string(got) != tc.output {
 				t.Errorf("%s probe %s: exit %d (want %d), GITHUB_OUTPUT %q (want %q), log:\n%s", forge, tc.name, code, tc.code, got, tc.output, out)
+			}
+		}
+	}
+}
+
+// spec: harness / One gate-file list
+func TestGateFileListParity(t *testing.T) {
+	// #607: scripts/gate-files.sh holds the one machine-read list; every rule text that names the gate files
+	// must name the same set, so adding a gate file to one and not the others fails here.
+	root := repoRoot(t)
+	read := func(rel string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	// between returns the text after the first from and before the next to, failing when either is missing.
+	between := func(name, s, from, to string) string {
+		t.Helper()
+		_, after, ok := strings.Cut(s, from)
+		if !ok {
+			t.Fatalf("%s: %q not found", name, from)
+		}
+		part, _, ok := strings.Cut(after, to)
+		if !ok {
+			t.Fatalf("%s: %q not found after %q", name, to, from)
+		}
+		return part
+	}
+	// paths returns the backticked words in s that look like paths: no space, and a slash or a dot.
+	paths := func(s string) map[string]bool {
+		out := map[string]bool{}
+		fields := strings.Split(s, "`")
+		for i := 1; i < len(fields); i += 2 {
+			if f := fields[i]; !strings.Contains(f, " ") && strings.ContainsAny(f, "/.") {
+				out[f] = true
+			}
+		}
+		return out
+	}
+
+	re := between("scripts/gate-files.sh", read("scripts/gate-files.sh"), "readonly gate='^(", ")'\n")
+	want := map[string]bool{}
+	for _, alt := range strings.Split(re, "|") {
+		want[strings.TrimSuffix(strings.ReplaceAll(alt, `\.`, "."), "$")] = true
+	}
+	// The list as #607 leaves it, written out by hand so a dropped alternative fails here too.
+	for _, p := range []string{".agents/review-policy.json", "scripts/merge-check.sh", "scripts/gate-files.sh", ".github/workflows/", ".gitea/workflows/", "internal/review/", ".agents/hosts/", "Taskfile.yml", "cmd/ateam/review.go"} {
+		if !want[p] {
+			t.Errorf("scripts/gate-files.sh: gate list lacks %s", p)
+		}
+	}
+
+	spec := read("openspec/specs/harness/spec.md")
+	if !strings.Contains(spec, "### Requirement: One gate-file list") {
+		// Until the change is archived the Requirement lives in its delta.
+		matches, err := filepath.Glob(filepath.Join(root, "openspec", "changes", "*", "specs", "harness", "spec.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec = ""
+		for _, m := range matches {
+			if b, err := os.ReadFile(m); err == nil && strings.Contains(string(b), "### Requirement: One gate-file list") {
+				spec = string(b)
+			}
+		}
+	}
+	row := "| `gate-files+review` | A PR touching a gate file ("
+	copies := map[string]string{
+		"AGENTS.md":                  between("AGENTS.md", read("AGENTS.md"), row, ")"),
+		".agents/rules-index.md":     between(".agents/rules-index.md", read(".agents/rules-index.md"), row, ")"),
+		".agents/protocol.md § 4":    between(".agents/protocol.md", read(".agents/protocol.md"), "**Gate files (#140).**", "`scripts/gate-files.sh` holds the one machine-read list"),
+		"harness One gate-file list": between("harness spec", spec, "### Requirement: One gate-file list", ". `AGENTS.md`"),
+	}
+	for name, text := range copies {
+		got := paths(text)
+		for p := range want {
+			if !got[p] {
+				t.Errorf("%s does not name gate file %s", name, p)
+			}
+		}
+		for p := range got {
+			if !want[p] {
+				t.Errorf("%s names %s, which scripts/gate-files.sh does not gate", name, p)
 			}
 		}
 	}

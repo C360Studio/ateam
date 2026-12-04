@@ -514,7 +514,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 
 #### Scenario: Gate-file changes wait for the owner
 
-- **WHEN** a pull request's changed files, or a rename's previous path, include `.agents/review-policy.json`, `scripts/merge-check.sh`, `scripts/gate-files.sh`, anything under `.github/workflows/` or `.gitea/workflows/`, anything under `internal/review/`, or anything under `.agents/hosts/`
+- **WHEN** a pull request's changed files, or a rename's previous path, include a gate file, a path named in Requirement *One gate-file list*
 - **THEN** the `Gate files` check (`.github/workflows/gate-files.yml` on `pull_request`, running `scripts/gate-files.sh` from the pull request's checkout with read-only permissions and reading pull request state through the API only) fails until the pull request carries the label `gate-change-approved` and its newest comment starting `gate-change-approved: <sha>` names the pull request's live head (a prefix of at least 7 hex digits), and passes for a pull request that touches no gate file
 - **AND** a push after that comment fails the check, naming the approved sha and the new head, until the owner posts a comment for the new head
 - **AND** `gate-files.yml` runs on `opened`, `synchronize`, `reopened`, `ready_for_review`, `labeled`, `unlabeled` and `edited`, so retargeting a pull request's base, which changes its file list but not its head, reruns the check
@@ -522,7 +522,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 - **AND** a pull request that edits `scripts/gate-files.sh` or `gate-files.yml` is judged by its own edited copy, so review of that pull request is the control; one that deletes the workflow or renames the job reports no check named `Gate files`, which the `main` ruleset requires, and stays blocked, while one that keeps a job under that name passes whether it runs a weakened script or is skipped, since GitHub counts a skipped job as passing
 - **AND** the same holds on Gitea for `.gitea/workflows/gate-files.yml`, which runs `scripts/gate-files.sh` with `ATEAM_FORGE=gitea` to read Gitea's API with `curl`, every file page until an empty one, and the labels from the pull request
 - **AND** the `Merge check` job checks out and builds from the base commit (`github.event.pull_request.base.sha`), so the merge-check script, the review policy it reads, and the `ateam` binary are never taken from the pull request they judge
-- **AND** the code `ateam review gate` runs to pick the forge, parse `ATEAM_REQUIRED_CHECKS` and read the token lives in `internal/review/gatecmd`, under `internal/review/`, so a change to it is a gate-file change; only the `review gate` dispatch in `cmd/ateam` stays outside, with code review as its control
+- **AND** the code `ateam review gate` runs to pick the forge, parse `ATEAM_REQUIRED_CHECKS` and read the token lives in `internal/review/gatecmd`, with its forge detection and read token in `internal/review/` (`DetectForge`, `ReadToken`), and the `review gate` dispatch in `cmd/ateam/review.go`, so a change to any of them is a gate-file change; only `cmd/ateam/main.go`'s `review` case stays outside, with code review as its control
 
 #### Scenario: Merge check on either forge
 
@@ -1931,3 +1931,22 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** `scripts/gate-files.sh <pr>` runs with no head argument
 - **THEN** it judges the live head and its verdict line names that head
+
+### Requirement: One gate-file list
+
+`scripts/gate-files.sh` SHALL hold the only machine-read list of gate files: `.agents/review-policy.json`, `scripts/merge-check.sh`, `scripts/gate-files.sh`, `.github/workflows/`, `.gitea/workflows/`, `internal/review/`, `.agents/hosts/`, `Taskfile.yml` and `cmd/ateam/review.go`. `AGENTS.md`, `.agents/rules-index.md`, protocol § 4 *Gate files* and this Requirement SHALL name the same set, and a test SHALL fail when any of them differs from the script.
+
+#### Scenario: The build recipe Required runs is a gate file
+
+- **WHEN** a pull request changes `Taskfile.yml` or `cmd/ateam/review.go`
+- **THEN** `Gate files` fails until the owner's `gate-change-approved` label and a comment naming the live head are on it
+
+#### Scenario: A copy of the list drifts
+
+- **WHEN** a name is in the script and missing from `AGENTS.md`, `.agents/rules-index.md`, protocol § 4 or this Requirement, or the reverse
+- **THEN** `task test:unit` fails naming the copy and the name
+
+#### Scenario: The merge check's forge and token code is gated
+
+- **WHEN** a pull request changes the forge detection or read-token code `ateam review gate` calls
+- **THEN** the change is under `internal/review/` and `Gate files` waits for the owner
