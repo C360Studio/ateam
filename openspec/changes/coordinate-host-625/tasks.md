@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal (D1 host wording, D2 effort default). Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves the proposal (D1 host wording, D2 effort default).
 
 ## 2. Implementation
 
