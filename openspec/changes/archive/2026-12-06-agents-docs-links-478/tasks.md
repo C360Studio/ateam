@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal (D1, D2) at the digest `task spec:queue` prints.
+- [x] 1.1 Owner approves the proposal (D1, D2) at the digest `task spec:queue` prints.
 
 ## 2. Implementation
 
@@ -15,4 +15,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
