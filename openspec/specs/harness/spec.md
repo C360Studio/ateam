@@ -85,6 +85,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **THEN** the tool returns `isError: true` naming the problem before refreshing state, writing the cache, releasing the writer lease, or posting to a forge, and the previous checkpoint and `writer.json` are unchanged
 - **AND** a `handoff` with a nonblank `goal` and the other actions behave as before, and `required` in the schema stays `["action"]`
 
+#### Scenario: MCP prompt names come only from the prompt list
+
+- **WHEN** a client sends `prompts/get` with a `name` that `prompts/list` does not return, such as `../../README` or an empty name
+- **THEN** the server returns a JSON-RPC error naming the unknown prompt and reads no file
+- **AND** each name `prompts/list` returns still resolves to its `.agents/skills/<name>/SKILL.md`
+
 ### Requirement: OpenSpec queue and stray Hold detection
 
 `ateam state spec-queue` SHALL scan `openspec/changes/*/tasks.md` and report open-task holds (`Hold:`) and caveats (`WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`). `ateam state spec-check` SHALL exit 1 on a `Hold:` below a file's first `## ` heading outside every task block, a stale in-flight `Approved-by:` digest, or an open task in a change archived since the base, and exit 2 on an unreadable or invalid-UTF-8 `tasks.md`. Truncated caveat text SHALL remain valid UTF-8.
@@ -234,6 +240,38 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 - **WHEN** a board read carries `Sec-Fetch-Site: cross-site`
 - **THEN** the server answers 403
+
+#### Scenario: Whole request body bounded before any change
+
+- **WHEN** a board JSON mutation or a `/api/webhooks/gitea` or `/api/webhooks/github` request carries a body over 1 MiB, including one valid JSON value followed by padding past the limit
+- **THEN** the server reads the whole bounded body before acting, returns 413 and changes nothing
+- **AND** a board mutation body holding more than one JSON value returns 400 and changes nothing, and a body within the limit is handled as before
+
+#### Scenario: Connection I/O deadlines
+
+- **WHEN** the board server runs
+- **THEN** its `net/http` server has `ReadTimeout` 30 seconds, `WriteTimeout` 90 seconds and `IdleTimeout` 120 seconds, and an idle keep-alive connection expires after 120 seconds
+- **AND** when a client stops sending a request body before the read deadline, the handler's body read fails within that deadline and returns without any change, and the failure is not answered as body overflow (413)
+- **AND** these deadlines bound connection I/O only; they do not stop a handler that has started or prove the client consumed the response
+
+#### Scenario: Listen address printed as bound
+
+- **WHEN** `ateam serve --addr` names an address, including `:8420` with no host
+- **THEN** it prints the address the listener actually bound, and when that address is not loopback it prints a warning on standard error that the board is reachable from other hosts
+
+#### Scenario: Idle webhook clients are forgotten
+
+- **WHEN** a webhook client sends nothing for longer than the rate-limit window, and a later webhook request arrives from any client when a sweep is due (at least one window since the previous sweep)
+- **THEN** that request's limiter check first removes every client entry with no hit inside the current window, so the idle client holds no entry
+- **AND** with no further requests, expired entries may remain until that sweep
+
+#### Scenario: A replayed webhook body is acknowledged without applying it
+
+- **WHEN** an authenticated webhook delivery carries a body byte-identical to one among the last 1024 deliveries this server process handled successfully
+- **THEN** it returns 200 with `duplicate: true` and neither refreshes state nor writes a card, whatever its delivery-ID or event headers say
+- **AND** a delivery refused before authentication completes (405, 429, 413, 401, 403 or 400) is neither checked nor remembered, and a delivery whose refresh or card write fails is not remembered, so its retry applies
+- **AND** of identical deliveries arriving together exactly one applies and the rest return `duplicate: true`
+- **AND** after 1024 later successful deliveries of other bodies, or after the server restarts, the same body applies again
 
 ### Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
 
@@ -1433,6 +1471,11 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 
 - **WHEN** the branch is `@` or `HEAD`, starts with `-`, holds `..`, `@{`, a space, a control character or any of `~ ^ : ? * [ \ #`, or has a slash-separated part that is empty, starts with `.`, or ends with `.` or `.lock`
 - **THEN** the endpoint returns 400 before any forge call and writes nothing
+
+#### Scenario: Approval does not hold the board lock across forge calls
+
+- **WHEN** an approval is waiting on the forge
+- **THEN** other board reads and writes are served without waiting for it, and the approval's forge write is still refused with 409 when a file it read changed meanwhile
 
 ### Requirement: Proposal decisions section and spec text length
 

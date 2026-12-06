@@ -56,6 +56,7 @@ type Server struct {
 	limiter               *webhookLimiter
 	forgeFiles            func(root string, cfg state.ForgeConfig) (state.ForgeFiles, error) // tests replace it
 	now                   func() time.Time
+	replays               *replayMemory // guarded by mu
 	mu                    sync.Mutex
 	mux                   *http.ServeMux
 }
@@ -74,6 +75,7 @@ func NewServer(repoRoot string) (*Server, error) {
 		allowUnsignedWebhooks: strings.TrimSpace(os.Getenv("ATEAM_ALLOW_UNSIGNED_WEBHOOKS")) == "1",
 		apiToken:              strings.TrimSpace(os.Getenv("ATEAM_API_TOKEN")),
 		limiter:               newWebhookLimiter(60, time.Minute),
+		replays:               newReplayMemory(1024),
 		forgeFiles:            state.NewForgeFiles,
 		now:                   time.Now,
 		mux:                   http.NewServeMux(),
@@ -368,8 +370,7 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req repoRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid repo JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "repo") {
 		return
 	}
 
@@ -457,8 +458,7 @@ func (s *Server) handleForges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req forgeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid forge JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "forge") {
 		return
 	}
 
@@ -515,8 +515,7 @@ func (s *Server) handleCards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var card state.BoardCard
-	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid card JSON: "+err.Error())
+	if !decodeBody(w, r, &card, "card") {
 		return
 	}
 
@@ -560,8 +559,7 @@ func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req moveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid move JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "move") {
 		return
 	}
 
@@ -598,8 +596,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ho state.Handoff
-	if err := json.NewDecoder(r.Body).Decode(&ho); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid handoff JSON: "+err.Error())
+	if !decodeBody(w, r, &ho, "handoff") {
 		return
 	}
 	if strings.TrimSpace(ho.Goal) == "" {
@@ -663,8 +660,7 @@ func (s *Server) handleMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req modeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid mode JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "mode") {
 		return
 	}
 	mode, ok := state.NormalizeMode(req.Mode)
@@ -802,8 +798,7 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req approveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid approve JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "approve") {
 		return
 	}
 	req.Branch = strings.TrimSpace(req.Branch)
@@ -816,13 +811,16 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Hold mu only to bind the repository and read its state: the forge calls below can take up to 60 s, and the forge
+	// write's own conflict check, not mu, keeps two approvals of one change apart (#474).
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.validateRepoSelection(w, r) {
+		s.mu.Unlock()
 		return
 	}
 	root := s.currentRepo()
 	st, err := state.Load(root)
+	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -919,8 +917,7 @@ func (s *Server) handleSyncForge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req syncRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid sync JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "sync") {
 		return
 	}
 

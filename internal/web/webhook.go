@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -18,10 +17,11 @@ import (
 )
 
 type webhookLimiter struct {
-	mu     sync.Mutex
-	hits   map[string][]time.Time
-	limit  int
-	window time.Duration
+	mu        sync.Mutex
+	hits      map[string][]time.Time
+	limit     int
+	window    time.Duration
+	lastSweep time.Time
 }
 
 func newWebhookLimiter(limit int, window time.Duration) *webhookLimiter {
@@ -36,6 +36,16 @@ func (l *webhookLimiter) allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	cutoff := now.Add(-l.window)
+	// #474: a lazy sweep, at most once per window, drops clients with no hit inside it. With no further calls an
+	// expired entry stays until the next due sweep; no timer runs.
+	if now.Sub(l.lastSweep) >= l.window {
+		for key, times := range l.hits {
+			if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+				delete(l.hits, key)
+			}
+		}
+		l.lastSweep = now
+	}
 	valid := l.hits[key][:0]
 	for _, t := range l.hits[key] {
 		if t.After(cutoff) {
@@ -48,6 +58,33 @@ func (l *webhookLimiter) allow(key string, now time.Time) bool {
 	}
 	l.hits[key] = append(valid, now)
 	return true
+}
+
+// replayMemory remembers the digests of the last successfully handled webhook bodies, oldest evicted first. The
+// caller guards it with Server.mu.
+// shortcut: replay memory is the last 1024 bodies in process memory, persist it or check payload timestamps if replays beyond that are seen
+type replayMemory struct {
+	order [][sha256.Size]byte
+	seen  map[[sha256.Size]byte]bool
+	size  int
+}
+
+func newReplayMemory(size int) *replayMemory {
+	return &replayMemory{seen: make(map[[sha256.Size]byte]bool), size: size}
+}
+
+func (m *replayMemory) has(digest [sha256.Size]byte) bool { return m.seen[digest] }
+
+func (m *replayMemory) record(digest [sha256.Size]byte) {
+	if m.seen[digest] {
+		return
+	}
+	if len(m.order) == m.size {
+		delete(m.seen, m.order[0])
+		m.order = m.order[1:]
+	}
+	m.order = append(m.order, digest)
+	m.seen[digest] = true
 }
 
 // VerifyWebhookSignature validates a GitHub (sha256=<hex>) or Gitea (<hex>) HMAC-SHA256 signature in constant time.
@@ -108,9 +145,8 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "failed to read webhook body")
+		body, ok := readBody(w, r)
+		if !ok {
 			return
 		}
 
@@ -150,6 +186,14 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
+		// #474: under the same mu, check, apply, then record, so of identical deliveries arriving together exactly one
+		// applies. Identity is the authenticated body: the delivery-ID and event headers are not signed.
+		digest := sha256.Sum256(body)
+		if s.replays.has(digest) {
+			writeJSON(w, http.StatusOK, map[string]any{"forge": forge, "duplicate": true})
+			return
+		}
+
 		st, err := state.Refresh(r.Context(), s.repoRoot, false)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -175,6 +219,8 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 			}
 		}
 
+		// Recorded only once handling succeeded: a refresh or write failure above records nothing, so a retry applies.
+		s.replays.record(digest)
 		// #460: Refresh no longer fails on a Hold scan error, so an unavailable scan must still refuse.
 		mergeAllowed := len(st.Holds) == 0 && st.HoldScanError == ""
 		writeJSON(w, http.StatusOK, map[string]any{
