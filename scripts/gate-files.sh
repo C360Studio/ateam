@@ -11,7 +11,13 @@
 # again (#319). With a shared forge login both are an attestation, not proof of
 # who wrote them.
 #
-# Usage: gate-files.sh <pr-number>
+# Usage: gate-files.sh <pr-number> [<head-sha>]
+# With a head (the workflows pass the event's pull_request.head.sha; a hand run
+# passes the commit it pushed), the check judges the pull request only once the
+# forge reports that head (#593): right after a push the forge can still show
+# the previous head and its file list, and a check started for the new head
+# must not pass on them. It reads the pull request again on the retry waits
+# while the head differs, then exits 2. Every verdict line names the head.
 # A read that fails exits 2 naming the read; it never counts as "no gate files".
 # Each read gets four attempts first (#441), so one transient forge error does
 # not decide the check.
@@ -21,12 +27,17 @@
 set -uo pipefail
 
 readonly approval=gate-change-approved
-readonly gate='^(\.agents/review-policy\.json|scripts/merge-check\.sh|scripts/gate-files\.sh|\.github/workflows/|\.gitea/workflows/|internal/review/|\.agents/hosts/)'
+readonly gate='^(\.agents/review-policy\.json|scripts/merge-check\.sh|scripts/gate-files\.sh|\.github/workflows/|\.gitea/workflows/|internal/review/|\.agents/hosts/|Taskfile\.yml$|cmd/ateam/review\.go$)'
 
 pr=${1:-}
+want=${2:-}
 case "$pr" in
-  '' | *[!0-9]*) echo "gate-files: usage: gate-files.sh <pr-number>" >&2; exit 2 ;;
+  '' | *[!0-9]*) echo "gate-files: usage: gate-files.sh <pr-number> [<head-sha>]" >&2; exit 2 ;;
 esac
+if [ -n "$want" ] && ! printf '%s' "$want" | grep -qxE '[0-9a-f]{40}'; then
+  echo "gate-files: usage: the head '$want' is not a full lowercase 40-hex commit sha" >&2
+  exit 2
+fi
 
 # retry runs one read up to four times, waiting 5, 15, then 40 seconds between
 # attempts: on 2026-11-27 GitHub answered the files read with HTTP 500 under
@@ -79,9 +90,28 @@ else
   read_comments() { retry gh api --paginate "repos/{owner}/{repo}/issues/$pr/comments?per_page=100"; }
 fi
 
-if ! pull=$(read_pull); then
-  echo "gate-files: unavailable: could not read pull request #$pr" >&2
-  exit 2
+read_head() {
+  if ! pull=$(read_pull); then
+    echo "gate-files: unavailable: could not read pull request #$pr" >&2
+    exit 2
+  fi
+  if ! head=$(printf '%s' "$pull" | jq -er '.head.sha | select(type == "string" and test("^[0-9a-f]{40}$"))'); then
+    echo "gate-files: unavailable: pull request #$pr has no head sha" >&2
+    exit 2
+  fi
+}
+read_head
+if [ -n "$want" ]; then
+  for wait in ${ATEAM_GATE_RETRY_WAITS-5 15 40} ''; do
+    [ "$head" = "$want" ] && break
+    if [ -z "$wait" ]; then
+      echo "gate-files: unavailable: pull request #$pr is at head $head, not $want, the head this check was started for" >&2
+      exit 2
+    fi
+    echo "gate-files: pull request #$pr is at head $head, not $want; reading it again in ${wait}s" >&2
+    sleep "$wait"
+    read_head
+  done
 fi
 if ! pages=$(read_files); then
   echo "gate-files: unavailable: could not read the changed files of pull request #$pr" >&2
@@ -101,22 +131,18 @@ fi
 files=$(printf '%s' "$list" | jq -r '.[] | .filename, (.previous_filename // empty)')
 touched=$(printf '%s\n' "$files" | grep -E "$gate" | sort -u)
 if [ -z "$touched" ]; then
-  echo "gate-files: ok: pull request #$pr touches no gate file"
+  echo "gate-files: ok: pull request #$pr touches no gate file at $head"
   exit 0
 fi
 if ! labels=$(read_labels); then
   echo "gate-files: unavailable: could not read the labels of pull request #$pr" >&2
   exit 2
 fi
-echo "gate-files: pull request #$pr touches gate files:"
+echo "gate-files: pull request #$pr touches gate files at $head:"
 printf '%s\n' "$touched" | sed 's/^/  /'
 if ! printf '%s\n' "$labels" | grep -qx "$approval"; then
   echo "gate-files: FAIL: a gate-file change waits for the owner to add the label $approval" >&2
   exit 1
-fi
-if ! head=$(printf '%s' "$pull" | jq -er '.head.sha | select(type == "string" and test("^[0-9a-f]{40}$"))'); then
-  echo "gate-files: unavailable: pull request #$pr has no head sha" >&2
-  exit 2
 fi
 if ! comments=$(read_comments); then
   echo "gate-files: unavailable: could not read the comments of pull request #$pr" >&2

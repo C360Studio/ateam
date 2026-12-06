@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/c360studio/ateam/internal/bench"
 	"github.com/c360studio/ateam/internal/state"
 	"github.com/c360studio/ateam/internal/taskrunner"
 )
@@ -41,7 +40,6 @@ type DashboardPayload struct {
 	ModelRouting ModelRouting        `json:"model_routing"`
 	State        *state.State        `json:"state"`
 	PickupText   string              `json:"pickup_text"`
-	Benchmarks   *bench.SuiteReport  `json:"benchmarks,omitempty"`
 	Tasks        []taskrunner.Target `json:"tasks"`
 	Repos        []RepoEntry         `json:"repos"`
 	ActiveRepo   string              `json:"active_repo"`
@@ -58,6 +56,7 @@ type Server struct {
 	limiter               *webhookLimiter
 	forgeFiles            func(root string, cfg state.ForgeConfig) (state.ForgeFiles, error) // tests replace it
 	now                   func() time.Time
+	replays               *replayMemory // guarded by mu
 	mu                    sync.Mutex
 	mux                   *http.ServeMux
 }
@@ -76,6 +75,7 @@ func NewServer(repoRoot string) (*Server, error) {
 		allowUnsignedWebhooks: strings.TrimSpace(os.Getenv("ATEAM_ALLOW_UNSIGNED_WEBHOOKS")) == "1",
 		apiToken:              strings.TrimSpace(os.Getenv("ATEAM_API_TOKEN")),
 		limiter:               newWebhookLimiter(60, time.Minute),
+		replays:               newReplayMemory(1024),
 		forgeFiles:            state.NewForgeFiles,
 		now:                   time.Now,
 		mux:                   http.NewServeMux(),
@@ -103,7 +103,6 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("/api/openspec", s.handleOpenSpec)
 	s.mux.HandleFunc("/api/openspec/approve", s.handleOpenSpecApprove)
 	s.mux.HandleFunc("/api/shortcuts", s.handleShortcuts)
-	s.mux.HandleFunc("/api/benchmarks", s.handleBenchmarks)
 	s.mux.HandleFunc("/api/sync", s.handleSyncForge)
 	s.mux.HandleFunc("/api/webhooks/gitea", s.handleWebhook("gitea"))
 	s.mux.HandleFunc("/api/webhooks/github", s.handleWebhook("github"))
@@ -185,6 +184,10 @@ func (s *Server) validateReadRequest(w http.ResponseWriter, r *http.Request) boo
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
+	if isCrossSite(r) {
+		writeError(w, http.StatusForbidden, "cross-site read rejected")
+		return false
+	}
 	return s.authorizeAPIRequest(w, r, "remote read requires ATEAM_API_TOKEN")
 }
 
@@ -193,7 +196,7 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+	if isCrossSite(r) {
 		writeError(w, http.StatusForbidden, "cross-origin mutation rejected")
 		return false
 	}
@@ -210,6 +213,11 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	return s.authorizeAPIRequest(w, r, "remote mutation requires ATEAM_API_TOKEN")
+}
+
+// isCrossSite reports whether the browser marked r as sent from another site.
+func isCrossSite(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site")
 }
 
 func isLoopbackRequest(remoteAddr string) bool {
@@ -362,8 +370,7 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req repoRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid repo JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "repo") {
 		return
 	}
 
@@ -451,8 +458,7 @@ func (s *Server) handleForges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req forgeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid forge JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "forge") {
 		return
 	}
 
@@ -509,8 +515,7 @@ func (s *Server) handleCards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var card state.BoardCard
-	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid card JSON: "+err.Error())
+	if !decodeBody(w, r, &card, "card") {
 		return
 	}
 
@@ -545,7 +550,8 @@ func (s *Server) handleCards(w http.ResponseWriter, r *http.Request) {
 type moveRequest struct {
 	ID     string `json:"id"`
 	Column string `json:"column"`
-	Agent  string `json:"agent,omitempty"`
+	// Agent is a pointer so an omitted field keeps the assignee and "" clears it (#473).
+	Agent *string `json:"agent,omitempty"`
 }
 
 func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {
@@ -553,8 +559,7 @@ func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req moveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid move JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "move") {
 		return
 	}
 
@@ -591,8 +596,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ho state.Handoff
-	if err := json.NewDecoder(r.Body).Decode(&ho); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid handoff JSON: "+err.Error())
+	if !decodeBody(w, r, &ho, "handoff") {
 		return
 	}
 	if strings.TrimSpace(ho.Goal) == "" {
@@ -656,8 +660,7 @@ func (s *Server) handleMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req modeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid mode JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "mode") {
 		return
 	}
 	mode, ok := state.NormalizeMode(req.Mode)
@@ -723,18 +726,6 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (s *Server) handleBenchmarks(w http.ResponseWriter, r *http.Request) {
-	if !s.validateReadRequest(w, r) {
-		return
-	}
-	report, err := bench.RunSelfTest(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, report)
-}
-
 type approveRequest struct {
 	Change string `json:"change"`
 	Branch string `json:"branch"`
@@ -769,6 +760,34 @@ func validBranchName(name string) bool {
 	})
 }
 
+// forgeSpecDeltas reads the spec deltas of the change directory dir (with its trailing slash) at head, keyed as
+// state.ApprovalDigest takes them, and the files themselves for the write guard (#602 D3 A). A listing or read error
+// is returned, never taken for a change without deltas, which would approve an unread delta.
+func forgeSpecDeltas(ctx context.Context, files state.ForgeFiles, head, dir string) (map[string][]byte, []state.ForgeFile, error) {
+	capabilities, err := files.Dirs(ctx, head, dir+"specs")
+	if err != nil {
+		return nil, nil, err
+	}
+	var specs map[string][]byte
+	var read []state.ForgeFile
+	for _, capability := range capabilities {
+		rel := state.SpecDeltaPath(capability)
+		f, err := files.Read(ctx, head, dir+rel)
+		if err != nil {
+			return nil, nil, err
+		}
+		if f.Missing {
+			continue // a capability directory without spec.md holds no delta
+		}
+		if specs == nil {
+			specs = map[string][]byte{}
+		}
+		specs[rel] = f.Content
+		read = append(read, f)
+	}
+	return specs, read, nil
+}
+
 // handleOpenSpecApprove writes the owner approval edit (state.ApproveEdits) on a change's branch through the forge,
 // never a local worktree (#181). The files are read at one head commit so the digest covers the bytes approved, and
 // that digest must equal the one the board showed (#464), so a worktree behind or ahead of the branch is a 409. The
@@ -779,8 +798,7 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req approveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid approve JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "approve") {
 		return
 	}
 	req.Branch = strings.TrimSpace(req.Branch)
@@ -793,13 +811,16 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Hold mu only to bind the repository and read its state: the forge calls below can take up to 60 s, and the forge
+	// write's own conflict check, not mu, keeps two approvals of one change apart (#474).
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.validateRepoSelection(w, r) {
+		s.mu.Unlock()
 		return
 	}
 	root := s.currentRepo()
 	st, err := state.Load(root)
+	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -849,15 +870,20 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	if !read["design.md"].Missing {
 		design = append([]byte{}, read["design.md"].Content...)
 	}
+	specs, specFiles, err := forgeSpecDeltas(ctx, files, head, dir)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	// The board shows the worktree's files from disk; Refresh re-reads the disk, so only a push or pull brings the two
 	// together.
 	const retry = "; push or pull, refresh, then approve again"
-	if got := state.ApprovalDigest(read["proposal.md"].Content, design); got != req.Digest {
+	if got := state.ApprovalDigest(read["proposal.md"].Content, design, specs); got != req.Digest {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s on %s at %s has digest sha256:%s, not the sha256:%s shown%s",
 			req.Change, req.Branch, head, got, req.Digest, retry))
 		return
 	}
-	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, login, s.now())
+	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, specs, login, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -866,8 +892,9 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		{Path: dir + "proposal.md", Content: proposal, SHA: read["proposal.md"].SHA},
 		{Path: dir + "tasks.md", Content: tasks, SHA: read["tasks.md"].SHA},
 	}
-	// The digest also covers design.md, so the write must fail if it moved too, though it is not rewritten.
-	unchanged := []state.ForgeFile{read["design.md"]}
+	// The digest also covers design.md and the spec deltas, so the write must fail if one moved, though none is
+	// rewritten.
+	unchanged := append([]state.ForgeFile{read["design.md"]}, specFiles...)
 	err = files.Write(ctx, req.Branch, head, "docs(openspec): approve "+req.Change+" via ateam serve", writes, unchanged)
 	log.Printf("openspec approve %s on %s as %s from %s: %v", req.Change, req.Branch, login, r.RemoteAddr, err)
 	if errors.Is(err, state.ErrForgeConflict) {
@@ -890,8 +917,7 @@ func (s *Server) handleSyncForge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req syncRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid sync JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "sync") {
 		return
 	}
 

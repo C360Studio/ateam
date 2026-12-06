@@ -4,41 +4,23 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"strings"
+
+	"github.com/c360studio/ateam/internal/review"
 )
 
-// Forge credentials are named by operation, not by tool (#160): reads (board, sync, pickup, review evidence) use
-// ATEAM_TOKEN_READ and writes (comments, labels, statuses, merges) use ATEAM_TOKEN_WRITE, so each token can carry
-// only its role's scopes. Either one alone serves both roles.
-const (
-	envTokenRead  = "ATEAM_TOKEN_READ"
-	envTokenWrite = "ATEAM_TOKEN_WRITE"
-)
+// ReadToken returns the trimmed token for forge reads (review.ReadToken, #160). It lives in internal/review, a gate
+// path, because the merge check reads with it (#607).
+func ReadToken() string { return review.ReadToken() }
 
-// ReadToken returns the trimmed token for forge reads: ATEAM_TOKEN_READ, else ATEAM_TOKEN_WRITE. It is empty when
-// neither is set, and the caller then falls back to its forge's own token resolution.
-func ReadToken() string { return firstEnv(envTokenRead, envTokenWrite) }
-
-// WriteToken returns the trimmed token for forge writes: ATEAM_TOKEN_WRITE, else ATEAM_TOKEN_READ. It is empty when
-// neither is set, and the caller then falls back to its forge's own token resolution.
-func WriteToken() string { return firstEnv(envTokenWrite, envTokenRead) }
-
-// firstEnv returns the first named variable whose trimmed value is not empty; whitespace never suppresses a fallback.
-func firstEnv(names ...string) string {
-	for _, name := range names {
-		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
-			return v
-		}
-	}
-	return ""
-}
+// WriteToken returns the trimmed token for forge writes (review.WriteToken, #160).
+func WriteToken() string { return review.WriteToken() }
 
 // giteaToken returns the role token, else the Gitea token resolution that predates roles.
 func giteaToken(role string) string {
 	if role != "" {
 		return role
 	}
-	return firstEnv("GITEA_TOKEN", "ATEAM_GITEA_TOKEN")
+	return review.FirstEnv("GITEA_TOKEN", "ATEAM_GITEA_TOKEN")
 }
 
 // ghCommand builds a gh invocation that authenticates with the role token as GH_TOKEN when one is set, and with

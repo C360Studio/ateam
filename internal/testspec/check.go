@@ -103,7 +103,7 @@ func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 				}
 			}
 			switch rel {
-			case "ui/build", "internal/web/dist", "coverage", "bin", "benchmarks/runs", ".ateam":
+			case "ui/build", "internal/web/dist", "coverage", "bin", ".ateam":
 				return filepath.SkipDir
 			}
 			return nil

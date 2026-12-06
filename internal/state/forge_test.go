@@ -158,7 +158,9 @@ func TestGitHubSyncPartialFailureAndLocalCardPreservation(t *testing.T) {
 	}
 
 	// Probe 4b & G-06: When comments expansion fails/times out, SyncForgeBoard falls back to comment-free issue list and returns cards.
-	scriptFallback := "#!/bin/sh\ncase \"$*\" in\n  *comments*)\n    exit 1\n    ;;\nesac\nif [ \"$1\" = \"issue\" ]; then\n  echo '[{\"number\":99,\"title\":\"Remote Issue\",\"state\":\"OPEN\"}]'\n  exit 0\nfi\necho '[{\"number\":100,\"title\":\"Remote PR\",\"state\":\"OPEN\",\"isDraft\":true,\"headRefName\":\"claude/fix\"}]'\n"
+	// Closed lists answer [] as real gh does for open items, so #99 comes only from the comment-free open list,
+	// whose CommentsUnread keeps GH-99's cached decision (#479).
+	scriptFallback := "#!/bin/sh\ncase \"$*\" in\n  *comments*)\n    exit 1\n    ;;\n  *closed*)\n    echo '[]'\n    exit 0\n    ;;\nesac\nif [ \"$1\" = \"issue\" ]; then\n  echo '[{\"number\":99,\"title\":\"Remote Issue\",\"state\":\"OPEN\"}]'\n  exit 0\nfi\necho '[{\"number\":100,\"title\":\"Remote PR\",\"state\":\"OPEN\",\"isDraft\":true,\"headRefName\":\"claude/fix\"}]'\n"
 	if err := os.WriteFile(fakeGH, []byte(scriptFallback), 0o755); err != nil {
 		t.Fatal(err)
 	}

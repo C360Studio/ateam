@@ -162,7 +162,7 @@ func TestPruneKeepsTheMainWorkingTree(t *testing.T) {
 	}
 	before := git(root, "worktree", "list", "--porcelain")
 	var out bytes.Buffer
-	if Prune(ctx, linked, st, "claude", false, false, &out) {
+	if Prune(ctx, linked, st, "claude", false, false, nil, &out) {
 		t.Fatalf("prune reported a failure:\n%s", out.String())
 	}
 	if !strings.Contains(out.String(), "kept claude/m: main working tree\n") {

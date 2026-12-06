@@ -7,9 +7,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -58,8 +60,6 @@ func run(args []string) int {
 		return runInit(cwd, subArgs)
 	case "doctor":
 		return runDoctor(cwd, subArgs)
-	case "bench":
-		return runBench(cwd, subArgs)
 	case "test-spec":
 		return runTestSpec(cwd, subArgs)
 	case "mutate":
@@ -81,7 +81,7 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Println(`ateam - Universal Agentic Harness CLI, MCP Server, Benchmark & PM Board
+	fmt.Println(`ateam - Universal Agentic Harness CLI, MCP Server & PM Board
 
 Usage:
   ateam <command> [flags]
@@ -94,7 +94,6 @@ Commands:
   init [flags]        Bootstrap repo with .agents, .claude, .codex, .gemini, openspec, and optional GitHub/Gitea labels
   review <subcmd>     Configure model routes and validate commit-bound independent review
   doctor [--check] [--models]  Verify multi-agent parity, MCP schema token budget, hook latency and the model table (--models asks providers)
-  bench [flags]       Offline self-tests or paired experiments (run, rescore, compare, export)
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
   serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)`)
@@ -289,12 +288,35 @@ func runStateWriter(repoRoot string, args []string) int {
 	return 0
 }
 
+// fullSHARe matches a full SHA-1 or SHA-256 commit id, so an --only head cannot match by prefix.
+var fullSHARe = regexp.MustCompile(`^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
+
+// addPruneOnly adds one --only <name>@<full head sha> to only. The name is split at the last @, since a branch
+// may contain one, and an abbreviated or missing sha is refused so the bound cannot widen to a later commit.
+func addPruneOnly(only map[string]string, v string) (map[string]string, error) {
+	at := strings.LastIndex(v, "@")
+	if at <= 0 || !fullSHARe.MatchString(v[at+1:]) {
+		return only, fmt.Errorf("want <name>@<full head sha>, got %q", v)
+	}
+	if only == nil {
+		only = map[string]string{}
+	}
+	only[v[:at]] = strings.ToLower(v[at+1:])
+	return only, nil
+}
+
 // runStatePrune removes the caller's finished worktrees and their branches, listing every other worktree with the reason it was kept (#229).
 func runStatePrune(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state prune", flag.ContinueOnError)
 	agent := fs.String("agent", "", "agent whose worktrees to prune (default: the resolved caller)")
 	dryRun := fs.Bool("dry-run", false, "print what would be removed without changing anything")
-	force := fs.Bool("force", false, "remove a finished worktree even while another session holds its lease or handed off there in the last 30m")
+	force := fs.Bool("force", false, "also remove a finished coordinator worktree, or one another session handed off in the last 30m or whose lease's process is proven exited within its TTL")
+	var only map[string]string
+	fs.Func("only", "remove only this <name>@<full head sha> from an approved dry run (repeatable)", func(v string) error {
+		var err error
+		only, err = addPruneOnly(only, v)
+		return err
+	})
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -312,7 +334,7 @@ func runStatePrune(repoRoot string, args []string) int {
 		fmt.Fprintln(os.Stderr, "ateam state prune: cannot resolve the caller's agent; pass --agent")
 		return 2
 	}
-	failed := state.Prune(ctx, repoRoot, st, who, *dryRun, *force, os.Stdout)
+	failed := state.Prune(ctx, repoRoot, st, who, *dryRun, *force, only, os.Stdout)
 	if !*dryRun {
 		// Refresh so the cache no longer lists the removed worktrees.
 		if _, err := state.Refresh(ctx, repoRoot, false); err != nil {
@@ -638,7 +660,7 @@ func runInit(repoRoot string, args []string) int {
 		}
 		return 1
 	}
-	printJSON(map[string]any{"dir": *dir, "written": res.Written, "backed_up": res.BackedUp, "next_steps": "Existing client configuration is preserved, even with --force; replaced hand-written harness documents are listed under backed_up. Run ateam doctor --check and follow https://github.com/C360Studio/ateam/blob/main/docs/mcp.md to merge missing registration and verify client discovery. Codex runs project hooks only after you run codex in each checkout or worktree and approve them; ateam doctor warns until you do."})
+	printJSON(map[string]any{"dir": *dir, "written": res.Written, "backed_up": res.BackedUp, "next_steps": "Existing client configuration is preserved, even with --force; each replaced file that differed from its template was copied first and is listed under backed_up. Run ateam doctor --check and follow https://github.com/C360Studio/ateam/blob/main/docs/mcp.md to merge missing registration and verify client discovery. Codex runs project hooks only after you run codex in the main checkout and approve them, which covers its worktrees; each separate clone needs its own approval, and ateam doctor warns until you do."})
 	return 0
 }
 
@@ -784,17 +806,13 @@ func runServe(repoRoot string, args []string) int {
 		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
 		return 1
 	}
-	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
+		return 1
 	}
-	listenURL := *addr
-	if strings.HasPrefix(listenURL, ":") {
-		listenURL = "127.0.0.1" + listenURL
-	}
-	fmt.Printf("ATeam PM Board listening on http://%s\n", listenURL)
-	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	announceListen(os.Stdout, os.Stderr, ln.Addr())
+	if err := newBoardHTTPServer(srv.Handler()).Serve(ln); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
 		return 1
 	}

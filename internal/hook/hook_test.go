@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -1576,5 +1577,82 @@ func TestCodexPreCompactPrintsOnlySystemMessage(t *testing.T) {
 		if _, ok := keys["additionalContext"]; !ok || len(keys) != 2 || out.HookSpecific == nil || out.HookSpecific.HookEventName != "PreCompact" {
 			t.Fatalf("%s pre-compact stdout = %s, want additionalContext and hookSpecificOutput PreCompact", agent, raw)
 		}
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
+// spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
+func TestSessionStartLatencyWithLeasedFinishedWorktrees(t *testing.T) {
+	// #620: pickup's prune-candidate hint runs PruneVerdict for every finished worktree at session start, and
+	// each one now reads its lease and classifies it (host name and PID namespace lookups). Time session-start
+	// itself with worktrees that reach that check, half removable (lease's process exited here) and half kept
+	// (an expired lease from another host).
+	for _, k := range []string{"ATEAM_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_SESSION_ID", "GEMINI_SESSION_ID"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("ATEAM_AGENT", "claude")
+	root := t.TempDir()
+	host, _ := os.Hostname()
+	ns, _ := os.Readlink("/proc/self/ns/pid")
+	proc := exec.Command("true")
+	if err := proc.Run(); err != nil {
+		t.Fatal(err)
+	}
+	exited := proc.Process.Pid
+	if state.IsProcessAlive(exited) {
+		t.Skipf("pid %d was reused", exited)
+	}
+	const worktrees = 12
+	clean := false
+	st := &state.State{}
+	st.Git.Branch = "claude/here"
+	st.Git.Worktrees = []state.Worktree{{Path: root, Branch: "main", Head: "99999999", Dirty: &clean}}
+	for i := 0; i < worktrees; i++ {
+		branch := "claude/done-" + strconv.Itoa(i)
+		dir := filepath.Join(root, ".worktrees", "claude-done-"+strconv.Itoa(i))
+		if err := os.MkdirAll(filepath.Join(dir, ".ateam"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lease := state.WriterLease{Agent: "claude", SessionID: "ended-" + strconv.Itoa(i), PID: exited, LastSeen: time.Now().Add(-2 * time.Hour), Host: host, PIDNamespace: ns}
+		if i%2 == 1 {
+			lease.Host = "another-host"
+		}
+		data, err := json.Marshal(lease)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(state.WriterLeasePath(dir), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		head := strconv.Itoa(10000000 + i)
+		st.Git.Worktrees = append(st.Git.Worktrees, state.Worktree{Path: dir, Branch: branch, Head: head, Dirty: &clean, AheadCount: 1})
+		st.Cards = append(st.Cards, state.BoardCard{ID: "GH-PR-" + strconv.Itoa(i+1), Number: i + 1, Type: "pr", Column: "done", Merged: true, Branch: branch, HeadSHA: head})
+	}
+	if err := state.Save(root, st); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := Handle(root, "session-start", strings.NewReader(`{"session_id":"me"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Assertion activation: the verdict reached both lease outcomes, so the timing covers the classifier.
+	if got := strings.Count(out.AdditionalContext, ", prune candidate)"); got != worktrees/2 {
+		t.Fatalf("prune candidates = %d, want %d (only the exited-here leases):\n%s", got, worktrees/2, out.AdditionalContext)
+	}
+
+	const iterations = 20
+	start := time.Now()
+	for i := 0; i < iterations; i++ {
+		if _, err := Handle(root, "session-start", strings.NewReader(`{"session_id":"me"}`)); err != nil {
+			t.Fatalf("session-start iteration %d: %v", i, err)
+		}
+	}
+	avg := time.Since(start) / iterations
+	t.Logf("session-start with %d leased finished worktrees: average %v (target <10ms, hard ceiling 100ms)", worktrees, avg)
+	if avg > 100*time.Millisecond {
+		t.Errorf("average session-start latency %v exceeds the 100ms hard ceiling (target <10ms)", avg)
+	} else if avg > 10*time.Millisecond {
+		t.Logf("average session-start latency %v exceeds the 10ms target (hard ceiling 100ms)", avg)
 	}
 }

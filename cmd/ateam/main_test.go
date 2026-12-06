@@ -32,7 +32,6 @@ func TestMain(m *testing.M) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
-// spec: openspec/specs/benchmark-experiments/spec.md#Requirement: Honest evaluator self-tests
 // spec: openspec/specs/harness/spec.md#Requirement: Bounded board reads
 func TestCLISubcommands(t *testing.T) {
 	if code := run([]string{"--help"}); code != 0 {
@@ -60,8 +59,8 @@ func TestCLISubcommands(t *testing.T) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("native doctor --check: %v\n%s", err, output)
 	}
-	if code := run([]string{"bench", "--selftest"}); code != 0 {
-		t.Fatalf("run(bench --selftest) = %d, want 0", code)
+	if code, stderr := captureStderr(t, func() int { return run([]string{"bench", "--selftest"}) }); code != 1 || !strings.Contains(stderr, `unknown command "bench"`) {
+		t.Fatalf("run(bench --selftest) = %d, %q; want 1 and unknown command: ateam bench is removed (#565)", code, stderr)
 	}
 	if code := run([]string{"state", "spec-check"}); code != 0 {
 		t.Fatalf("run(state spec-check) = %d, want 0", code)
@@ -261,16 +260,22 @@ func TestInitFailureReportsBackups(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("# Mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".agents"), 0o755); err != nil {
+	// A read-only skills directory needs no backups but fails init's mkdir after
+	// the AGENTS.md backup.
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	skills := filepath.Join(root, ".agents", "skills")
+	if err := os.MkdirAll(skills, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A regular file where a skill directory belongs fails init after the backup.
-	if err := os.WriteFile(filepath.Join(root, ".agents", "skills"), []byte("x\n"), 0o644); err != nil {
+	if err := os.Chmod(skills, 0o555); err != nil {
 		t.Fatal(err)
 	}
-	code, stderr := captureBenchError(t, func() int { return runInit(root, []string{"-dir", root, "-force"}) })
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
+	code, stderr := captureStderr(t, func() int { return runInit(root, []string{"-dir", root, "-force"}) })
 	if code == 0 {
-		t.Fatal("runInit succeeded although .agents/skills is a file")
+		t.Fatal("runInit succeeded although .agents/skills is read-only")
 	}
 	backups, err := filepath.Glob(filepath.Join(root, "AGENTS.md.ateam-backup-*"))
 	if err != nil || len(backups) != 1 {
@@ -279,6 +284,26 @@ func TestInitFailureReportsBackups(t *testing.T) {
 	want := "ateam init: backed up before failing: " + filepath.Base(backups[0])
 	if !strings.Contains(stderr, want) {
 		t.Fatalf("stderr = %q, want it to contain %q", stderr, want)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
+func TestInitNextStepsCodexTrustInMainCheckout(t *testing.T) {
+	// Codex keys a linked worktree's hook approval to its main checkout (#529), so init must not ask for one per worktree (#617).
+	root := t.TempDir()
+	code, stdout := captureStdout(t, func() int { return runInit(root, []string{"-dir", root}) })
+	if code != 0 {
+		t.Fatalf("runInit = %d, want 0", code)
+	}
+	var out struct {
+		NextSteps string `json:"next_steps"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("init output is not JSON: %v\n%s", err, stdout)
+	}
+	want := "Codex runs project hooks only after you run codex in the main checkout and approve them, which covers its worktrees; each separate clone needs its own approval"
+	if !strings.Contains(out.NextSteps, want) {
+		t.Fatalf("next_steps = %q, want it to contain %q", out.NextSteps, want)
 	}
 }
 
@@ -352,13 +377,13 @@ func TestStateHandoffWarnsWithoutSessionID(t *testing.T) {
 	}
 	const warning = "warning: handoff written without a session id; it will hold slot claude@main against every session"
 	dir := t.TempDir()
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return runStateHandoff(dir, []string{"--agent", "claude", "--goal", "goal", "--no-post"})
 	})
 	if code != 0 || !strings.Contains(stderr, warning) {
 		t.Fatalf("id-less handoff = %d, stderr %q; want 0 and %q", code, stderr, warning)
 	}
-	code, stderr = captureBenchError(t, func() int {
+	code, stderr = captureStderr(t, func() int {
 		return runStateHandoff(dir, []string{"--agent", "claude", "--session", "S", "--goal", "goal", "--no-post", "--force"})
 	})
 	if code != 0 || strings.Contains(stderr, "without a session id") {
@@ -376,7 +401,7 @@ func TestStateHandoffResolvesAntigravityShell(t *testing.T) {
 	t.Setenv("ANTIGRAVITY_AGENT", "1")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "conv-540")
 	dir := t.TempDir()
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return runStateHandoff(dir, []string{"--goal", "agy goal", "--no-post"})
 	})
 	if code != 0 || strings.Contains(stderr, "without a session id") {
@@ -431,7 +456,7 @@ func TestStateHelpIsReadOnly(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	code, stderr := captureBenchError(t, func() int { return runState(root, []string{"nope"}) })
+	code, stderr := captureStderr(t, func() int { return runState(root, []string{"nope"}) })
 	if code != 1 {
 		t.Fatalf("runState(nope) = %d, want 1", code)
 	}
@@ -457,7 +482,7 @@ func TestStateNextRejectsUnknownArguments(t *testing.T) {
 			root := t.TempDir()
 			var code int
 			var stdout string
-			_, stderr := captureBenchError(t, func() int {
+			_, stderr := captureStderr(t, func() int {
 				code, stdout = captureStdout(t, func() int { return runState(root, tc.args) })
 				return code
 			})
@@ -524,6 +549,27 @@ func captureStdout(t *testing.T, run func() int) (int, string) {
 	previous := os.Stdout
 	os.Stdout = file
 	defer func() { os.Stdout = previous }()
+	code := run()
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, string(data)
+}
+
+// captureStderr runs run with os.Stderr redirected and returns its exit code and what it wrote there.
+func captureStderr(t *testing.T, run func() int) (int, string) {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stderr
+	os.Stderr = file
+	defer func() { os.Stderr = previous }()
 	code := run()
 	if err := file.Close(); err != nil {
 		t.Fatal(err)

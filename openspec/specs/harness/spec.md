@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks across Claude Code, Codex CLI, and Gemini CLI, the 2-tool low-tax MCP server (`ateam_state`, `ateam_task`), OpenSpec queue and `Hold:` validation (`spec:queue` and `spec:check`), dual-forge state synchronization (**GitHub** and **Gitea**), `// shortcut:` debt scanning, and the agentic benchmark suite (`ateam bench`).
+Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks across Claude Code, Codex CLI, and Gemini CLI, the 2-tool low-tax MCP server (`ateam_state`, `ateam_task`), OpenSpec queue and `Hold:` validation (`spec:queue` and `spec:check`), dual-forge state synchronization (**GitHub** and **Gitea**), and `// shortcut:` debt scanning.
 
 ## Requirements
 
@@ -85,6 +85,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **THEN** the tool returns `isError: true` naming the problem before refreshing state, writing the cache, releasing the writer lease, or posting to a forge, and the previous checkpoint and `writer.json` are unchanged
 - **AND** a `handoff` with a nonblank `goal` and the other actions behave as before, and `required` in the schema stays `["action"]`
 
+#### Scenario: MCP prompt names come only from the prompt list
+
+- **WHEN** a client sends `prompts/get` with a `name` that `prompts/list` does not return, such as `../../README` or an empty name
+- **THEN** the server returns a JSON-RPC error naming the unknown prompt and reads no file
+- **AND** each name `prompts/list` returns still resolves to its `.agents/skills/<name>/SKILL.md`
+
 ### Requirement: OpenSpec queue and stray Hold detection
 
 `ateam state spec-queue` SHALL scan `openspec/changes/*/tasks.md` and report open-task holds (`Hold:`) and caveats (`WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`). `ateam state spec-check` SHALL exit 1 on a `Hold:` below a file's first `## ` heading outside every task block, a stale in-flight `Approved-by:` digest, or an open task in a change archived since the base, and exit 2 on an unreadable or invalid-UTF-8 `tasks.md`. Truncated caveat text SHALL remain valid UTF-8.
@@ -150,7 +156,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 #### Scenario: Reconciled bounded forge queries
 
 - **WHEN** a configured forge is synchronized or pickup/board queries request its state
-- **THEN** Synchronization SHALL reconcile the synced provider's cards into the board (dropping legacy demo cards and stale remote cards for that provider while preserving legitimate local dashboard cards, cards from the other forge, and hold reasons and decision summaries on matching card IDs), record `board_synced_at`, reject partial issue/PR failures, and permit a comment-free fallback when optional comment expansion fails. Explicit `pickup` and `board` queries SHALL attempt a bounded remote forge sync when configured (falling back to cache on failure) and surface sync timestamp and fallback status in both `pickup` and `board` responses.
+- **THEN** Synchronization SHALL reconcile the synced provider's cards into the board (dropping legacy demo cards and stale remote cards for that provider while preserving legitimate local dashboard cards, cards from the other forge, hold reasons on matching card IDs, and decision summaries only as the scenario *A decision removed from an issue leaves the cache* allows), record `board_synced_at`, reject partial issue/PR failures, and permit a comment-free fallback when optional comment expansion fails. Explicit `pickup` and `board` queries SHALL attempt a bounded remote forge sync when configured (falling back to cache on failure) and surface sync timestamp and fallback status in both `pickup` and `board` responses.
 
 #### Scenario: Worktree PR status labels and stale forge cache caveat
 
@@ -166,6 +172,19 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **THEN** synchronization SHALL list every open issue and pull request (GitHub `--state open` with a limit of 1000; Gitea `state=open`, page by page until an empty page or a page that adds no new numbers) and at most the 50 most recently updated closed ones (Gitea closed issues: the 50 newest, since the issues endpoint cannot sort), merged by number with the closed copy winning, so a worktree on an old open pull request's branch is labelled `open PR #<n>` and never `no PR`, and one on a just-merged old pull request is labelled `merged via #<n>` once GitHub's search index holds the merge (until then a sync may briefly label it `no PR`)
 - **AND** the list queries for one forge SHALL run concurrently, so the sync fits the 10s per-forge best-effort sync budget
 - **AND** the pickup summary's `synced` line names the closed-item cap
+
+#### Scenario: A merged or closed pull request with a local worktree outlives the closed cap
+
+- **WHEN** a cached `done` pull request card of the synced provider is absent from a sync (it left the 50 most recently updated closed items) and its branch is the branch of a worktree in `git worktree list` or of a handoff slot in the cache
+- **THEN** reconciliation SHALL keep that card as last observed, so the worktree keeps its `merged via #<n>` or `closed without merge (#<n>)` label and a handoff about that pull request still reads stale with `PR #<n> is closed/merged`
+- **AND** a worktree on a merged pull request's branch stays eligible for `ateam state prune` under its existing safety checks, while one on a branch closed without merge stays ineligible, with or without `--force`
+- **AND** a later sync that returns the card's ID replaces it, and a cached `done` card whose branch has neither a worktree nor a handoff slot, and every cached open card absent from the sync, are still dropped
+
+#### Scenario: A decision removed from an issue leaves the cache
+
+- **WHEN** a sync returns a card that carries no decision summary while the cached card with the same ID carries one
+- **THEN** reconciliation SHALL keep the cached summary only when the sync could not have read it: the returned card is an open issue whose comments the sync did not fully read (`comments_unread`), or a closed issue (closed issues are listed without comments)
+- **AND** otherwise it SHALL keep only the `resolved -> <column>` marker reconciliation writes when a card leaves `needs-decision`, and not even that once the returned card is in `needs-decision` again, so `ateam state queue-check` stops reporting Q3 after the decision line is removed or the label is re-added
 
 ### Requirement: Forge token roles
 
@@ -188,7 +207,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Constant-time forge webhook verification and rate limiting
 
-`ateam serve` SHALL default to loopback, enforce same-origin and JSON content type on browser mutations, and authenticate GitHub/Gitea webhook requests with constant-time HMAC-SHA256 verification and per-IP fixed-window rate limiting. Authentication SHALL fail closed unless unsigned webhooks are explicitly enabled.
+`ateam serve` SHALL default to loopback, enforce same-origin and JSON content type on browser mutations, and authenticate GitHub/Gitea webhook requests with constant-time HMAC-SHA256 verification and per-IP fixed-window rate limiting. Authentication SHALL fail closed unless unsigned webhooks are explicitly enabled, and then SHALL accept only loopback, non-cross-site requests. Only known issue and pull request events SHALL change the board, and only in the fields they carry.
 
 #### Scenario: Webhook defaults and explicit override
 
@@ -199,8 +218,60 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 #### Scenario: Valid signed Gitea webhook payload
 
-- **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET`
+- **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET` for a supported event and action (an `issues` or `pull_request` event whose action has a board meaning)
 - **THEN** the matching `BoardCard` column and labels update atomically in `.ateam/state.json` under `.ateam/state.lock` and the response reports `merge_allowed` based on fail-closed OpenSpec `Hold:` scanning: `false` while any hold is active or the Hold scan has failed, when the response also carries the scan error in `hold_scan_error`
+
+#### Scenario: A webhook keeps the queue fields a sync wrote
+
+- **WHEN** a webhook arrives for a card the last sync wrote with a milestone, its description, depends-on issues, claimed issues and review records
+- **THEN** the card takes the payload's title, column, labels, branch, head commit, merged flag and link, and keeps each of those synced fields unchanged
+
+#### Scenario: Only issue and pull request events change the board
+
+- **WHEN** a webhook's `X-GitHub-Event` or `X-Gitea-Event` is not `issues` or `pull_request`, its action has no board meaning (such as `deleted`), or its `issue` object carries `pull_request`
+- **THEN** the server answers 200 with no card and changes no card
+
+#### Scenario: Unsigned webhooks only from this machine
+
+- **WHEN** `ATEAM_ALLOW_UNSIGNED_WEBHOOKS=1`, no secret is set, and a webhook request comes from a non-loopback peer, names a non-loopback `Host` or `Origin`, or carries `Sec-Fetch-Site: cross-site`
+- **THEN** the server answers 403 and changes no card
+
+#### Scenario: Board reads refuse cross-site requests
+
+- **WHEN** a board read carries `Sec-Fetch-Site: cross-site`
+- **THEN** the server answers 403
+
+#### Scenario: Whole request body bounded before any change
+
+- **WHEN** a board JSON mutation or a `/api/webhooks/gitea` or `/api/webhooks/github` request carries a body over 1 MiB, including one valid JSON value followed by padding past the limit
+- **THEN** the server reads the whole bounded body before acting, returns 413 and changes nothing
+- **AND** a board mutation body holding more than one JSON value returns 400 and changes nothing, and a body within the limit is handled as before
+
+#### Scenario: Connection I/O deadlines
+
+- **WHEN** the board server runs
+- **THEN** its `net/http` server has `ReadTimeout` 30 seconds, `WriteTimeout` 90 seconds and `IdleTimeout` 120 seconds, and an idle keep-alive connection expires after 120 seconds
+- **AND** when a client stops sending a request body before the read deadline, the handler's body read fails within that deadline and returns without any change, and the failure is not answered as body overflow (413)
+- **AND** these deadlines bound connection I/O only; they do not stop a handler that has started or prove the client consumed the response
+
+#### Scenario: Listen address printed as bound
+
+- **WHEN** `ateam serve --addr` names an address, including `:8420` with no host
+- **THEN** it prints the address the listener actually bound, and when that address is not loopback it prints a warning on standard error that the board is reachable from other hosts
+
+#### Scenario: Idle webhook clients are forgotten
+
+- **WHEN** a webhook client sends nothing for longer than the rate-limit window, and a later webhook request arrives from any client when a sweep is due (at least one window since the previous sweep)
+- **THEN** that request's limiter check first removes every client entry with no hit inside the current window, so the idle client holds no entry
+- **AND** with no further requests, expired entries may remain until that sweep
+
+#### Scenario: A replayed webhook body is acknowledged without applying it
+
+- **WHEN** an authenticated webhook delivery carries a body byte-identical to one among the last 1024 deliveries this server process handled successfully
+- **THEN** it returns 200 with `duplicate: true` and neither refreshes state nor writes a card, whatever its delivery-ID or event headers say
+- **AND** a delivery refused before authentication completes (405, 429, 413, 401, 403 or 400) is neither checked nor remembered, and a delivery whose refresh or card write fails is not remembered, so its retry applies
+- **AND** of identical deliveries arriving together exactly one applies and the rest return `duplicate: true`
+- **AND** after 1024 later successful deliveries of other bodies, or after the server restarts, the same body applies again
 
 ### Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
 
@@ -310,6 +381,12 @@ Task execution SHALL discover top-level targets in the project Taskfile and reje
 - **WHEN** a caller requests a target absent from the Taskfile
 - **THEN** execution returns an unknown-target error
 
+#### Scenario: A task run that overruns its deadline or is cancelled
+
+- **WHEN** a task run through `ateam task` or the MCP `ateam_task` call reaches its deadline or its context is cancelled while the task or a process it started is still running
+- **THEN** on Unix the whole process group of the `task` process SHALL be killed and the call SHALL return within about one second of the deadline, without waiting for a descendant that holds its output open
+- **AND** a failed run's error SHALL name the target and the failure without repeating the output, which is returned beside it: `ateam task` prints it once and the MCP `ateam_task` result carries the output followed by the error
+
 ### Requirement: Agent initialization and configuration parity
 
 Initialization SHALL write usable canonical instructions, skill adapters, hook settings, and OpenSpec scaffolding. Parity checks SHALL reject missing AGENTS imports, instruction size overflow, mismatched rule row counts, copied adapter checklists, missing native hook configuration, placeholder workflow content, and documented hook event drift.
@@ -342,17 +419,23 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 
 #### Scenario: Forced init backs up hand-written harness documents
 
-- **WHEN** `ateam init --force` would replace `AGENTS.md`, `CLAUDE.md`, `.agents/protocol.md` or `.agents/rules-index.md` and the existing content differs from the template
+- **WHEN** `ateam init --force` would replace an existing file, for example `AGENTS.md`, a contract under `.agents/contracts/`, a skill under `.agents/skills/` or `openspec/config.yaml`, and the existing content differs from the template
 - **THEN** the existing bytes are first written to `<name>.ateam-backup-<YYYYMMDD-HHMMSS>` beside the file, and the init result lists each backup path under `backed_up`
 - **AND** every backup is written, synced and closed before any file is written, so if any backup cannot be written init fails without replacing any file, and a partly written backup is removed
-- **AND** a file whose content already equals the template, and any generated file other than those four, gets no backup
+- **AND** a file whose content already equals the template gets no backup, nor does a client configuration file, which `--force` never replaces
 - **AND** when init fails after making backups, it still reports their paths, and `backed_up` is an empty list rather than `null` when nothing was backed up
+
+#### Scenario: Init appends a missing ignore entry by whole line
+
+- **WHEN** `ateam init` adds `.ateam/`, `.worktrees/` and `.enjoy-logs/` to `.gitignore`
+- **THEN** an entry counts as present only when a line equals it once trimmed, so a comment or a longer path that contains it does not suppress it
+- **AND** when `.gitignore` exists but cannot be read, init fails with the read error and does not write it
 
 #### Scenario: Forced init replaces a symlinked file instead of writing through it
 
 - **WHEN** `ateam init --force` would replace a generated file whose path is a symbolic link, for example an `AGENTS.md` that links to a shared rules file outside the repository
 - **THEN** init removes the link and writes the template as a regular file at that path, so the link's target is never opened for writing and keeps its bytes
-- **AND** a symlinked harness document whose target differs from the template is still backed up first, and the backup holds the target's bytes
+- **AND** a symlinked file whose target differs from the template is still backed up first, and the backup holds the target's bytes
 
 #### Scenario: Gemini context file uses the nested key
 
@@ -365,6 +448,13 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `AGENTS.md`, `.agents/protocol.md`, a contract under `.agents/contracts/` or a skill under `.agents/skills/` quotes an inline `ateam` command
 - **THEN** `task verify` fails when ateam's own flag definitions would reject it: an unknown flag, a flag after the first positional argument, or a value flag missing its value before the next token; a span ending on a value flag is accepted as a reference to that flag
 
+#### Scenario: The rules index names only existing test files
+
+- **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
+- **THEN** the unit tests fail, naming the path and its row
+- **AND** they also fail when the index names no test file at all
+- **AND** `ateam doctor` and the index `ateam init` writes are unchanged
+
 ### Requirement: Board state and authenticated API access
 
 The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
@@ -372,7 +462,7 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 #### Scenario: Repository and dashboard behavior
 
 - **WHEN** a user manages repositories and operates the dashboard
-- **THEN** The board SHALL support persisted repository registration, a selected repository, explicit forge settings, canonical OpenSpec requirement details and Current Ops. Mutations SHALL refuse a stale repository selection; failed persistence SHALL not change registration in memory. Explicit forge removal SHALL survive refresh, while automatic detection SHALL follow origin changes. Sync SHALL address the configured target and SHALL not fall back to a different repository after failure. Current Ops SHALL distinguish the selected checkout's inspected dirty state from uninspected worktrees, and compatible checkpoint SHA abbreviations SHALL not imply drift. Dashboard loads SHALL discard superseded results and clear stale state on failure. Dialogs SHALL contain focus, support Escape, and expose submission feedback. Benchmarks SHALL run on demand.
+- **THEN** The board SHALL support persisted repository registration, a selected repository, explicit forge settings, canonical OpenSpec requirement details and Current Ops. Mutations SHALL refuse a stale repository selection; failed persistence SHALL not change registration in memory. Explicit forge removal SHALL survive refresh, while automatic detection SHALL follow origin changes. Sync SHALL address the configured target and SHALL not fall back to a different repository after failure. Current Ops SHALL distinguish the selected checkout's inspected dirty state from uninspected worktrees, and compatible checkpoint SHA abbreviations SHALL not imply drift. Dashboard loads SHALL discard superseded results and clear stale state on failure. Dialogs SHALL contain focus, support Escape, and expose submission feedback.
 
 #### Scenario: Repository selection history
 
@@ -403,9 +493,39 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **THEN** the response lists that change once with its branch, its worktree, its `proposal.md` text and its approval state read from that worktree's files
 - **AND** the OpenSpec tab sorts changes holding on `OPEN-Q` first and links each to its branch's pull request when the synced cards hold one
 
-### Requirement: Accurate lab positioning and adoption boundaries
+#### Scenario: Clearing a card's agent
 
-The README and adoption documentation SHALL identify ATeam as an opinionated lab primarily grounded in Go development. They SHALL distinguish language-independent coordination mechanisms from Go-specific tooling, project-owned verification tasks, and unvalidated language support. Relevant generated instructions SHALL reflect the same limitations.
+- **WHEN** a client moves a card with `"agent": ""`
+- **THEN** the stored card has no agent, while a move that omits `agent` keeps the stored one
+- **AND** when a move fails, the board's agent select shows the stored agent again
+
+#### Scenario: Card links accept only http(s)
+
+- **WHEN** a client creates or upserts a card whose non-empty URL lacks an `http` or `https` scheme and a host, such as `javascript:alert(1)`
+- **THEN** the write is refused (400 from `POST /api/cards`) and nothing is stored
+- **AND** the board renders a card URL as a link only when it is `http(s)`, whatever the cache already holds
+
+#### Scenario: Current Ops reads each worktree's handoff
+
+- **WHEN** the state carries per-session `handoffs` and Current Ops renders a worktree
+- **THEN** it shows the handoff keyed `<agent>@<branch>` for that worktree, else the newest one recorded on that branch
+- **AND** a worktree with no handoff shows `no handoff recorded`, never invented verification or constraints
+
+#### Scenario: Board errors read as errors
+
+- **WHEN** a sync, move, card creation, mode switch or state load answers non-2xx, or the state carries `board_sync_error`, `status_write_error` or `hold_scan_error`
+- **THEN** the board shows the server's error text as an error, or the field as a warning, not a transient notice
+- **AND** a second submit of the new-card form while the first is in flight creates no second card
+
+#### Scenario: Unsynced board and requirement links
+
+- **WHEN** the board has never synced a forge
+- **THEN** the state JSON omits `board_synced_at`, so a remote-configured worktree with no PR evidence shows `Forge merge status not synced`
+- **AND** a card links to a requirement by its ID only as a whole word, so `GH-1` does not match text naming `GH-12`
+
+### Requirement: Accurate positioning and adoption boundaries
+
+The README and adoption documentation SHALL identify ATeam as an opinionated harness primarily grounded in Go development, and SHALL NOT present it as an experimentation lab that measures harness effects. They SHALL distinguish language-independent coordination mechanisms from Go-specific tooling, project-owned verification tasks, and unvalidated language support. Relevant generated instructions SHALL reflect the same limitations.
 
 #### Scenario: Adopting in a non-Go repository
 
@@ -417,10 +537,15 @@ The README and adoption documentation SHALL identify ATeam as an opinionated lab
 - **WHEN** a reader adopts ATeam in a Cargo repository
 - **THEN** the adoption guide names what works unchanged, the Rust debt-scan and test-attribution support, `cargo-mutants` as the mutation recipe with its outcome mapping, the excluded-crate worktree fix, and a `task verify` example, and generated instructions label Go-only tools as examples
 
-#### Scenario: Interpreting benchmark and discipline claims
+#### Scenario: Interpreting discipline claims
 
-- **WHEN** a reader evaluates Ponytail modes and benchmark results
-- **THEN** the documentation distinguishes injected agent guidance from enforced behavior and describes reference-fixture self-tests without presenting them as proof of improved agent performance
+- **WHEN** a reader evaluates Ponytail modes
+- **THEN** the documentation distinguishes injected agent guidance from enforced behavior, and names use across adopting repositories, not a built-in measurement, as the evidence for what works
+
+#### Scenario: No benchmark gate in generated instructions
+
+- **WHEN** `ateam init` writes `AGENTS.md`, `.agents/rules-index.md` and `.agents/protocol.md`
+- **THEN** no Definition of Done step, rule row or command names `ateam bench`, and `ateam init` adds no `benchmarks/runs/` line to `.gitignore`
 
 ### Requirement: Deterministic test-to-spec attribution
 
@@ -514,7 +639,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 
 #### Scenario: Gate-file changes wait for the owner
 
-- **WHEN** a pull request's changed files, or a rename's previous path, include `.agents/review-policy.json`, `scripts/merge-check.sh`, `scripts/gate-files.sh`, anything under `.github/workflows/` or `.gitea/workflows/`, anything under `internal/review/`, or anything under `.agents/hosts/`
+- **WHEN** a pull request's changed files, or a rename's previous path, include a gate file, a path named in Requirement *One gate-file list*
 - **THEN** the `Gate files` check (`.github/workflows/gate-files.yml` on `pull_request`, running `scripts/gate-files.sh` from the pull request's checkout with read-only permissions and reading pull request state through the API only) fails until the pull request carries the label `gate-change-approved` and its newest comment starting `gate-change-approved: <sha>` names the pull request's live head (a prefix of at least 7 hex digits), and passes for a pull request that touches no gate file
 - **AND** a push after that comment fails the check, naming the approved sha and the new head, until the owner posts a comment for the new head
 - **AND** `gate-files.yml` runs on `opened`, `synchronize`, `reopened`, `ready_for_review`, `labeled`, `unlabeled` and `edited`, so retargeting a pull request's base, which changes its file list but not its head, reruns the check
@@ -522,7 +647,7 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 - **AND** a pull request that edits `scripts/gate-files.sh` or `gate-files.yml` is judged by its own edited copy, so review of that pull request is the control; one that deletes the workflow or renames the job reports no check named `Gate files`, which the `main` ruleset requires, and stays blocked, while one that keeps a job under that name passes whether it runs a weakened script or is skipped, since GitHub counts a skipped job as passing
 - **AND** the same holds on Gitea for `.gitea/workflows/gate-files.yml`, which runs `scripts/gate-files.sh` with `ATEAM_FORGE=gitea` to read Gitea's API with `curl`, every file page until an empty one, and the labels from the pull request
 - **AND** the `Merge check` job checks out and builds from the base commit (`github.event.pull_request.base.sha`), so the merge-check script, the review policy it reads, and the `ateam` binary are never taken from the pull request they judge
-- **AND** the code `ateam review gate` runs to pick the forge, parse `ATEAM_REQUIRED_CHECKS` and read the token lives in `internal/review/gatecmd`, under `internal/review/`, so a change to it is a gate-file change; only the `review gate` dispatch in `cmd/ateam` stays outside, with code review as its control
+- **AND** the code `ateam review gate` runs to pick the forge, parse `ATEAM_REQUIRED_CHECKS` and read the token lives in `internal/review/gatecmd`, with its forge detection and read token in `internal/review/` (`DetectForge`, `ReadToken`), and the `review gate` dispatch in `cmd/ateam/review.go`, so a change to any of them is a gate-file change; only `cmd/ateam/main.go`'s `review` case stays outside, with code review as its control
 
 #### Scenario: Merge check on either forge
 
@@ -612,11 +737,11 @@ CI SHALL enforce the pinned verification workflow and aggregate `Required` check
 
 ### Requirement: Adopter skills and adapter aliases
 
-`ateam doctor` SHALL apply its canonical-skill checks only to the eight skills ateam generates (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`, `coordinate`, `prepare`), and SHALL check other skills and adapters only for links that resolve.
+`ateam doctor` SHALL apply its canonical-skill checks only to the nine skills ateam generates (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`, `coordinate`, `prepare`, `cleanup`), and SHALL check other skills and adapters only for links that resolve.
 
 #### Scenario: Adopter skill
 
-- **WHEN** `.agents/skills/` holds a skill that is not one of the eight canonical skills and that no canonical adapter aliases
+- **WHEN** `.agents/skills/` holds a skill that is not one of the nine canonical skills and that no canonical adapter aliases
 - **THEN** doctor requires no numbered heading, procedure markers, adapters, line cap or checkbox rule for it, and lists it under `adopter_skills` in its JSON output (an empty list when there is none)
 
 #### Scenario: Dangling adapter link
@@ -801,7 +926,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 ### Requirement: Prune finished worktrees the caller owns
 
-`ateam state prune [--dry-run] [--agent <name>] [--force]` SHALL remove a linked worktree, its local branch, and its remote branch only when the caller's agent owns the worktree, its tree is clean, the refreshed state labels it finished, and, unless `--force` is passed, no other session occupies it. It SHALL list every other linked worktree with its keep reason, print a warning when forge sync fell back to the cache, and mark prune candidates in pickup.
+`ateam state prune [--dry-run] [--agent <name>] [--force] [--only <name>@<head>]...` SHALL remove a linked worktree and its branches only when the caller's agent owns it, it is clean and labelled finished, any other session's lease reads `stale` with reason `pid exited`, no other session occupies it, and any `--only` names it at its head. It SHALL list every other linked worktree with its keep reason, warn when forge sync fell back to the cache, and mark prune candidates in pickup.
 
 #### Scenario: A finished, clean, owned worktree is removed
 
@@ -821,21 +946,23 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 - **WHEN** a detached linked worktree's directory is named `<agent>-review-pr-<n>[-<suffix>]` for the caller's agent, no cached PR `<n>` on any forge is open, and its head equals the head of a closed or merged cached PR `<n>`
 - **THEN** the checkout is pinned to a temporary branch, removed, and the pin deleted only while it still points at that head, so a commit landing during removal stays on the pin
 - **AND** if any cached PR `<n>` is open, or no closed PR `<n>` has that head, the worktree is kept
-- **AND** without `--force`, a checkout another session occupies is kept under the same lease and handoff rules as a finished branch worktree
+- **AND** with or without `--force`, a checkout is kept under the same lease and handoff rules as a finished branch worktree
 
 #### Scenario: Dry run and pickup hint
 
 - **WHEN** `--dry-run` is passed
 - **THEN** the same lines are printed with `would remove` in place of `removed`, and no worktree, branch, or remote ref changes
+- **AND** when any line reads `would remove`, a last line `approve: ateam state prune --agent '<agent>' [--force] --only '<name>@<head>' ...` names each of them with its full head sha, `--force` only when it was passed; after the `approve: ` label it is one POSIX shell command whose `--agent` and `--only` arguments are single-quoted (an embedded `'` written `'\''`), so a branch name's `$`, backticks, quotes or command separators reach `ateam` as literal text
 - **AND WHEN** pickup renders a worktree the same check would remove for the current agent, its line ends with `, prune candidate)`
 
 #### Scenario: A finished worktree another session occupies is kept
 
-- **WHEN** a finished, clean, owned branch worktree's own `.ateam/writer.json` names a session other than the caller's whose pid is alive or whose `last_seen` is within the writer-lease TTL, or its own `.ateam/state.json` holds a handoff for its branch from a session other than the caller's written less than 30 minutes ago
-- **THEN** it is kept as `session <id> holds the lease (<age> ago)` or `session <id> handed off <age> ago; prune after 30m or pass --force`, and pickup does not mark it a prune candidate
-- **AND** a lease or handoff from the caller's own session does not keep it, while with no resolvable caller session every lease and handoff does
-- **AND** a writer lease or `.ateam/state.json` that exists but cannot be read or parsed keeps it as `writer lease unreadable: <err>` or `handoff cache unreadable: <err>`, while a missing one keeps nothing
-- **AND WHEN** `--force` is passed, the worktree is removed as if neither rule applied (with `--dry-run`, listed as `would remove`), and every other keep reason still holds
+- **WHEN** a finished, clean, owned worktree (a branch, coordinator or detached review checkout) has a `.ateam/writer.json` from a session other than the caller's
+- **THEN** with or without `--force` it is removable only when `ateam state writer` classifies that lease `stale` with reason `pid exited`, and any other lease keeps it as `lease <state> (<reason>); session unverified`: `stale` with reason `past ttl` (other host, other PID namespace or no recorded host), `live` or `unknown`
+- **AND** an unreadable lease or `.ateam/state.json` keeps it as `writer lease unreadable: <err>` or `handoff cache unreadable: <err>`, with or without `--force`, while a missing lease file or cache keeps nothing
+- **AND** without `--force`, a `pid exited` lease seen within the writer-lease TTL, or a handoff for its branch from another session written less than 30 minutes ago, keeps it as `session <id> holds the lease (<age> ago)` or `session <id> handed off <age> ago; prune after 30m or pass --force`, and pickup does not mark it a prune candidate
+- **AND** a lease or handoff from the caller's own session does not keep it, while with no resolvable caller session none counts as the caller's own
+- **AND WHEN** `--force` is passed, only that TTL, that handoff window and the coordinator rule are lifted; a removal that needed one of them is listed as `would remove (forced)` with `--dry-run`, and every other keep reason still holds
 
 #### Scenario: Pickup names the owner of a host-created branch
 
@@ -846,13 +973,20 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 - **WHEN** a clean linked worktree on the caller's `<agent>/coordinator` branch is labelled `merged (ancestor of main)` or `merged via #<n>`
 - **THEN** without `--force` it is listed as `kept <agent>/coordinator: coordinator worktree; pass --force once the run has ended`, and pickup does not mark it a prune candidate
-- **AND WHEN** `--force` is passed, it is removed under the same checks as any finished worktree (with `--dry-run`, listed as `would remove`)
+- **AND WHEN** `--force` is passed, the coordinator rule is lifted and it is removed under every other check of this Requirement (with `--dry-run`, listed as `would remove (forced)`): no lease file or the caller's own lease imposes no lease-based keep, any other lease permits removal only when `ateam state writer` classifies it `stale` with reason `pid exited`, and the handoff window and a proven-exited lease's TTL are lifted as for any forced worktree
 
 #### Scenario: An Antigravity tool shell resolves the caller as agy
 
 - **WHEN** `ateam state prune` runs with no `--agent` from a shell whose environment sets `ANTIGRAVITY_AGENT` to a non-empty value and neither `ATEAM_AGENT` nor a Claude, Codex or Gemini host variable (`CLAUDECODE`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `GEMINI_SESSION_ID`)
 - **THEN** the caller is `agy`, so a finished, clean `agy/<topic>` worktree is removed (with `--dry-run`, listed as `would remove`) and a `gemini/<topic>` worktree is kept as `owned by gemini`
 - **AND** when `ATEAM_AGENT` is also set, its value is the caller
+
+#### Scenario: Removal is bounded to the approved preview
+
+- **WHEN** `--only <name>@<head>` is passed one or more times, `<name>` as prune prints it (the branch, or the directory of a detached checkout)
+- **THEN** a linked worktree no `--only` names is kept as `not in the approved preview`, even when it would otherwise be removed
+- **AND** a named worktree whose head is not `<head>` is kept as `moved since preview`
+- **AND** a named worktree at `<head>` is removed only if every other rule of this Requirement still allows it
 
 ### Requirement: Build provenance names the binary the hooks run
 
@@ -929,7 +1063,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 ### Requirement: Handoff releases only the caller's writer lease
 
-`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and names the caller by session ID or, without one, by terminal (the herdr pane rule) or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
+`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and names the caller by session ID or, without one, by terminal (the herdr pane rule) or a client/own PID recorded in this host and PID namespace. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
 
 #### Scenario: Another session's live lease survives a handoff
 
@@ -965,6 +1099,11 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 - **WHEN** no caller session id resolves, `HERDR_ENV=1`, and `writer.json` holds a live lease whose `herdr_pane_id` equals the caller's `HERDR_PANE_ID`
 - **THEN** the handoff removes `writer.json`
+
+#### Scenario: A PID from another host or PID namespace proves nothing
+
+- **WHEN** no caller session ID resolves, no terminal identity matches under the existing herdr-pane rule, and a fresh lease's PID equals the caller's client/own PID, but its host or PID namespace differs or its host is absent
+- **THEN** the handoff keeps `writer.json` byte-identical and the lease remains the cached writer, as `ateam state writer` reports it `unknown`
 
 ### Requirement: Optional external task lease display
 When `.ateam/task-lease.json` or the path in `ATEAM_TASK_LEASE_FILE` exists, pickup and session-start SHALL print one line naming its issue, holder, expiry, and source. ateam SHALL NOT write, refresh, or clear the file, and the file SHALL NOT affect the writer lease, the handoff slot, or prune. A missing file SHALL change no output. A malformed file SHALL produce one warning and SHALL NOT fail pickup or the hook.
@@ -1160,7 +1299,7 @@ When `ATEAM_ROLE=review` is set in its environment, `ateam hook` SHALL NOT write
 - **THEN** the three events write the lease as before
 
 ### Requirement: Committed team settings file
-`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
+`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`, `queue`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
 
 #### Scenario: Missing file
 - **WHEN** `.agents/ateam.json` does not exist
@@ -1355,6 +1494,11 @@ Canonical skills, role contracts and their `ateam init` templates SHALL name the
 - **WHEN** the branch is `@` or `HEAD`, starts with `-`, holds `..`, `@{`, a space, a control character or any of `~ ^ : ? * [ \ #`, or has a slash-separated part that is empty, starts with `.`, or ends with `.` or `.lock`
 - **THEN** the endpoint returns 400 before any forge call and writes nothing
 
+#### Scenario: Approval does not hold the board lock across forge calls
+
+- **WHEN** an approval is waiting on the forge
+- **THEN** other board reads and writes are served without waiting for it, and the approval's forge write is still refused with 409 when a file it read changed meanwhile
+
 ### Requirement: Proposal decisions section and spec text length
 
 `ateam state spec-check` SHALL fail when an open change has a `design.md` and its `proposal.md` lacks a `## Decisions you are making by approving` section holding a bullet, and SHALL warn, without failing, when the change has no `design.md`. It SHALL fail on a delta Requirement body over 500 characters, measured as OpenSpec measures it, and SHALL warn on a bullet with fewer than 5 words outside code spans and numbers and on a scenario step over 60 words.
@@ -1425,7 +1569,7 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 ### Requirement: Shared computed next issue
 
-`ateam state next` SHALL name the first issue in the earliest open milestone's `Order:` line that is open, has no open `Depends on:` issue, carries neither `status:needs-decision` nor `status:blocked`, and is not claimed by an open PR, printing why each earlier issue was skipped. It SHALL name nothing, with a reason, when that milestone or the dependencies cannot be determined, and never an issue no `Order:` line places. Pickup SHALL show `next=` from the cache.
+`ateam state next` SHALL name the first issue in the earliest open milestone's `Order:` line that is open, has no open `Depends on:` issue, carries neither `status:needs-decision` nor `status:blocked`, and is not claimed by an open PR, printing why each earlier issue was skipped. It SHALL name nothing, with a reason, when that milestone, a milestone it waits on, or the dependencies cannot be determined, and never an issue no `Order:` line places. Pickup SHALL show `next=` from the cache.
 
 #### Scenario: Claimed and dependent issues are skipped
 
@@ -1446,6 +1590,21 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 - **WHEN** an open issue has no milestone, or is in a milestone but absent from its `Order:` line
 - **THEN** `ateam state next` lists it as unplaced and never names it next
+
+#### Scenario: Emphasised Order line
+
+- **WHEN** milestone A's description reads `**Order:** #1 -> #2` and milestone B's reads `After: A` and `Order: #3`
+- **THEN** `ateam state next` names #1 from A
+
+#### Scenario: A lossy Order line is refused
+
+- **WHEN** a milestone's description reads `Order: #1 > #2` or `Order: #1, #2 and #3`
+- **THEN** the milestone is listed under `no order:` and none of its issues is named next
+
+#### Scenario: A milestone waited on has no order
+
+- **WHEN** milestone A has open issues and no readable `Order:` line, and milestone B's description reads `After: A` and `Order: #3`
+- **THEN** `ateam state next` names nothing, with the reason `milestone has no order` and milestone A
 
 ### Requirement: Queue health checks
 
@@ -1613,6 +1772,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Verify task present
 - **WHEN** the root `Taskfile.yml` defines `verify`, or includes a file that defines it in a way the Task executable lists as `verify`
 - **THEN** doctor adds no verify-target violation
+
+#### Scenario: Generated instructions name no other task target
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
 
 ### Requirement: Recorded decision lines
 
@@ -1861,6 +2024,20 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 - **WHEN** `ateam init` writes `.agents/skills/prepare/SKILL.md`
 - **THEN** it names one draft approved once before any forge write, the `Owner decision` record, `ateam state queue-check` and `ateam state next --milestone`, and `ateam doctor --check` fails once `ateam state queue-check` or `Owner decision` is removed from it
 
+### Requirement: Clean-up skill
+
+`ateam init` SHALL write a canonical `cleanup` skill with Claude and Gemini adapters. The skill SHALL remove only by running verbatim the `approve:` line of an `ateam state prune --dry-run` preview the owner approved with one yes, SHALL print a refused command for the owner instead of retrying it, SHALL record each candidate's lease and handoff before removal, and SHALL call a session ended only for a `stale` lease with reason `pid exited`, closing none.
+
+#### Scenario: Init writes the clean-up skill
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** it writes `.agents/skills/cleanup/SKILL.md`, `.claude/skills/cleanup/SKILL.md` and `.gemini/commands/cleanup.toml`, the skill byte-equal to this repository's copy, and `ateam doctor --check` applies the canonical-skill checks to `cleanup`
+
+#### Scenario: The shipped skill removes only through an approved bounded prune
+
+- **WHEN** `ateam init` writes `.agents/skills/cleanup/SKILL.md`
+- **THEN** it names `ateam state prune --dry-run`, the `approve:` line, `ateam state writer --json` before removal and `unverified`, and `ateam doctor --check` fails once `ateam state prune --dry-run` or `ateam state writer --json` is removed from it
+
 ### Requirement: Doctor warns on stale host manifests
 `ateam doctor` SHALL read every `.agents/hosts/*.toml` and add one warning, never a violation, for each release-required fix from its fixed rule list that a manifest lacks, naming the file, the release and the issue. A manifest that fails to parse SHALL give one warning with the parser's fixed text and none of its content. Without `.agents/hosts/`, doctor's output SHALL be unchanged.
 
@@ -1907,3 +2084,70 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** the default branch is `trunk` and the pull request's base is `trunk`
 - **THEN** the gate reads `trunk`'s rules (GitHub) or branch protection (Gitea), never `main`'s
+
+### Requirement: Gate verdicts are bound to the event head
+
+`scripts/gate-files.sh`, given a head, and `ateam review gate` under Actions on a pull-request event, taking the head from the event payload, SHALL judge a pull request only while its live head equals the event's head commit, rereading on the gate retry waits while it differs and then exiting 2 naming both commits, never passing on another head's file list. Both forges' `gate-files.yml` SHALL pass `github.event.pull_request.head.sha`.
+
+#### Scenario: A forge that lags the push catches up
+
+- **WHEN** the event head is H and the first pull request read reports an older head, the next reports H
+- **THEN** the check reaches the verdict it reaches for H with no lag
+
+#### Scenario: A forge that never shows the event head
+
+- **WHEN** the event head is H and every pull request read reports another head
+- **THEN** `Gate files`, the probe and `Merge check` exit 2 naming H and the live head, never printing that the pull request touches no gate file or is documents only
+
+#### Scenario: An Actions run without a readable event head
+
+- **WHEN** `ateam review gate` runs under Actions on a pull-request event and `GITHUB_EVENT_PATH` is unset, unreadable, or its `pull_request.head.sha` is not a full commit sha
+- **THEN** it exits 2 naming the event payload, never judging the live head unpinned
+
+#### Scenario: A hand run without a head
+
+- **WHEN** `scripts/gate-files.sh <pr>` runs with no head argument
+- **THEN** it judges the live head and its verdict line names that head
+
+### Requirement: One gate-file list
+
+`scripts/gate-files.sh` SHALL hold the only machine-read list of gate files: `.agents/review-policy.json`, `scripts/merge-check.sh`, `scripts/gate-files.sh`, `.github/workflows/`, `.gitea/workflows/`, `internal/review/`, `.agents/hosts/`, `Taskfile.yml` and `cmd/ateam/review.go`. `AGENTS.md`, `.agents/rules-index.md`, protocol § 4 *Gate files* and this Requirement SHALL name the same set, and a test SHALL fail when any of them differs from the script.
+
+#### Scenario: The build recipe Required runs is a gate file
+
+- **WHEN** a pull request changes `Taskfile.yml` or `cmd/ateam/review.go`
+- **THEN** `Gate files` fails until the owner's `gate-change-approved` label and a comment naming the live head are on it
+
+#### Scenario: A copy of the list drifts
+
+- **WHEN** a name is in the script and missing from `AGENTS.md`, `.agents/rules-index.md`, protocol § 4 or this Requirement, or the reverse
+- **THEN** `task test:unit` fails naming the copy and the name
+
+#### Scenario: The merge check's forge and token code is gated
+
+- **WHEN** a pull request changes the forge detection or read-token code `ateam review gate` calls
+- **THEN** the change is under `internal/review/` and `Gate files` waits for the owner
+
+### Requirement: Approval digest covers the change's spec deltas
+
+The approval digest SHALL cover each `specs/<capability>/spec.md` under the change directory, in path order, after `proposal.md` and `design.md`, and SHALL equal the two-file digest when the change has none. `spec-check`, `spec-queue`, the `ateam/proposal` status and the board approve endpoint SHALL use it. `tasks.md` SHALL stay outside it, because the approving edit, task ticks and review rounds edit it after approval.
+
+#### Scenario: Spec delta edited after approval
+
+- **WHEN** an in-flight change's `specs/<capability>/spec.md` is edited, added or deleted after `Approved-by:` was filled with the digest
+- **THEN** `ateam state spec-check` exits 1 naming that file and the current digest, and `ateam state spec-queue` labels the change `stale approval`
+
+#### Scenario: Change without spec deltas
+
+- **WHEN** a change has no `specs/` directory
+- **THEN** its digest is the same as before this Requirement
+
+#### Scenario: Lifecycle edits after approval
+
+- **WHEN** after approval the hold is removed, tasks are ticked or appended in `tasks.md`, or the change is moved to `openspec/changes/archive/`
+- **THEN** the digest is unchanged
+
+#### Scenario: Board approval with a spec delta
+
+- **WHEN** the owner approves from the board a change with spec deltas and one of them differs at the branch head from what the board showed, or moves before the write
+- **THEN** the endpoint returns 409 and writes nothing

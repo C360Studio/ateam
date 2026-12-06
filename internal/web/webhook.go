@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -18,10 +17,11 @@ import (
 )
 
 type webhookLimiter struct {
-	mu     sync.Mutex
-	hits   map[string][]time.Time
-	limit  int
-	window time.Duration
+	mu        sync.Mutex
+	hits      map[string][]time.Time
+	limit     int
+	window    time.Duration
+	lastSweep time.Time
 }
 
 func newWebhookLimiter(limit int, window time.Duration) *webhookLimiter {
@@ -36,6 +36,16 @@ func (l *webhookLimiter) allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	cutoff := now.Add(-l.window)
+	// #474: a lazy sweep, at most once per window, drops clients with no hit inside it. With no further calls an
+	// expired entry stays until the next due sweep; no timer runs.
+	if now.Sub(l.lastSweep) >= l.window {
+		for key, times := range l.hits {
+			if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+				delete(l.hits, key)
+			}
+		}
+		l.lastSweep = now
+	}
 	valid := l.hits[key][:0]
 	for _, t := range l.hits[key] {
 		if t.After(cutoff) {
@@ -48,6 +58,33 @@ func (l *webhookLimiter) allow(key string, now time.Time) bool {
 	}
 	l.hits[key] = append(valid, now)
 	return true
+}
+
+// replayMemory remembers the digests of the last successfully handled webhook bodies, oldest evicted first. The
+// caller guards it with Server.mu.
+// shortcut: replay memory is the last 1024 bodies in process memory, persist it or check payload timestamps if replays beyond that are seen
+type replayMemory struct {
+	order [][sha256.Size]byte
+	seen  map[[sha256.Size]byte]bool
+	size  int
+}
+
+func newReplayMemory(size int) *replayMemory {
+	return &replayMemory{seen: make(map[[sha256.Size]byte]bool), size: size}
+}
+
+func (m *replayMemory) has(digest [sha256.Size]byte) bool { return m.seen[digest] }
+
+func (m *replayMemory) record(digest [sha256.Size]byte) {
+	if m.seen[digest] {
+		return
+	}
+	if len(m.order) == m.size {
+		delete(m.seen, m.order[0])
+		m.order = m.order[1:]
+	}
+	m.order = append(m.order, digest)
+	m.seen[digest] = true
 }
 
 // VerifyWebhookSignature validates a GitHub (sha256=<hex>) or Gitea (<hex>) HMAC-SHA256 signature in constant time.
@@ -76,6 +113,8 @@ type webhookEventPayload struct {
 		Labels  []struct {
 			Name string `json:"name"`
 		} `json:"labels"`
+		// PullRequest is set when the issue object is a pull request, as in a comment on one (#609).
+		PullRequest *struct{} `json:"pull_request"`
 	} `json:"issue,omitempty"`
 	PullRequest *struct {
 		Number  int    `json:"number"`
@@ -106,9 +145,8 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "failed to read webhook body")
+		body, ok := readBody(w, r)
+		if !ok {
 			return
 		}
 
@@ -119,6 +157,13 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 		if secret == "" {
 			if !s.allowUnsignedWebhooks && strings.TrimSpace(os.Getenv("ATEAM_ALLOW_UNSIGNED_WEBHOOKS")) != "1" {
 				writeError(w, http.StatusUnauthorized, "webhook secret is required (set ATEAM_WEBHOOK_SECRET)")
+				return
+			}
+			// #609: an unsigned webhook proves nothing about its sender, so take it only from this machine: a page
+			// the user visits can POST to 127.0.0.1 (stopped by the cross-site check) or re-point its own name there
+			// (stopped by the loopback Host and Origin check), and a LAN peer can POST directly (the peer check).
+			if !isLoopbackRequest(r.RemoteAddr) || !loopbackAddressed(r) || isCrossSite(r) {
+				writeError(w, http.StatusForbidden, "unsigned webhooks are accepted only from a loopback, non-cross-site request")
 				return
 			}
 		} else {
@@ -141,6 +186,14 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
+		// #474: under the same mu, check, apply, then record, so of identical deliveries arriving together exactly one
+		// applies. Identity is the authenticated body: the delivery-ID and event headers are not signed.
+		digest := sha256.Sum256(body)
+		if s.replays.has(digest) {
+			writeJSON(w, http.StatusOK, map[string]any{"forge": forge, "duplicate": true})
+			return
+		}
+
 		st, err := state.Refresh(r.Context(), s.repoRoot, false)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -148,9 +201,13 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 		}
 
 		var updated *state.BoardCard
-		if card, ok := cardFromWebhook(ev, forge); ok {
+		event := r.Header.Get("X-GitHub-Event") // Gitea sends it too, beside X-Gitea-Event.
+		if event == "" {
+			event = r.Header.Get("X-Gitea-Event")
+		}
+		if card, ok := cardFromWebhook(event, ev, forge); ok {
 			if _, err := state.Update(s.repoRoot, func(cur *state.State) error {
-				c, err := cur.UpsertCard(card)
+				c, err := cur.UpsertCard(patchWebhookCard(cur.Cards, card))
 				if err != nil {
 					return err
 				}
@@ -162,6 +219,8 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 			}
 		}
 
+		// Recorded only once handling succeeded: a refresh or write failure above records nothing, so a retry applies.
+		s.replays.record(digest)
 		// #460: Refresh no longer fails on a Hold scan error, so an unavailable scan must still refuse.
 		mergeAllowed := len(st.Holds) == 0 && st.HoldScanError == ""
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -175,12 +234,42 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 	}
 }
 
-func cardFromWebhook(ev webhookEventPayload, forge string) (state.BoardCard, bool) {
+// webhookActions are the issue and pull request actions that change a card's title, state, labels or head on
+// GitHub (octokit/webhooks payload schemas) or Gitea (modules/structs/hook.go HookIssueAction). Any other action,
+// such as deleted, transferred or assigned, is left to the next sync (#609).
+var webhookActions = map[string]bool{
+	"opened": true, "edited": true, "closed": true, "reopened": true,
+	"labeled": true, "unlabeled": true, // GitHub
+	"label_updated": true, "label_cleared": true, // Gitea
+	"synchronize": true, "ready_for_review": true, "converted_to_draft": true, // GitHub pull requests
+	"synchronized": true, // Gitea pull requests
+}
+
+// patchWebhookCard returns card merged onto the cached card with its ID, if any: a webhook carries only the
+// fields below, so the milestone, dependencies, claims and review records the last sync wrote stay (#609).
+func patchWebhookCard(cards []state.BoardCard, card state.BoardCard) state.BoardCard {
+	for _, cur := range cards {
+		if cur.ID != card.ID {
+			continue
+		}
+		cur.Title, cur.Column, cur.Labels, cur.URL, cur.Forge = card.Title, card.Column, card.Labels, card.URL, card.Forge
+		if card.Type == "pr" {
+			cur.Branch, cur.Merged, cur.HeadSHA = card.Branch, card.Merged, card.HeadSHA
+		}
+		return cur
+	}
+	return card
+}
+
+func cardFromWebhook(event string, ev webhookEventPayload, forge string) (state.BoardCard, bool) {
+	if !webhookActions[ev.Action] {
+		return state.BoardCard{}, false
+	}
 	prefix := "GH"
 	if forge == "gitea" {
 		prefix = "GT"
 	}
-	if ev.PullRequest != nil && ev.PullRequest.Number > 0 {
+	if event == "pull_request" && ev.PullRequest != nil && ev.PullRequest.Number > 0 {
 		pr := ev.PullRequest
 		var labels []string
 		for _, l := range pr.Labels {
@@ -208,7 +297,7 @@ func cardFromWebhook(ev webhookEventPayload, forge string) (state.BoardCard, boo
 			URL:     pr.HTMLURL,
 		}, true
 	}
-	if ev.Issue != nil && ev.Issue.Number > 0 {
+	if event == "issues" && ev.Issue != nil && ev.Issue.Number > 0 && ev.Issue.PullRequest == nil {
 		iss := ev.Issue
 		var labels []string
 		col := "backlog"

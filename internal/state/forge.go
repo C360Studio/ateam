@@ -59,73 +59,16 @@ var StandardLabels = []struct {
 	{Name: "class:flake", Color: "fbca04", Description: "Known test flake that blocks merges until resolved"},
 }
 
-var sshRemoteRe = regexp.MustCompile(`^(?:ssh://)?git@([^:/]+)[:/]([^/]+)/([^/]+?)(?:\.git)?$`)
-
-// DetectForge determines whether a repo uses GitHub, Gitea, or local state.
+// DetectForge determines whether a repo uses GitHub, Gitea, or local state. The detection lives in internal/review
+// (review.DetectForge), a gate path, because the merge check picks its forge with it (#607).
 func DetectForge(_ context.Context, _ string, remoteURL string) ForgeConfig {
-	explicit := strings.ToLower(strings.TrimSpace(os.Getenv("ATEAM_FORGE")))
-	giteaURL := strings.TrimRight(strings.TrimSpace(os.Getenv("GITEA_URL")), "/")
-
-	host, owner, repo := ParseGitRemote(remoteURL)
-	if explicit == "gitea" || (giteaURL != "" && explicit != "github") || strings.Contains(strings.ToLower(host), "gitea") {
-		base := giteaURL
-		if base == "" && host != "" {
-			base = "https://" + host
-		}
-		return ForgeConfig{
-			Provider: ForgeGitea,
-			BaseURL:  base,
-			Owner:    owner,
-			Repo:     repo,
-		}
-	}
-	if explicit == "github" || strings.Contains(strings.ToLower(host), "github.com") {
-		base := strings.TrimRight(strings.TrimSpace(os.Getenv("GITHUB_API_URL")), "/")
-		if base == "" {
-			base = "https://api.github.com"
-		}
-		return ForgeConfig{
-			Provider: ForgeGitHub,
-			BaseURL:  base,
-			Owner:    owner,
-			Repo:     repo,
-		}
-	}
-	if host != "" && owner != "" && repo != "" {
-		// Default self-hosted non-github git remotes to Gitea-compatible v1 API.
-		return ForgeConfig{
-			Provider: ForgeGitea,
-			BaseURL:  "https://" + host,
-			Owner:    owner,
-			Repo:     repo,
-		}
-	}
-	return ForgeConfig{Provider: ForgeLocal}
+	cfg := review.DetectForge(remoteURL)
+	return ForgeConfig{Provider: ForgeProvider(cfg.Provider), BaseURL: cfg.BaseURL, Owner: cfg.Owner, Repo: cfg.Repo}
 }
 
-// ParseGitRemote extracts host, owner, and repo name from SSH or HTTPS git remote URLs.
+// ParseGitRemote extracts host, owner, and repo name from SSH or HTTPS git remote URLs (review.ParseGitRemote).
 func ParseGitRemote(remoteURL string) (host, owner, repo string) {
-	remoteURL = strings.TrimSpace(remoteURL)
-	if remoteURL == "" {
-		return "", "", ""
-	}
-	if m := sshRemoteRe.FindStringSubmatch(remoteURL); len(m) == 4 {
-		return m[1], m[2], strings.TrimSuffix(m[3], ".git")
-	}
-	u, err := url.Parse(remoteURL)
-	if err != nil || u.Host == "" {
-		return "", "", ""
-	}
-	host = u.Host
-	// An ssh:// port is the SSH port, not the web port the API URL is built from (#291).
-	if u.Scheme == "ssh" && u.Port() != "" {
-		host = strings.TrimSuffix(host, ":"+u.Port())
-	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 2 {
-		return host, "", ""
-	}
-	return host, parts[len(parts)-2], strings.TrimSuffix(parts[len(parts)-1], ".git")
+	return review.ParseGitRemote(remoteURL)
 }
 
 // MergeConfiguredForges combines the primary detected forge with any saved forge configs without duplicating providers.
@@ -254,7 +197,8 @@ type forgeIssuePayload struct {
 	} `json:"head,omitempty"`
 	Comments      json.RawMessage `json:"comments,omitempty"`
 	CommentBodies []string        `json:"-"`
-	// CommentsUnread marks an issue whose comments the sync could not read, so its Depends on: lines are unknown.
+	// CommentsUnread marks an item whose comments the sync could not read in full: an issue's Depends on: lines are
+	// unknown, and a PR keeps the review fields the cache already holds (#611).
 	CommentsUnread bool `json:"-"`
 	// Review, ReviewURL and HandoffURL are filled only for an open PR whose branch has a local worktree.
 	Review         *review.RecordComment `json:"-"`
@@ -450,10 +394,14 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 					// One unpaged call returns only the server's first page, so a long PR would hide its newest
 					// records and rejections (#411); without a comment count, keep that one call.
 					if count == 0 {
-						item.setPRComments(fetchGiteaIssueComments(ctx, client, token, commentsURL))
+						comments := fetchGiteaIssueComments(ctx, client, token, commentsURL)
+						item.CommentsUnread = comments == nil
+						item.setPRComments(comments)
 						return
 					}
-					comments, _ := fetchGiteaAllIssueComments(ctx, client, token, commentsURL, count)
+					comments, complete := fetchGiteaAllIssueComments(ctx, client, token, commentsURL, count)
+					// A short read could drop a REQUEST CHANGES record, so the cached review fields stand (#611).
+					item.CommentsUnread = !complete
 					item.setPRComments(comments)
 				})
 			}
@@ -672,6 +620,8 @@ func fetchTeaCLICards(ctx context.Context, root string) ([]BoardCard, error) {
 		return nil, err
 	}
 	for _, pr := range prs {
+		// Nor PR comments, so the cached review fields stand (#611).
+		pr.CommentsUnread = true
 		cards = append(cards, mapForgeItemToCard(pr, true, "gitea"))
 	}
 	return cards, nil
@@ -797,7 +747,7 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 		return nil, err
 	}
 	// Review records: one comments call per open PR with a local worktree, each under the comment budget; a call
-	// that fails or runs out of budget leaves that card without a record until the next sync.
+	// that fails or runs out of budget marks the card unread, so it keeps the cached review fields (#611).
 	branches := worktreeBranches(ctx, root)
 	commentTimeout := ghCommentBudget(ctx)
 	var wg sync.WaitGroup
@@ -812,12 +762,14 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 			defer func() { <-slots }()
 			out, err := ghList(ctx, commentTimeout, "pr", "view", strconv.Itoa(pr.Number), "--json", "comments")
 			if err != nil {
+				pr.CommentsUnread = true
 				return
 			}
 			var view struct {
 				Comments []forgeComment `json:"comments"`
 			}
 			if json.Unmarshal(out, &view) != nil {
+				pr.CommentsUnread = true
 				return
 			}
 			pr.setPRComments(view.Comments)
@@ -908,7 +860,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		MilestoneDescription: msDesc,
 		DependsOn:            dependsOn,
 		Claims:               claims,
-		CommentsUnread:       open && !isPR && it.CommentsUnread,
+		CommentsUnread:       open && it.CommentsUnread,
 		Review:               it.Review,
 		Rejections:           it.Rejections,
 		RoundsContinue:       it.RoundsContinue,

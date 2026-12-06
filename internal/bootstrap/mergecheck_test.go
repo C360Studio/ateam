@@ -648,7 +648,7 @@ func TestMergeCheckReview(t *testing.T) {
 	})
 	t.Run("draft", func(t *testing.T) {
 		runMergeCheck(t, reviewGH(true, "User", implClaude, "docs/a.md", "scripts/x.sh"), "12").
-			requirePass(t, "no line starts reviewed-by:", "does not fail a draft")
+			requireFail(t, "no line starts reviewed-by:", "FAIL: the review check has 1 finding(s)")
 	})
 
 	const (

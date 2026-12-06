@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -249,14 +250,17 @@ func TestSecurityAndFailClosedProbes(t *testing.T) {
 
 	// Probe 6 (#460): Refresh records a Hold scan error instead of failing, so the webhook answers 200,
 	// but merge_allowed must stay false while the scan is unavailable: a stray Hold line and invalid UTF-8.
+	// Each probe sends a distinct body: a byte-identical resend is a replay and is answered duplicate (#474).
 	srv.webhookSecret = "secret-2"
-	mac := hmac.New(sha256.New, []byte(srv.webhookSecret))
-	mac.Write(unsignedPayload)
-	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	probe := 0
 	postSigned := func() map[string]any {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(unsignedPayload))
-		req.Header.Set("X-Hub-Signature-256", sig)
+		probe++
+		payload := []byte(fmt.Sprintf(`{"action":"opened","issue":{"number":7,"title":"Unsigned issue %d","state":"open"}}`, probe))
+		mac := hmac.New(sha256.New, []byte(srv.webhookSecret))
+		mac.Write(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(payload))
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -300,7 +304,7 @@ func TestReadAuthAndLoopbackEnforcement(t *testing.T) {
 	h := srv.Handler()
 
 	// Astra #5: 192.0.2.1:1234 (non-loopback) must be rejected when ATEAM_API_TOKEN is unset.
-	for _, path := range []string{"/api/state", "/api/openspec", "/api/shortcuts", "/api/benchmarks"} {
+	for _, path := range []string{"/api/state", "/api/openspec", "/api/shortcuts"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.RemoteAddr = "192.0.2.1:1234"
 		rec := httptest.NewRecorder()
@@ -356,6 +360,85 @@ func TestModeAPIRejectsLegacyLevels(t *testing.T) {
 		srv.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("POST /api/mode %s status = %d, want 400: %s", mode, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+func TestCardWritesReportTheirEffect(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := NewServer(dir)
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	h := srv.Handler()
+	post := func(path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, testBoardURL+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	card := func(id string) *state.BoardCard {
+		t.Helper()
+		st, err := state.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range st.Cards {
+			if st.Cards[i].ID == id {
+				return &st.Cards[i]
+			}
+		}
+		return nil
+	}
+
+	if rec := post("/api/cards", `{"id":"C-1","title":"t","agent":"codex","url":"https://github.com/o/r/issues/1"}`); rec.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("/api/cards", `{"id":"C-2","title":"x","url":"javascript:alert(1)"}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "http or https") {
+		t.Fatalf("javascript: url: %d %s, want 400 naming the rule", rec.Code, rec.Body.String())
+	}
+	if card("C-2") != nil {
+		t.Fatal("refused card was stored")
+	}
+
+	if rec := post("/api/cards/move", `{"id":"C-1","column":"in-progress"}`); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body.String())
+	}
+	if c := card("C-1"); c.Agent != "codex" {
+		t.Fatalf("move without agent: agent %q, want codex kept", c.Agent)
+	}
+	if rec := post("/api/cards/move", `{"id":"C-1","column":"in-progress","agent":""}`); rec.Code != http.StatusOK {
+		t.Fatalf("unassign: %d %s", rec.Code, rec.Body.String())
+	}
+	if c := card("C-1"); c.Agent != "" {
+		t.Fatalf("move with agent \"\": agent %q, want cleared", c.Agent)
+	}
+
+	// Design D3: a recognized, signed delivery with a script card URL takes the existing 500 and writes nothing.
+	srv.webhookSecret = "s3"
+	payload := []byte(`{"action":"opened","issue":{"number":9,"title":"Bad link","state":"open","html_url":"javascript:alert(1)"}}`)
+	mac := hmac.New(sha256.New, []byte(srv.webhookSecret))
+	mac.Write(payload)
+	req := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(payload))
+	req.RemoteAddr = "10.0.0.1:12345"
+	req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-GitHub-Event", "issues")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("webhook with javascript: url: %d %s, want 500", rec.Code, rec.Body.String())
+	}
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range st.Cards {
+		if strings.Contains(c.URL, "javascript:") {
+			t.Fatalf("webhook stored a script URL: %+v", c)
 		}
 	}
 }

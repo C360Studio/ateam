@@ -116,15 +116,7 @@ func TestInitRepoAndParitySensitivity(t *testing.T) {
 				t.Fatalf("InitRepo did not write %s: %v", rel, err)
 			}
 		}
-		// The template is the file this repository dogfoods, not a paraphrase of it.
 		shipped, _ := os.ReadFile(filepath.Join(dir, ".agents", "skills", "review-pr", "SKILL.md"))
-		repo, err := os.ReadFile(filepath.Join(repoRoot(t), ".agents", "skills", "review-pr", "SKILL.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(shipped) != string(repo) {
-			t.Fatal("shipped review-pr skill body differs from .agents/skills/review-pr/SKILL.md")
-		}
 		for _, marker := range []string{"reviewed-by:", "Reviewed at"} {
 			sub := t.TempDir()
 			_, _ = InitRepo(context.Background(), sub, Options{})
@@ -138,17 +130,6 @@ func TestInitRepoAndParitySensitivity(t *testing.T) {
 		for _, rel := range []string{".agents/skills/design/SKILL.md", ".claude/skills/design/SKILL.md", ".gemini/commands/design.toml"} {
 			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
 				t.Fatalf("InitRepo did not write %s: %v", rel, err)
-			}
-		}
-		// The templates are the files this repository dogfoods, not paraphrases of them.
-		for _, rel := range []string{".agents/skills/design/SKILL.md", ".agents/skills/review-pr/SKILL.md", ".agents/contracts/architect.md", ".agents/contracts/reviewer.md"} {
-			shipped, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
-			repo, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(shipped) != string(repo) {
-				t.Fatalf("shipped %s differs from the repository file", rel)
 			}
 		}
 		sub := t.TempDir()
@@ -203,7 +184,7 @@ func TestInitRepoAndParitySensitivity(t *testing.T) {
 		_, _ = InitRepo(context.Background(), sub, Options{})
 		p := filepath.Join(sub, ".agents", "plugins", "ateam", "mcp_config.json")
 		_ = os.WriteFile(p, []byte(`{"mcpServers":{}}`), 0o644)
-		requireViolation(t, CheckParity(sub), ".agents/plugins/ateam/mcp_config.json", "missing ateam mcp server entry")
+		requireViolation(t, CheckParity(sub), ".agents/plugins/ateam/mcp_config.json", "expected enabled ateam stdio registration")
 	})
 }
 

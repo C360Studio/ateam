@@ -11,6 +11,7 @@ import (
 )
 
 // fakeGateGH answers the three reads gate-files.sh makes, from files in $FAKE_GH_DIR.
+// A <key>.then file is served from the second call on.
 const fakeGateGH = `#!/bin/sh
 d="$FAKE_GH_DIR"
 case "$*" in
@@ -33,6 +34,9 @@ if [ -e "$d/$key.fail" ]; then
   fi
 fi
 cat "$d/$key.txt"
+# A .then file replaces .txt after this answer: a forge that catches up (#593).
+[ -e "$d/$key.then" ] && mv "$d/$key.then" "$d/$key.txt"
+exit 0
 `
 
 // gateCalls fails unless the fake forge served key exactly want times (#441).
@@ -102,6 +106,7 @@ func names(paths ...string) []gateFile {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
+// spec: harness / Gate verdicts are bound to the event head
 func TestGateFilesCheck(t *testing.T) {
 	// #140: a pull request touching a gate file fails until it carries the owner label,
 	// and an incomplete or malformed file list never reads as "no gate file".
@@ -120,16 +125,28 @@ func TestGateFilesCheck(t *testing.T) {
 		failRead string
 		failN    string // .fail contents: "" fails every attempt, "2" fails two
 		calls    int    // when set, the failRead read's attempts
+		head     string // the event head passed as the second argument
+		live     string // the forge's head on the first pull read; empty means gateHead
+		pullRead int    // when set, the pull read's attempts
 		wantCode int
 		wantOut  string
+		notOut   string
 	}{
-		{name: "no gate file", files: names("README.md", "internal/state/state.go"), reported: -1, wantOut: "touches no gate file"},
+		{name: "no gate file", files: names("README.md", "internal/state/state.go"), reported: -1, wantOut: "touches no gate file at " + gateHead},
+		{name: "event head matches", files: names("README.md"), reported: -1, head: gateHead, pullRead: 1, wantOut: "touches no gate file at " + gateHead},
+		{name: "forge never reaches the event head", files: names("README.md"), reported: -1, head: gateOld, pullRead: 4, wantCode: 2, wantOut: "is at head " + gateHead + ", not " + gateOld, notOut: "ok:"},
+		{name: "forge catches up with the event head", files: names("scripts/gate-files.sh"), reported: -1, head: gateHead, live: gateOld, pullRead: 2, wantCode: 1, wantOut: "touches gate files at " + gateHead},
+		{name: "event head not a full sha", files: names("README.md"), reported: -1, head: gateHead[:7], wantCode: 2, wantOut: "not a full lowercase 40-hex commit sha", notOut: "ok:"},
 		{name: "policy file without label", files: names("internal/state/state.go", ".agents/review-policy.json"), reported: -1, labels: "bug\n", wantCode: 1, wantOut: "waits for the owner"},
 		{name: "workflow without label", files: names(".github/workflows/ci.yml"), reported: -1, wantCode: 1, wantOut: ".github/workflows/ci.yml"},
 		{name: "gitea workflow without label", files: names(".gitea/workflows/ci.yml"), reported: -1, wantCode: 1, wantOut: ".gitea/workflows/ci.yml"},
 		{name: "review package without label", files: names("internal/review/compare.go"), reported: -1, wantCode: 1, wantOut: "internal/review/compare.go"},
 		{name: "merge check command entry without label", files: names("internal/review/gatecmd/gatecmd.go"), reported: -1, wantCode: 1, wantOut: "internal/review/gatecmd/gatecmd.go"},
 		{name: "host manifest without label", files: names(".agents/hosts/herdr.toml"), reported: -1, wantCode: 1, wantOut: ".agents/hosts/herdr.toml"},
+		// #607: the Taskfile decides which gates Required runs, and review.go routes `review gate`.
+		{name: "taskfile without label", files: names("Taskfile.yml"), reported: -1, wantCode: 1, wantOut: "Taskfile.yml"},
+		{name: "review gate dispatch without label", files: names("cmd/ateam/review.go"), reported: -1, wantCode: 1, wantOut: "cmd/ateam/review.go"},
+		{name: "names beside the taskfile and review.go are not gate files", files: names("Taskfile.yml.bak", "ui/Taskfile.yml", "cmd/ateam/review_test.go", "cmd/ateam/reviewlaunch.go"), reported: -1, wantOut: "touches no gate file"},
 		{name: "this script without label", files: names("scripts/gate-files.sh"), reported: -1, wantCode: 1, wantOut: "scripts/gate-files.sh"},
 		{name: "renamed away from a gate path", files: []gateFile{{Filename: "scripts/old-check.sh", PreviousFilename: "scripts/merge-check.sh"}}, reported: -1, wantCode: 1, wantOut: "scripts/merge-check.sh"},
 		{name: "gate file on a later page", files: many, reported: -1, wantCode: 1, wantOut: "scripts/merge-check.sh"},
@@ -165,8 +182,14 @@ func TestGateFilesCheck(t *testing.T) {
 			if comments == "" {
 				comments = "[]"
 			}
+			live := tc.live
+			if live == "" {
+				live = gateHead
+			} else if err := os.WriteFile(filepath.Join(d, "pull.then"), fmt.Appendf(nil, `{"number":7,"changed_files":%d,"head":{"sha":%q}}`, reported, gateHead), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			for name, body := range map[string]string{
-				"pull.txt":     fmt.Sprintf(`{"number":7,"changed_files":%d,"head":{"sha":%q}}`, reported, gateHead),
+				"pull.txt":     fmt.Sprintf(`{"number":7,"changed_files":%d,"head":{"sha":%q}}`, reported, live),
 				"files.txt":    pages,
 				"labels.txt":   tc.labels,
 				"comments.txt": comments,
@@ -180,8 +203,12 @@ func TestGateFilesCheck(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			args := []string{"7"}
+			if tc.head != "" {
+				args = append(args, tc.head)
+			}
 			root := copyScript(t, "gate-files.sh")
-			cmd := exec.Command(filepath.Join(root, "scripts", "gate-files.sh"), "7")
+			cmd := exec.Command(filepath.Join(root, "scripts", "gate-files.sh"), args...)
 			cmd.Env = fakeBin(t, map[string]string{"gh": fakeGateGH}, "FAKE_GH_DIR="+d, "ATEAM_GATE_RETRY_WAITS=0 0 0")
 			out, err := cmd.CombinedOutput()
 			code := 0
@@ -190,11 +217,14 @@ func TestGateFilesCheck(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if code != tc.wantCode || !strings.Contains(string(out), tc.wantOut) {
-				t.Fatalf("gate-files.sh exit %d, want %d with %q:\n%s", code, tc.wantCode, tc.wantOut, out)
+			if code != tc.wantCode || !strings.Contains(string(out), tc.wantOut) || (tc.notOut != "" && strings.Contains(string(out), tc.notOut)) {
+				t.Fatalf("gate-files.sh exit %d, want %d with %q and without %q:\n%s", code, tc.wantCode, tc.wantOut, tc.notOut, out)
 			}
 			if tc.calls > 0 {
 				gateCalls(t, d, tc.failRead, tc.calls)
+			}
+			if tc.pullRead > 0 {
+				gateCalls(t, d, "pull", tc.pullRead)
 			}
 		})
 	}
@@ -216,7 +246,7 @@ func TestGateFilesWorkflowTrigger(t *testing.T) {
 			t.Fatal(err)
 		}
 		wf := string(data)
-		for _, want := range []string{"\non:\n  pull_request:\n", "\n    branches: [main]\n", "    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]\n", "runs-on: ubuntu-24.04", "persist-credentials: false", "run: scripts/gate-files.sh \"$PR_NUMBER\"", "  contents: read\n  pull-requests: read\n"} {
+		for _, want := range []string{"\non:\n  pull_request:\n", "\n    branches: [main]\n", "    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]\n", "runs-on: ubuntu-24.04", "persist-credentials: false", "HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n        run: scripts/gate-files.sh \"$PR_NUMBER\" \"$HEAD_SHA\"\n", "  contents: read\n  pull-requests: read\n"} {
 			if !strings.Contains(wf, want) {
 				t.Fatalf("%s gate-files.yml lacks %q", forge, want)
 			}
@@ -232,7 +262,7 @@ func TestGateFilesWorkflowTrigger(t *testing.T) {
 		if forge == ".github" && !strings.Contains(wf, "    name: ${{ github.event.pull_request.draft && github.event.action != 'unlabeled' && 'Gate files (draft, skipped)' || 'Gate files' }}\n    if: ${{ !github.event.pull_request.draft || github.event.action == 'unlabeled' }}\n") {
 			t.Fatalf("%s gate-files.yml: the job must skip a draft under a non-required name, except on unlabeled (#250)", forge)
 		}
-		for _, banned := range []string{"pull_request.head", "head_ref", "ref:", "write", "pull_request_target:"} {
+		for _, banned := range []string{"pull_request.head.ref", "pull_request.head.repo", "head_ref", "ref:", "write", "pull_request_target:"} {
 			if strings.Contains(wf, banned) {
 				t.Fatalf("%s gate-files.yml contains %q: it must not run on pull_request_target, check out a head ref, or write", forge, banned)
 			}
@@ -344,9 +374,13 @@ if [ -e "$d/$key.fail" ]; then
   fi
 fi
 cat "$d/$key.txt"
+# A .then file replaces .txt after this answer: a forge that catches up (#593).
+[ -e "$d/$key.then" ] && mv "$d/$key.then" "$d/$key.txt"
+exit 0
 `
 
 // spec: openspec/specs/harness/spec.md#Requirement: Merge gate and CI workflow enforcement
+// spec: harness / Gate verdicts are bound to the event head
 func TestGateFilesCheckGitea(t *testing.T) {
 	// #143: on Gitea the same rule reads the API with curl, every page of the
 	// file list, and the labels from the pull request itself.
@@ -364,11 +398,18 @@ func TestGateFilesCheckGitea(t *testing.T) {
 		failRead string
 		failN    string // .fail contents: "" fails every attempt, "2" fails two
 		calls    int    // when set, the failRead read's attempts
+		head     string // the event head passed as the second argument
+		live     string // the forge's head on the first pull read; empty means gateHead
+		pullRead int    // when set, the pull read's attempts
 		wantCode int
 		wantOut  string
+		notOut   string
 	}{
-		{name: "no gate file", files: names("README.md", "internal/state/state.go"), reported: -1, wantOut: "touches no gate file"},
+		{name: "no gate file", files: names("README.md", "internal/state/state.go"), reported: -1, wantOut: "touches no gate file at " + gateHead},
+		{name: "forge never reaches the event head", files: names("README.md"), reported: -1, head: gateOld, pullRead: 4, wantCode: 2, wantOut: "is at head " + gateHead + ", not " + gateOld, notOut: "ok:"},
+		{name: "forge catches up with the event head", files: names(".gitea/workflows/ci.yml"), reported: -1, head: gateHead, live: gateOld, pullRead: 2, wantCode: 1, wantOut: "touches gate files at " + gateHead},
 		{name: "gitea workflow without label", files: names(".gitea/workflows/gate-files.yml"), reported: -1, labels: []string{"bug"}, wantCode: 1, wantOut: ".gitea/workflows/gate-files.yml"},
+		{name: "taskfile without label", files: names("Taskfile.yml"), reported: -1, wantCode: 1, wantOut: "Taskfile.yml"},
 		{name: "gate file on a later page", files: many, reported: -1, wantCode: 1, wantOut: ".gitea/workflows/ci.yml"},
 		{name: "listing cut short", files: many[:100], reported: 121, wantCode: 2, wantOut: "incomplete"},
 		{name: "gate file with owner label", files: names("internal/review/gate.go"), reported: -1, labels: []string{"gate-change-approved"}, comments: approvalAt(t, gateHead), wantOut: "approved at " + gateHead},
@@ -390,16 +431,24 @@ func TestGateFilesCheckGitea(t *testing.T) {
 			for i, l := range tc.labels {
 				labels[i] = map[string]string{"name": l}
 			}
-			pull, err := json.Marshal(map[string]any{"number": 7, "changed_files": reported, "labels": labels, "head": map[string]string{"sha": gateHead}})
-			if err != nil {
-				t.Fatal(err)
+			pullAt := func(head string) string {
+				b, err := json.Marshal(map[string]any{"number": 7, "changed_files": reported, "labels": labels, "head": map[string]string{"sha": head}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(b)
 			}
 			write := func(name, body string) {
 				if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
-			write("pull.txt", string(pull))
+			if tc.live != "" {
+				write("pull.txt", pullAt(tc.live))
+				write("pull.then", pullAt(gateHead))
+			} else {
+				write("pull.txt", pullAt(gateHead))
+			}
 			comments := tc.comments
 			if comments == "" {
 				comments = "[]"
@@ -411,8 +460,12 @@ func TestGateFilesCheckGitea(t *testing.T) {
 			if tc.failRead != "" {
 				write(tc.failRead+".fail", tc.failN)
 			}
+			args := []string{"7"}
+			if tc.head != "" {
+				args = append(args, tc.head)
+			}
 			root := copyScript(t, "gate-files.sh")
-			cmd := exec.Command(filepath.Join(root, "scripts", "gate-files.sh"), "7")
+			cmd := exec.Command(filepath.Join(root, "scripts", "gate-files.sh"), args...)
 			cmd.Env = fakeBin(t, map[string]string{"curl": fakeGateCurl, "gh": "#!/bin/sh\necho 'gh must not run on Gitea' >&2; exit 3\n"},
 				"FAKE_GH_DIR="+d, "ATEAM_GATE_RETRY_WAITS=0 0 0", "ATEAM_FORGE=gitea", "GITHUB_SERVER_URL=https://gitea.example.test/", "GITHUB_REPOSITORY=acme/widgets", "GITEA_TOKEN=gitea-test-token")
 			out, err := cmd.CombinedOutput()
@@ -422,11 +475,14 @@ func TestGateFilesCheckGitea(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if code != tc.wantCode || !strings.Contains(string(out), tc.wantOut) {
-				t.Fatalf("gate-files.sh exit %d, want %d with %q:\n%s", code, tc.wantCode, tc.wantOut, out)
+			if code != tc.wantCode || !strings.Contains(string(out), tc.wantOut) || (tc.notOut != "" && strings.Contains(string(out), tc.notOut)) {
+				t.Fatalf("gate-files.sh exit %d, want %d with %q and without %q:\n%s", code, tc.wantCode, tc.wantOut, tc.notOut, out)
 			}
 			if tc.calls > 0 {
 				gateCalls(t, d, tc.failRead, tc.calls)
+			}
+			if tc.pullRead > 0 {
+				gateCalls(t, d, "pull", tc.pullRead)
 			}
 		})
 	}
@@ -481,6 +537,92 @@ func TestProbeStepPrintsGateOutput(t *testing.T) {
 			got, _ := os.ReadFile(outputs)
 			if code != tc.code || !strings.Contains(string(out), first) || string(got) != tc.output {
 				t.Errorf("%s probe %s: exit %d (want %d), GITHUB_OUTPUT %q (want %q), log:\n%s", forge, tc.name, code, tc.code, got, tc.output, out)
+			}
+		}
+	}
+}
+
+// spec: harness / One gate-file list
+func TestGateFileListParity(t *testing.T) {
+	// #607: scripts/gate-files.sh holds the one machine-read list; every rule text that names the gate files
+	// must name the same set, so adding a gate file to one and not the others fails here.
+	root := repoRoot(t)
+	read := func(rel string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	// between returns the text after the first from and before the next to, failing when either is missing.
+	between := func(name, s, from, to string) string {
+		t.Helper()
+		_, after, ok := strings.Cut(s, from)
+		if !ok {
+			t.Fatalf("%s: %q not found", name, from)
+		}
+		part, _, ok := strings.Cut(after, to)
+		if !ok {
+			t.Fatalf("%s: %q not found after %q", name, to, from)
+		}
+		return part
+	}
+	// paths returns the backticked words in s that look like paths: no space, and a slash or a dot.
+	paths := func(s string) map[string]bool {
+		out := map[string]bool{}
+		fields := strings.Split(s, "`")
+		for i := 1; i < len(fields); i += 2 {
+			if f := fields[i]; !strings.Contains(f, " ") && strings.ContainsAny(f, "/.") {
+				out[f] = true
+			}
+		}
+		return out
+	}
+
+	re := between("scripts/gate-files.sh", read("scripts/gate-files.sh"), "readonly gate='^(", ")'\n")
+	want := map[string]bool{}
+	for _, alt := range strings.Split(re, "|") {
+		want[strings.TrimSuffix(strings.ReplaceAll(alt, `\.`, "."), "$")] = true
+	}
+	// The list as #607 leaves it, written out by hand so a dropped alternative fails here too.
+	for _, p := range []string{".agents/review-policy.json", "scripts/merge-check.sh", "scripts/gate-files.sh", ".github/workflows/", ".gitea/workflows/", "internal/review/", ".agents/hosts/", "Taskfile.yml", "cmd/ateam/review.go"} {
+		if !want[p] {
+			t.Errorf("scripts/gate-files.sh: gate list lacks %s", p)
+		}
+	}
+
+	spec := read("openspec/specs/harness/spec.md")
+	if !strings.Contains(spec, "### Requirement: One gate-file list") {
+		// Until the change is archived the Requirement lives in its delta.
+		matches, err := filepath.Glob(filepath.Join(root, "openspec", "changes", "*", "specs", "harness", "spec.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec = ""
+		for _, m := range matches {
+			if b, err := os.ReadFile(m); err == nil && strings.Contains(string(b), "### Requirement: One gate-file list") {
+				spec = string(b)
+			}
+		}
+	}
+	row := "| `gate-files+review` | A PR touching a gate file ("
+	copies := map[string]string{
+		"AGENTS.md":                  between("AGENTS.md", read("AGENTS.md"), row, ")"),
+		".agents/rules-index.md":     between(".agents/rules-index.md", read(".agents/rules-index.md"), row, ")"),
+		".agents/protocol.md § 4":    between(".agents/protocol.md", read(".agents/protocol.md"), "**Gate files (#140).**", "`scripts/gate-files.sh` holds the one machine-read list"),
+		"harness One gate-file list": between("harness spec", spec, "### Requirement: One gate-file list", ". `AGENTS.md`"),
+	}
+	for name, text := range copies {
+		got := paths(text)
+		for p := range want {
+			if !got[p] {
+				t.Errorf("%s does not name gate file %s", name, p)
+			}
+		}
+		for p := range got {
+			if !want[p] {
+				t.Errorf("%s names %s, which scripts/gate-files.sh does not gate", name, p)
 			}
 		}
 	}

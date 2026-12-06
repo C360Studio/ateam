@@ -148,32 +148,6 @@ export interface ForgeConfig {
 	repo?: string;
 }
 
-export interface BenchTaskResult {
-	id: string;
-	tier: string;
-	description: string;
-	ateam_loc: number;
-	gzip_bytes: number;
-	good_passed_safety: boolean;
-	bad_caught_by_gate: boolean;
-	mutant_caught: boolean;
-	passed: boolean;
-}
-
-export interface SuiteReport {
-	evaluated_tasks: number;
-	skipped_tasks: number;
-	timestamp: string;
-	selftest_passed: boolean;
-	total_tasks: number;
-	passed_tasks: number;
-	safety_pass_rate_pct: number;
-	mutation_catch_pct: number;
-	mcp_token_tax: number;
-	hook_latency_us: number;
-	tasks: BenchTaskResult[];
-}
-
 export interface TaskTarget {
 	name: string;
 	desc: string;
@@ -207,9 +181,13 @@ export interface DashboardPayload {
 		forge: ForgeConfig;
 		forges?: ForgeConfig[];
 		last_handoff?: Handoff;
+		handoffs?: Record<string, Handoff>;
 		git: GitStatus;
 		cards: BoardCard[];
 		board_synced_at?: string;
+		board_sync_error?: string;
+		status_write_error?: string;
+		hold_scan_error?: string;
 		shortcuts?: ShortcutItem[];
 		holds?: HoldItem[];
 		openspec_queue?: OpenSpecChange[];
@@ -217,7 +195,6 @@ export interface DashboardPayload {
 		updated_at: string;
 	};
 	pickup_text: string;
-	benchmarks?: SuiteReport;
 	tasks: TaskTarget[];
 	repos?: RepoEntry[];
 	active_repo?: string;
@@ -513,10 +490,61 @@ function extractPRRef(
 	return {};
 }
 
+// safeHref returns url only when it is an http(s) URL with a host, so a javascript: or data: link already in the
+// cache or synced from a forge is never rendered as a clickable href (#473).
+export function safeHref(url?: string): string | undefined {
+	if (!url) return undefined;
+	try {
+		const u = new URL(url);
+		return (u.protocol === 'http:' || u.protocol === 'https:') && u.host ? url : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+// compareInstants orders two RFC 3339 timestamps chronologically to the nanosecond (#473 review). Go writes
+// time.Time with a variable-width fraction (".1Z", ".11Z", none), so string order is wrong and Date.parse alone keeps
+// only milliseconds: whole seconds (with the zone) go through Date.parse and the fraction is compared right-padded
+// to nine digits. A missing or unparsable timestamp sorts before every valid one.
+export function compareInstants(a?: string, b?: string): number {
+	const [secA, fracA] = splitInstant(a);
+	const [secB, fracB] = splitInstant(b);
+	if (secA !== secB) return secA < secB ? -1 : 1;
+	return fracA === fracB ? 0 : fracA < fracB ? -1 : 1;
+}
+
+function splitInstant(ts?: string): [number, string] {
+	const m = ts ? /^(.+T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/i.exec(ts) : null;
+	const sec = m ? Date.parse(m[1] + m[3]) : NaN;
+	if (!m || Number.isNaN(sec)) return [-Infinity, ''];
+	return [sec, (m[2] ?? '').padEnd(9, '0')];
+}
+
+// worktreeHandoff picks the handoff Current Ops shows for one worktree (#473, design D4): the slot keyed
+// <agent>@<branch>, else the newest handoff on that branch (ties by key order), else last_handoff on that branch
+// when the state predates the handoffs map.
+export function worktreeHandoff(
+	state: DashboardPayload['state'],
+	agent: string,
+	branch: string
+): Handoff | undefined {
+	const slots = state.handoffs;
+	if (!slots) {
+		return state.last_handoff?.branch === branch ? state.last_handoff : undefined;
+	}
+	if (agent && slots[`${agent}@${branch}`]) return slots[`${agent}@${branch}`];
+	let best: Handoff | undefined;
+	for (const key of Object.keys(slots).sort()) {
+		const h = slots[key];
+		if (!h || h.branch !== branch) continue;
+		if (!best || compareInstants(h.updated_at, best.updated_at) > 0) best = h;
+	}
+	return best;
+}
+
 export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: string): OpsItem[] {
 	if (!state) return [];
 	const cards = state.cards ?? [];
-	const handoff = state.last_handoff;
 	const rawWorktrees =
 		state.git?.worktrees && state.git.worktrees.length > 0
 			? state.git.worktrees
@@ -534,7 +562,8 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 	rawWorktrees.forEach((wt) => {
 		const branch = wt.branch || 'detached';
 		const isSelectedWorktree = activeRepo ? wt.path === activeRepo : branch === state.git?.branch;
-		const handoffMatches = Boolean(handoff && handoff.branch === branch);
+		const handoff = worktreeHandoff(state, wt.agent || inferAgentFromBranch(branch), branch);
+		const handoffMatches = Boolean(handoff);
 
 		const matchedCard = cards.find(
 			(c) =>
@@ -607,11 +636,12 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 		if (constraintsParts.length === 0 && state.holds && state.holds.length > 0) {
 			constraintsParts.push(`${state.holds.length} repo Hold marker(s)`);
 		}
-		const constraints = constraintsParts.length > 0 ? constraintsParts.join(' · ') : 'None';
+		const noHandoff = 'no handoff recorded';
+		const constraints =
+			constraintsParts.length > 0 ? constraintsParts.join(' · ') : handoffMatches ? 'None' : noHandoff;
 
-		const doneWhen =
-			(handoffMatches && handoff?.done_when?.trim()) || 'task verify green on a clean tree';
-		const checksToRun = (handoffMatches && handoff?.checks_to_run?.trim()) || 'task verify';
+		const doneWhen = handoffMatches ? handoff?.done_when?.trim() || 'not stated' : noHandoff;
+		const checksToRun = handoffMatches ? handoff?.checks_to_run?.trim() || 'not stated' : noHandoff;
 
 		const statusParts = [
 			`${branch}@${wt.head || 'HEAD'}`,
@@ -701,7 +731,7 @@ const DOMAIN_CLUSTERS = [
 	['openspec', 'spec:queue', 'spec:check', 'spec-queue', 'spec-check'],
 	['gitea', 'dual-forge'],
 	['webhook', 'webhooks', 'hmac', 'merge-check'],
-	['benchmark', 'bench', 'mutate', 'mutation', '-overlay', 'continuity']
+	['mutate', 'mutation', '-overlay', 'continuity']
 ];
 
 function containsKeyword(text: string, kw: string): boolean {
@@ -709,6 +739,17 @@ function containsKeyword(text: string, kw: string): boolean {
 		return /(?:^|[^a-z])hooks?(?:$|[^a-z])/.test(text);
 	}
 	return text.includes(kw);
+}
+
+// containsWholeId matches id only where no letter or digit touches either end, so GH-1 does not match GH-12 (#473).
+function containsWholeId(text: string, id: string): boolean {
+	if (!id) return false;
+	for (let at = text.indexOf(id); at !== -1; at = text.indexOf(id, at + 1)) {
+		const before = at === 0 ? '' : text[at - 1];
+		const after = text[at + id.length] ?? '';
+		if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) return true;
+	}
+	return false;
 }
 
 export function cardMatchesRequirement(card: BoardCard, req: OpenSpecRequirement): boolean {
@@ -724,7 +765,7 @@ export function cardMatchesRequirement(card: BoardCard, req: OpenSpecRequirement
 	const reqHeader = `${req.id} ${req.name}`.toLowerCase();
 	const reqFull = `${reqHeader} ${req.statement}`.toLowerCase();
 
-	if (reqFull.includes(card.id.toLowerCase())) {
+	if (containsWholeId(reqFull, card.id.toLowerCase())) {
 		return true;
 	}
 	for (const cluster of DOMAIN_CLUSTERS) {

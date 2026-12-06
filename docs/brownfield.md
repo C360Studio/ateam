@@ -38,14 +38,14 @@ cd your-repo
 ateam init
 ```
 
-Init adds only what is missing: the `.agents/` tree (protocol, rules index, eight skills, five contracts), the
+Init adds only what is missing: the `.agents/` tree (protocol, rules index, nine skills, five contracts), the
 `.claude/skills` and `.gemini/commands` adapters, `openspec/`, and any of `.mcp.json`, `.codex/` and `.gemini/settings.json` you do not
-have. It appends four lines to `.gitignore` (`.ateam/`, `.worktrees/`, `.enjoy-logs/`, `benchmarks/runs/`). Your
+have. It appends three lines to `.gitignore` (`.ateam/`, `.worktrees/`, `.enjoy-logs/`). Your
 `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` and `Taskfile.yml` stay byte-for-byte unchanged, and `backed_up` in
 the JSON output is empty. Init does not create a Taskfile.
 
-`--force` is not the migration path. It replaces `AGENTS.md`, `CLAUDE.md`, `.agents/protocol.md` and
-`.agents/rules-index.md` with ateam's text, copying yours first to `<name>.ateam-backup-<YYYYMMDD-HHMMSS>`. Client
+`--force` is not the migration path. It replaces every file ateam generates, including `AGENTS.md`, contracts, skills and
+`openspec/config.yaml`, with ateam's text, first copying each one that differs to `<name>.ateam-backup-<YYYYMMDD-HHMMSS>`. Client
 configuration is never replaced, so `--force` resolves none of the violations below.
 
 ### Existing specialist contracts
@@ -78,7 +78,7 @@ token (see [forge tokens](adoption.md#forge-tokens)); it does not fail the check
 
 | Doctor says | What to do by hand |
 | --- | --- |
-| `CLAUDE.md: missing @AGENTS.md import` | Make `CLAUDE.md` an import: a title and `@AGENTS.md`, at most 10 lines, no `##` headings or tables. Move its prose into `AGENTS.md`. |
+| `CLAUDE.md: must only import AGENTS.md` | Make `CLAUDE.md` only the import: exactly one line `@AGENTS.md`, at most one `# ` title line, otherwise blank lines. Move its prose into `AGENTS.md`. |
 | `rule section "N. ..." is in .agents/rules-index.md but missing from AGENTS.md` (or a title or row-count disagreement) | Both files need the same numbered `## N.` or `### N.` sections, with the same titles and table rows. Write your own rules and replace the shipped `.agents/rules-index.md` with their mirror. Keep `AGENTS.md` under 24,000 bytes. |
 | `.agents/protocol.md: missing "<phrase>"` | You edited the protocol. Keep these phrases: `Deliverable`, `non-goals`, `Definition of Done`, `Stop boundary`, `ateam state handoff`, `openspec/changes/archive/`. Headings are yours, but the shipped contracts and skills point agents at `## 1.` to `## 4.` and *Test-to-spec attribution*: keep those headings, or add a short mapping from those numbers to your sections. Without either, agents read your whole protocol (#371). |
 | `<file>: missing hook command for event <event>` and `missing --agent <client>` | Merge ateam's hook commands into the file next to your own (below). Doctor looks for the exact text `ateam hook --event <event> --agent <client>`. |
@@ -126,8 +126,8 @@ summary, and `ateam state pickup` prints it on demand.
 
 ## 4. What stays yours afterwards
 
-- **Skills.** Doctor checks the eight canonical skills (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`,
-  `coordinate`, `prepare`) strictly: numbered steps, workflow markers, and an adapter that links to them. Any other directory under
+- **Skills.** Doctor checks the nine canonical skills (`pickup`, `handoff`, `preflight`, `ponytail`, `review-pr`, `design`,
+  `coordinate`, `prepare`, `cleanup`) strictly: numbered steps, workflow markers, and an adapter that links to them. Any other directory under
   `.agents/skills/` is an adopter skill, listed as `adopter_skills` and checked only for links that resolve (for
   example, the opt-in [plain technical prose recipe](adoption.md#plain-technical-prose-ste-style-anti-buzzword-recipe)). To use
   your own `preflight`, put it at `.agents/skills/<yours>/SKILL.md` and point the Claude and Gemini adapters at it;
