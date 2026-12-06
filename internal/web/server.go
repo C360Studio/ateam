@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/c360studio/ateam/internal/bench"
 	"github.com/c360studio/ateam/internal/state"
 	"github.com/c360studio/ateam/internal/taskrunner"
 )
@@ -41,7 +40,6 @@ type DashboardPayload struct {
 	ModelRouting ModelRouting        `json:"model_routing"`
 	State        *state.State        `json:"state"`
 	PickupText   string              `json:"pickup_text"`
-	Benchmarks   *bench.SuiteReport  `json:"benchmarks,omitempty"`
 	Tasks        []taskrunner.Target `json:"tasks"`
 	Repos        []RepoEntry         `json:"repos"`
 	ActiveRepo   string              `json:"active_repo"`
@@ -103,7 +101,6 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("/api/openspec", s.handleOpenSpec)
 	s.mux.HandleFunc("/api/openspec/approve", s.handleOpenSpecApprove)
 	s.mux.HandleFunc("/api/shortcuts", s.handleShortcuts)
-	s.mux.HandleFunc("/api/benchmarks", s.handleBenchmarks)
 	s.mux.HandleFunc("/api/sync", s.handleSyncForge)
 	s.mux.HandleFunc("/api/webhooks/gitea", s.handleWebhook("gitea"))
 	s.mux.HandleFunc("/api/webhooks/github", s.handleWebhook("github"))
@@ -185,6 +182,10 @@ func (s *Server) validateReadRequest(w http.ResponseWriter, r *http.Request) boo
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
+	if isCrossSite(r) {
+		writeError(w, http.StatusForbidden, "cross-site read rejected")
+		return false
+	}
 	return s.authorizeAPIRequest(w, r, "remote read requires ATEAM_API_TOKEN")
 }
 
@@ -193,7 +194,7 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+	if isCrossSite(r) {
 		writeError(w, http.StatusForbidden, "cross-origin mutation rejected")
 		return false
 	}
@@ -210,6 +211,11 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	return s.authorizeAPIRequest(w, r, "remote mutation requires ATEAM_API_TOKEN")
+}
+
+// isCrossSite reports whether the browser marked r as sent from another site.
+func isCrossSite(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site")
 }
 
 func isLoopbackRequest(remoteAddr string) bool {
@@ -721,18 +727,6 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
-}
-
-func (s *Server) handleBenchmarks(w http.ResponseWriter, r *http.Request) {
-	if !s.validateReadRequest(w, r) {
-		return
-	}
-	report, err := bench.RunSelfTest(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, report)
 }
 
 type approveRequest struct {

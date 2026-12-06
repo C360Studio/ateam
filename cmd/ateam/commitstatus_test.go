@@ -109,7 +109,7 @@ func (f statusFixture) apiCalls(t *testing.T) []string {
 func syncJSON(t *testing.T, root string) (int, map[string]any, string) {
 	t.Helper()
 	var out string
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		c, o := captureStdout(t, func() int { return runStateSync(root, nil) })
 		out = o
 		return c
@@ -212,7 +212,7 @@ func TestStateHandoffCommitStatuses(t *testing.T) {
 	t.Run("write error keeps exit 0", func(t *testing.T) {
 		f := newStatusFixture(t, `{"statuses":[]}`)
 		t.Setenv("FAKE_POST_EXIT", "1")
-		code, stderr := captureBenchError(t, func() int {
+		code, stderr := captureStderr(t, func() int {
 			c, _ := captureStdout(t, func() int {
 				return runStateHandoff(f.wt, []string{"--agent", "claude", "--session", "S", "--goal", "g"})
 			})
@@ -233,7 +233,7 @@ func TestStateHandoffCommitStatuses(t *testing.T) {
 
 	t.Run("no-post skips statuses", func(t *testing.T) {
 		f := newStatusFixture(t, `{"statuses":[]}`)
-		code, stderr := captureBenchError(t, func() int {
+		code, stderr := captureStderr(t, func() int {
 			c, _ := captureStdout(t, func() int {
 				return runStateHandoff(f.wt, []string{"--agent", "claude", "--session", "S", "--goal", "g", "--no-post"})
 			})
@@ -316,7 +316,7 @@ func TestDoctorStatusWriteWarningOnly(t *testing.T) {
 func TestStateHandoffPostOutcome(t *testing.T) {
 	handoff := func(t *testing.T, f statusFixture) (int, string) {
 		t.Helper()
-		return captureBenchError(t, func() int {
+		return captureStderr(t, func() int {
 			c, _ := captureStdout(t, func() int {
 				return runStateHandoff(f.wt, []string{"--agent", "claude", "--session", "S", "--goal", "g", "--addresses", "PR #7"})
 			})
@@ -389,7 +389,7 @@ func TestReviewNotifySetsRecordStatus(t *testing.T) {
 		writeLaunchFile(t, f.wt, ".agents/hosts/toolhost.toml", "[notify]\ntool = \"call send_message to {return_to}\"\n")
 		writeLaunchFile(t, f.wt, "record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at "+f.head[:7]+"\nVerdict: "+verdict+"\n")
 		var out bytes.Buffer
-		code, stderr := captureBenchError(t, func() int {
+		code, stderr := captureStderr(t, func() int {
 			return reviewNotify(context.Background(), f.wt, append(args, "7"), envOf(map[string]string{"ATEAM_HOST": "toolhost"}), &out, (&recorder{}).run)
 		})
 		return code, out.String(), stderr

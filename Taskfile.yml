@@ -82,16 +82,6 @@ tasks:
     cmds:
       - go test -race -count=1 ./...
 
-  bench:selftest:
-    desc: Run offline benchmark self-tests and mutation checks (0 API calls)
-    cmds:
-      - go run ./cmd/ateam bench --selftest
-
-  bench:report-check:
-    desc: Check redistributable report worked examples offline (0 API calls)
-    cmds:
-      - go test ./internal/bench -run '^TestReportWorkedExamples$' -count=1
-
   mutate:check:
     desc: "Run non-destructive Go -overlay mutation check (-- -pkg -test -file -mutant -expect or -expect-text)"
     cmds:
@@ -146,7 +136,6 @@ tasks:
       - task: vet
       - task: lint
       - task: test:unit
-      - task: bench:selftest
       - task: ui:check
       - task: ui:test
       - task: ui:build

@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -44,13 +45,18 @@ type NextSkip struct {
 	Reason string `json:"reason"`
 }
 
+// labelTail is the colon and Markdown emphasis every line label (Order:, After:, Depends on:) accepts, so
+// **Order:** reads as After: and Depends on: already did (#610 D1).
+const labelTail = `:[*_]*\s*`
+
 var (
 	// Order: may close a prose line (the milestone descriptions this convention came from do), so it is matched
-	// anywhere, but only when an issue list follows it.
-	orderLineRE = regexp.MustCompile(`(?i)\border:\s*(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
+	// anywhere, but only when an issue list follows it. The letter class stands in for \b, which would refuse a
+	// leading _ of _Order:_.
+	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])order` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
 	// After: names a milestone title, which has spaces, so it must own its line.
-	afterLineRE   = regexp.MustCompile(`(?im)^[\s>*_-]*after:[*_]*\s*(.+?)\s*$`)
-	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on:[*_]*\s*(#\d+(?:\s*,\s*#\d+)*)`)
+	afterLineRE   = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
+	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
 	claimRE       = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+#(\d+)\b`)
 	issueRefRE    = regexp.MustCompile(`#(\d+)`)
 )
@@ -65,13 +71,18 @@ func issueRefs(s string) []int {
 	return out
 }
 
-// parseOrder returns the issue numbers of a description's first Order: line, in order; ok is false without one.
+// parseOrder returns the issue numbers of a description's first Order: line, in order; ok is false without one, or
+// when an issue reference follows the list on its line: Order: #1 > #2 would otherwise read as #1 alone (#610 D2).
 func parseOrder(desc string) ([]int, bool) {
-	m := orderLineRE.FindStringSubmatch(desc)
+	m := orderLineRE.FindStringSubmatchIndex(desc)
 	if m == nil {
 		return nil, false
 	}
-	return issueRefs(m[1]), true
+	rest, _, _ := strings.Cut(desc[m[1]:], "\n")
+	if issueRefRE.MatchString(rest) {
+		return nil, false
+	}
+	return issueRefs(desc[m[2]:m[3]]), true
 }
 
 // parseAfter returns the milestone title a description's first After: line names, or "".
@@ -257,6 +268,17 @@ func earliestMilestone(orders map[string][]int, issues map[int]BoardCard, descs 
 	}
 	if len(candidates) == 0 {
 		return "", NextNoOrdered
+	}
+	// A milestone a candidate waits on, with open issues and no readable order, would otherwise drop out and let the
+	// later one go first; sorting keeps the answer the same whatever the map order (#610 D3).
+	sort.Strings(candidates)
+	for _, title := range candidates {
+		after := parseAfter(descs[title])
+		for _, waited := range slices.Sorted(maps.Keys(descs)) {
+			if _, ordered := orders[waited]; !ordered && strings.EqualFold(waited, after) {
+				return waited, NextNoOrder
+			}
+		}
 	}
 	var roots []string
 	for _, title := range candidates {
