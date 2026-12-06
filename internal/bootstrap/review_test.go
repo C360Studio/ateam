@@ -408,7 +408,7 @@ func TestGeneratedContractsCarryInvariantScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"developer": {"After a `Verdict: REQUEST CHANGES` record, and before you request the next round, post one pull request comment that, for each blocking finding, names the invariant it breaks, lists every other path that must hold it (callers, sibling handlers, entry points) with what you checked at each, and names the test covering each path."},
+		"developer": {"After a `Verdict: REQUEST CHANGES` record, and before the next round, post one pull request comment that, for each blocking finding, names the invariant it breaks, lists every other path that must hold it (callers, sibling handlers, entry points) with what you checked at each, and names the test covering each path."},
 		"reviewer": {
 			"When a finding is one of several paths or cases that break the same invariant (sibling callers, handlers or entry points, or several inputs or states at one place)",
 			"and name the invariant and which sibling paths you checked and which you did not.",
