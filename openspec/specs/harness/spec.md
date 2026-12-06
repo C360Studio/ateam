@@ -419,17 +419,23 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 
 #### Scenario: Forced init backs up hand-written harness documents
 
-- **WHEN** `ateam init --force` would replace `AGENTS.md`, `CLAUDE.md`, `.agents/protocol.md` or `.agents/rules-index.md` and the existing content differs from the template
+- **WHEN** `ateam init --force` would replace an existing file, for example `AGENTS.md`, a contract under `.agents/contracts/`, a skill under `.agents/skills/` or `openspec/config.yaml`, and the existing content differs from the template
 - **THEN** the existing bytes are first written to `<name>.ateam-backup-<YYYYMMDD-HHMMSS>` beside the file, and the init result lists each backup path under `backed_up`
 - **AND** every backup is written, synced and closed before any file is written, so if any backup cannot be written init fails without replacing any file, and a partly written backup is removed
-- **AND** a file whose content already equals the template, and any generated file other than those four, gets no backup
+- **AND** a file whose content already equals the template gets no backup, nor does a client configuration file, which `--force` never replaces
 - **AND** when init fails after making backups, it still reports their paths, and `backed_up` is an empty list rather than `null` when nothing was backed up
+
+#### Scenario: Init appends a missing ignore entry by whole line
+
+- **WHEN** `ateam init` adds `.ateam/`, `.worktrees/` and `.enjoy-logs/` to `.gitignore`
+- **THEN** an entry counts as present only when a line equals it once trimmed, so a comment or a longer path that contains it does not suppress it
+- **AND** when `.gitignore` exists but cannot be read, init fails with the read error and does not write it
 
 #### Scenario: Forced init replaces a symlinked file instead of writing through it
 
 - **WHEN** `ateam init --force` would replace a generated file whose path is a symbolic link, for example an `AGENTS.md` that links to a shared rules file outside the repository
 - **THEN** init removes the link and writes the template as a regular file at that path, so the link's target is never opened for writing and keeps its bytes
-- **AND** a symlinked harness document whose target differs from the template is still backed up first, and the backup holds the target's bytes
+- **AND** a symlinked file whose target differs from the template is still backed up first, and the backup holds the target's bytes
 
 #### Scenario: Gemini context file uses the nested key
 
@@ -441,6 +447,13 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 
 - **WHEN** `AGENTS.md`, `.agents/protocol.md`, a contract under `.agents/contracts/` or a skill under `.agents/skills/` quotes an inline `ateam` command
 - **THEN** `task verify` fails when ateam's own flag definitions would reject it: an unknown flag, a flag after the first positional argument, or a value flag missing its value before the next token; a span ending on a value flag is accepted as a reference to that flag
+
+#### Scenario: The rules index names only existing test files
+
+- **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
+- **THEN** the unit tests fail, naming the path and its row
+- **AND** they also fail when the index names no test file at all
+- **AND** `ateam doctor` and the index `ateam init` writes are unchanged
 
 ### Requirement: Board state and authenticated API access
 
@@ -1286,7 +1299,7 @@ When `ATEAM_ROLE=review` is set in its environment, `ateam hook` SHALL NOT write
 - **THEN** the three events write the lease as before
 
 ### Requirement: Committed team settings file
-`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
+`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`, `queue`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
 
 #### Scenario: Missing file
 - **WHEN** `.agents/ateam.json` does not exist
@@ -1759,6 +1772,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Verify task present
 - **WHEN** the root `Taskfile.yml` defines `verify`, or includes a file that defines it in a way the Task executable lists as `verify`
 - **THEN** doctor adds no verify-target violation
+
+#### Scenario: Generated instructions name no other task target
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
 
 ### Requirement: Recorded decision lines
 

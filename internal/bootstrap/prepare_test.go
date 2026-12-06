@@ -42,6 +42,9 @@ func TestInitShipsPrepareAsCanonical(t *testing.T) {
 		"`Owner decision <YYYY-MM-DD> (recorded by <agent> on the owner's approval): <what changed>`",
 		"`ateam state next --milestone '<title>'` for each prepared milestone",
 		"two to four choices, one marked recommended",
+		// #601: readiness is announced only when every check passes, else the blockers are named.
+		"`/coordinate` can start only when `main`'s latest CI run is green",
+		"otherwise name each remaining blocker",
 	} {
 		if !strings.Contains(string(shipped), s) {
 			t.Fatalf("prepare skill lacks %q", s)

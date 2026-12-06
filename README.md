@@ -19,7 +19,7 @@ Limits and scanner details: [feature and language boundaries](docs/adoption.md#f
 
 ## What you get
 
-- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for all four agent CLIs ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
+- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for the agent CLIs that have the setting (Claude Code, Codex CLI and Gemini CLI; Antigravity has none) ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
 - **Session continuity.** `ateam state pickup` and `ateam state handoff` reconcile live git worktrees, writer leases, GitHub or Gitea issues and draft PRs, `Hold:` blockers in OpenSpec tasks, and `// shortcut:` debt markers. Pickup also names the next issue in milestone order (`next=`) and counts queue drift (`queue=`).
 - **Right-sized planning.** [OpenSpec](https://github.com/Fission-AI/OpenSpec) changes take a `quick` or `design` track, trivial edits skip them, and one owner `Approved-by:` checkpoint gates the code.
 - **Guardrails.** Ponytail, a "smallest complete change" decision ladder, as an `on` or `off` mode; non-destructive Go mutation checks (`ateam mutate`); test-to-spec attribution (`ateam test-spec`); and commit-bound review gates that need a reviewer not weaker than the implementer (`ateam review`).
@@ -34,8 +34,8 @@ Ponytail modes change injected guidance, not model settings or agent compliance.
 Go alone installs a tagged release; no clone, Node, or Task is needed:
 
 ```bash
-go install github.com/c360studio/ateam/cmd/ateam@v0.4.11
-ateam version   # ateam v0.4.11 (module)
+go install github.com/c360studio/ateam/cmd/ateam@v0.4.15
+ateam version   # ateam v0.4.15 (module)
 ```
 
 `(module)` marks a `go install` of a tag. Such a binary has every command and hook, but its embedded board UI is empty, so `ateam serve` serves only the JSON API; build from source for the board. GitHub releases carry no prebuilt binaries. To pin one release per repository, point hooks at a repository-local binary, or start sessions below the checkout root, read [pinning a release](docs/adoption.md#pinning-a-release-per-repository).
@@ -63,7 +63,7 @@ Put `./bin/ateam` on the `PATH` of your agents, for example `ln -sf "$PWD/bin/at
 
 ### Hosts
 
-ATeam needs only one agent CLI (Claude Code, Codex CLI, Gemini CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy, herdr and T3 Code are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/adoption.md#optional-review-launch-hosts)).
+ATeam needs only one agent CLI (Claude Code, Codex CLI, Gemini CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy, herdr and T3 Code are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/hosts.md#optional-review-launch-hosts)).
 
 ## Quick start
 
@@ -87,6 +87,9 @@ Run these in the repository you want agents to work in. A repository that alread
        desc: Run every check a pull request must pass
        cmds:
          - go test ./...   # replace with your project's own checks
+         - ateam state spec-check
+         - ateam test-spec
+         - ateam doctor --check
    ```
 
 3. **Check the setup.** It exits 1 on a violation, and warnings never fail it. It checks local files and settings, not that each agent CLI loads them or that your `verify` target is meaningful.
@@ -118,6 +121,7 @@ Run these in the repository you want agents to work in. A repository that alread
 | Read | When |
 | --- | --- |
 | [docs/adoption.md](docs/adoption.md) | Before initializing another repository: language boundaries, Rust, command dependencies, pinning, team settings, the merge gate |
+| [docs/hosts.md](docs/hosts.md) | Running under the herdr app or CLI, T3 Code or Enjoy, and review launch manifests |
 | [docs/brownfield.md](docs/brownfield.md) | The repository already has `AGENTS.md`, `CLAUDE.md`, hooks, or a `Taskfile.yml` |
 | [docs/daily-use.md](docs/daily-use.md) | Day to day: planning tracks, claim, handoff, review, merge, `/coordinate` |
 | [docs/hook-flow.md](docs/hook-flow.md) | What each lifecycle hook reads, writes, and returns |
@@ -145,7 +149,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 
 | Command | What it does |
 | --- | --- |
-| `ateam init [--force] [--github\|--gitea]` | Create missing harness files; `--force` backs up replaced documents first |
+| `ateam init [--force] [--github\|--gitea]` | Create missing harness files; `--force` backs up each differing file it replaces first |
 | `ateam doctor [--check]` | Check file parity, the under-300-token MCP schema, hook latency, and a `verify` target in `Taskfile.yml` |
 | `ateam version [--json]` | Release and build commit; `--json` adds a capabilities list |
 | `ateam state pickup [--agent A --session S]` | Reconcile live git, worktrees, forge, and holds with the last handoff; prints `next=`, `queue=`, `since-review=` |
@@ -169,7 +173,7 @@ Targets you will use most: `task verify` (all gates on a clean tree), `task buil
 
 ```text
 ├── AGENTS.md, CLAUDE.md       # Canonical instructions; CLAUDE.md imports @AGENTS.md
-├── .agents/                   # README, protocol, rules-index, skills/ (7), contracts/ (5), hooks.json,
+├── .agents/                   # README, protocol, rules-index, skills/ (8), contracts/ (5), hooks.json,
 │                              #   plugins/ateam/ (Antigravity); this repo also has hosts/, review-policy.json
 ├── .claude/ .codex/ .gemini/  # Hook, MCP, and compaction settings and thin skill adapters
 ├── .mcp.json                  # Claude Code MCP registration

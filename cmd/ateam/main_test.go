@@ -260,16 +260,22 @@ func TestInitFailureReportsBackups(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("# Mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".agents"), 0o755); err != nil {
+	// A read-only skills directory needs no backups but fails init's mkdir after
+	// the AGENTS.md backup.
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	skills := filepath.Join(root, ".agents", "skills")
+	if err := os.MkdirAll(skills, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A regular file where a skill directory belongs fails init after the backup.
-	if err := os.WriteFile(filepath.Join(root, ".agents", "skills"), []byte("x\n"), 0o644); err != nil {
+	if err := os.Chmod(skills, 0o555); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
 	code, stderr := captureStderr(t, func() int { return runInit(root, []string{"-dir", root, "-force"}) })
 	if code == 0 {
-		t.Fatal("runInit succeeded although .agents/skills is a file")
+		t.Fatal("runInit succeeded although .agents/skills is read-only")
 	}
 	backups, err := filepath.Glob(filepath.Join(root, "AGENTS.md.ateam-backup-*"))
 	if err != nil || len(backups) != 1 {
@@ -278,6 +284,26 @@ func TestInitFailureReportsBackups(t *testing.T) {
 	want := "ateam init: backed up before failing: " + filepath.Base(backups[0])
 	if !strings.Contains(stderr, want) {
 		t.Fatalf("stderr = %q, want it to contain %q", stderr, want)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
+func TestInitNextStepsCodexTrustInMainCheckout(t *testing.T) {
+	// Codex keys a linked worktree's hook approval to its main checkout (#529), so init must not ask for one per worktree (#617).
+	root := t.TempDir()
+	code, stdout := captureStdout(t, func() int { return runInit(root, []string{"-dir", root}) })
+	if code != 0 {
+		t.Fatalf("runInit = %d, want 0", code)
+	}
+	var out struct {
+		NextSteps string `json:"next_steps"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("init output is not JSON: %v\n%s", err, stdout)
+	}
+	want := "Codex runs project hooks only after you run codex in the main checkout and approve them, which covers its worktrees; each separate clone needs its own approval"
+	if !strings.Contains(out.NextSteps, want) {
+		t.Fatalf("next_steps = %q, want it to contain %q", out.NextSteps, want)
 	}
 }
 

@@ -140,7 +140,7 @@ func TestInitShipsJudgeContract(t *testing.T) {
 		},
 		".agents/contracts/developer.md": {
 			// judge-commit-585 D1.
-			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `task spec:check` passes",
+			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `ateam state spec-check` passes",
 			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
 			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
 			// judge-gate-proposal-608 D1.
@@ -329,7 +329,7 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 		},
 		".agents/contracts/developer.md": {
 			"Write `Approved-by:` only on the owner's own words, given in your conversation or passed on unchanged by the coordinator;",
-			"a summary of the answer, or an approval naming a digest other than the one `task spec:queue` prints, is not one, so ask again.",
+			"a summary of the answer, or an approval naming a digest other than the one `ateam state spec-queue` prints, is not one, so ask again.",
 			"quote the owner's words and where they came from in the commit message.",
 			"When your host refuses the edit, or any other action, do not retry it or work around it: hand off as `blocked` naming the refusal.",
 		},
@@ -550,11 +550,14 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
-		"A coordinator starts every hold-my-beer judge with the same variable",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
 		}
+	}
+	// The host guide says every hold-my-beer judge starts as a reviewer does.
+	if hosts := read(repoRoot(t), "docs/hosts.md"); !strings.Contains(hosts, "A coordinator starts every hold-my-beer judge with the same variable") {
+		t.Error("docs/hosts.md lacks the hold-my-beer judge's ATEAM_ROLE=review launch")
 	}
 }
 
