@@ -27,4 +27,3 @@ The CLI SHALL return 0 for valid discovered tests, 1 for attribution/source erro
 
 - **WHEN** an uncited supported test lies under a `target` directory that holds no `CACHEDIR.TAG` and has no `Cargo.toml` beside it, such as `internal/target/target_test.go`
 - **THEN** the checker reports its missing citation, while tests under a `target` holding `CACHEDIR.TAG` or beside a `Cargo.toml` are not discovered
-
