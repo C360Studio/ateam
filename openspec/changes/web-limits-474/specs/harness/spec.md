@@ -62,10 +62,12 @@
 - **THEN** the server reads the whole bounded body before acting, returns 413 and changes nothing
 - **AND** a board mutation body holding more than one JSON value returns 400 and changes nothing, and a body within the limit is handled as before
 
-#### Scenario: Slow and idle connections are closed
+#### Scenario: Connection I/O deadlines
 
-- **WHEN** a client does not finish sending its request within 30 seconds, does not take the response within 90 seconds, or leaves a keep-alive connection idle for 120 seconds
-- **THEN** the server closes the connection, which is not a 413 answer, and an unfinished request reaches no handler
+- **WHEN** the board server runs
+- **THEN** its `net/http` server has `ReadTimeout` 30 seconds, `WriteTimeout` 90 seconds and `IdleTimeout` 120 seconds, and an idle keep-alive connection expires after 120 seconds
+- **AND** when a client stops sending a request body before the read deadline, the handler's body read fails within that deadline and returns without any change, and the failure is not answered as body overflow (413)
+- **AND** these deadlines bound connection I/O only; they do not stop a handler that has started or prove the client consumed the response
 
 #### Scenario: Listen address printed as bound
 
@@ -74,8 +76,9 @@
 
 #### Scenario: Idle webhook clients are forgotten
 
-- **WHEN** a webhook client sends nothing for longer than the rate-limit window
-- **THEN** the limiter holds no entry for it once the window has passed
+- **WHEN** a webhook client sends nothing for longer than the rate-limit window, and a later webhook request arrives from any client when a sweep is due (at least one window since the previous sweep)
+- **THEN** that request's limiter check first removes every client entry with no hit inside the current window, so the idle client holds no entry
+- **AND** with no further requests, expired entries may remain until that sweep
 
 #### Scenario: A replayed webhook body is acknowledged without applying it
 

@@ -14,7 +14,7 @@ Drafted by claude (opus, medium) with the design skill, on the judge ruling of 2
 
 ## Goals / Non-Goals
 
-Goals: a board or webhook request over 1 MiB gets 413 and changes nothing; slow clients cannot hold connections; approve never blocks the board; the limiter's memory is bounded; a replayed signed webhook body changes nothing while it is remembered; `serve` reports its real address; prompt names are a closed set.
+Goals: a board or webhook request over 1 MiB gets 413 and changes nothing; slow clients cannot hold connections; approve never blocks the board; the limiter no longer keeps inactive client keys indefinitely across continuing traffic; a replayed signed webhook body changes nothing while it is remembered; `serve` reports its real address; prompt names are a closed set.
 Non-goals: replay memory across restarts or beyond the window below (no persistent storage); payload timestamp checks; `handleSyncForge`'s lock; benchmark single-flight (#565 removes the endpoint).
 
 ## Decisions
@@ -25,7 +25,7 @@ Non-goals: replay memory across restarts or beyond the window below (no persiste
 - Adopter seam: a client sending over 1 MiB, or a value followed by a second value, now gets 413 or 400 where it once succeeded. Doing nothing leaves the board's memory open to any loopback or token holder.
 
 **2. Timeouts (D1).**
-- A (recommended): `ReadTimeout 30s`, `WriteTimeout 90s` (above approve's 60 s forge wait), `IdleTimeout 120s`. A timed-out request is closed by `net/http`; it is not a 413 and the handler is never reached for an unread body.
+- A (recommended): configure `ReadTimeout 30s`, `WriteTimeout 90s` (above approve's 60 s forge wait) and `IdleTimeout 120s` using `net/http`. These are connection I/O deadlines, not handler execution deadlines or proof the peer consumed the response: `net/http` dispatches after headers with a streaming body, so a handler may already have started, and a body read that hits the read deadline fails inside the Decision 1 helper. That read returns without mutation and is not classified as overflow (413); it answers 400 if the connection can still carry a reply. Idle keep-alive connections expire after 120 s. No middleware pre-reads before dispatch and no watchdog stops a handler.
 - B: read and idle only. A stalled reader of a response holds its connection indefinitely.
 - Adopter seam: none unless a response takes over 90 s; then the client sees a closed connection.
 
@@ -44,7 +44,7 @@ Non-goals: replay memory across restarts or beyond the window below (no persiste
 - C: drop replay memory; keep only the limiter sweep.
 - Adopter seam: a hook sender that relies on a resent identical body re-applying will see `duplicate: true`; a changed body always applies.
 
-**5. Limiter sweep (D3).** A (recommended): once per window, `allow` deletes keys with no hit inside it, under its own mutex. B: a cap on keys, which needs a second eviction rule. Seam: none.
+**5. Limiter sweep (D3).** A (recommended): a lazy sweep: on the first `allow` call when a sweep is due (at least one window since the previous sweep), under its own mutex, remove all keys with no hit inside the current window. With no further calls, expired keys may remain until that sweep; no timer or goroutine. B: a cap on keys, which needs a second eviction rule. Seam: none.
 
 **6. Bound address (D4).** A (recommended): `net.Listen`, print `ln.Addr()`, warn on stderr when its IP is not loopback (`net.IP.IsLoopback`). B: only fix the print. Seam: a new stderr line for non-loopback binds.
 
