@@ -2,17 +2,25 @@
 	import { onMount } from 'svelte';
 	import {
 		createApprovals,
+		actionBanner,
+		boardWarnings,
+		createCardMover,
 		createCardPoster,
 		createDashboardLoader,
+		forRepo,
+		postAction,
+		settleMove,
 		createSpecPanel,
 		emptyApprovals,
 		emptySpecPanel,
-		responseError,
 		type ApprovalState,
+		type Banner,
 		type SpecPanelState
 	} from '$lib/dashboard';
 	const dashboardLoader = createDashboardLoader();
 	const cardPoster = createCardPoster();
+	let movingCards = $state<string[]>([]);
+	const cardMover = createCardMover((ids) => (movingCards = ids));
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
 	import { openModal } from '$lib/modal';
 	import {
@@ -35,13 +43,7 @@
 	let loading = $state(true);
 	let errorMsg = $state('');
 	let creatingCard = $state(false);
-	const stateWarnings = $derived(
-		[
-			payload?.state.board_sync_error && `Forge board sync failed: ${payload.state.board_sync_error}`,
-			payload?.state.status_write_error && `Commit status write failed: ${payload.state.status_write_error}`,
-			payload?.state.hold_scan_error && `Hold scan failed, hold status unavailable: ${payload.state.hold_scan_error}`
-		].filter((w): w is string => Boolean(w))
-	);
+	const stateWarnings = $derived(boardWarnings(payload?.state));
 	let statusNotice = $state('');
 	let apiToken = $state('');
 
@@ -291,54 +293,32 @@
 	async function updateMode(mode: string) {
 		const selectedRepo = payload?.active_repo;
 		if (!selectedRepo || loading) return;
-		try {
-			const res = await fetch('/api/mode', {
-				method: 'POST',
-				headers: authHeaders(true),
-				body: JSON.stringify({ mode })
-			});
-			if (payload?.active_repo !== selectedRepo) return;
-			if (!res.ok) {
-				throw new Error(await responseError(res));
-			}
-			if (payload) {
-				payload.state.mode = mode;
-				flashNotice(`Agent discipline mode switched to ${mode.toUpperCase()}`);
-			}
-		} catch (err) {
-			if (payload?.active_repo !== selectedRepo) return;
-			errorMsg =
-				err instanceof Error
-					? `Failed to switch discipline mode (${err.message})`
-					: 'Failed to switch discipline mode';
-		}
+		const result = await forRepo(
+			() => payload?.active_repo,
+			selectedRepo,
+			postAction(fetch, '/api/mode', authHeaders(true), { mode })
+		);
+		if (!result) return;
+		if (result.status === 'ok' && payload) payload.state.mode = mode;
+		showBanner(
+			actionBanner(result, 'Failed to switch discipline mode', () => `Agent discipline mode switched to ${mode.toUpperCase()}`)
+		);
 	}
-	// agent undefined keeps the assignee and '' clears it (#473). select and stored restore the select's shown value
-	// when the move does not succeed, since the DOM keeps the user's choice otherwise.
-	async function moveCard(id: string, column: string, agent?: string, select?: HTMLSelectElement, stored?: string) {
+	// agent undefined keeps the assignee and '' clears it (#473). One move per card is in flight at a time (its selects
+	// are disabled meanwhile), and select is set to what settleMove says the card now holds, since the DOM otherwise
+	// keeps the user's choice after a move that did not happen.
+	async function moveCard(id: string, column: string, agent: string | undefined, select: HTMLSelectElement, field: 'agent' | 'column') {
 		const selectedRepo = payload?.active_repo;
-		if (!selectedRepo || loading) return;
-		try {
-			const res = await fetch('/api/cards/move', {
-				method: 'POST',
-				headers: authHeaders(true),
-				body: JSON.stringify({ id, column, agent })
-			});
-			if (payload?.active_repo !== selectedRepo) return;
-			if (!res.ok) {
-				throw new Error(`Failed to move card: ${await responseError(res)}`);
-			}
-			const updated: BoardCard = await res.json();
-			if (payload?.active_repo !== selectedRepo) return;
-			if (payload) {
-				payload.state.cards = payload.state.cards.map((c) => (c.id === updated.id ? updated : c));
-			}
-			flashNotice(`Moved ${id} -> ${column}`);
-		} catch (err) {
-			if (payload?.active_repo !== selectedRepo) return;
-			errorMsg = err instanceof Error ? err.message : 'Failed to move card';
-			if (select && stored !== undefined) select.value = stored;
+		if (!selectedRepo || loading) {
+			if (payload) select.value = settleMove(payload.state.cards, id, field, { status: 'busy' }).shown;
+			return;
 		}
+		const result = await forRepo(() => payload?.active_repo, selectedRepo, cardMover.move(authHeaders(true), id, column, agent));
+		if (!result || !payload) return;
+		const settled = settleMove(payload.state.cards, id, field, result);
+		payload.state.cards = settled.cards;
+		select.value = settled.shown;
+		if (settled.banner) showBanner(settled.banner);
 	}
 	async function createCard(e: SubmitEvent) {
 		e.preventDefault();
@@ -362,43 +342,30 @@
 		if (result.status === 'busy') return;
 		creatingCard = false;
 		if (payload?.active_repo !== selectedRepo) return;
-		if (result.status === 'failure') {
-			errorMsg = result.error;
-			return;
+		if (result.status === 'ok') {
+			if (payload) payload.state.cards = [...payload.state.cards, result.data];
+			newCardTitle = '';
+			newCardLabels = '';
+			newCardHold = '';
+			showNewCardModal = false;
 		}
-		if (payload) {
-			payload.state.cards = [...payload.state.cards, result.card];
-		}
-		newCardTitle = '';
-		newCardLabels = '';
-		newCardHold = '';
-		showNewCardModal = false;
-		flashNotice(`Created card ${result.card.id}`);
+		showBanner(actionBanner(result, 'Failed to create card', (card) => `Created card ${card.id}`));
 	}
 	async function syncForge(provider: string) {
 		const selectedRepo = payload?.active_repo;
 		if (!selectedRepo || loading) return;
-		try {
-			const res = await fetch('/api/sync', {
-				method: 'POST',
-				headers: authHeaders(true),
-				body: JSON.stringify({ provider })
-			});
-			if (payload?.active_repo !== selectedRepo) return;
-			if (!res.ok) {
-				const reason = await responseError(res);
-				if (payload?.active_repo !== selectedRepo) return;
-				errorMsg = `Forge sync failed (${provider}): ${reason}`;
-				return;
-			}
-			const data = await res.json();
-			if (payload?.active_repo !== selectedRepo) return;
-			if (!(await loadDashboard())) return;
-			flashNotice(`Synced ${data.synced ?? 0} items from ${provider}`);
-		} catch (err) {
-			if (payload?.active_repo !== selectedRepo) return;
-			errorMsg = `Forge sync failed (${provider}): ${err instanceof Error ? err.message : 'request failed'}; showing cached board state`;
-		}
+		const result = await forRepo(
+			() => payload?.active_repo,
+			selectedRepo,
+			postAction<{ synced?: number }>(fetch, '/api/sync', authHeaders(true), { provider })
+		);
+		if (!result) return;
+		if (result.status === 'ok' && !(await loadDashboard())) return;
+		showBanner(actionBanner(result, `Forge sync failed (${provider})`, (data) => `Synced ${data.synced ?? 0} items from ${provider}`));
+	}
+	function showBanner(banner: Banner) {
+		if (banner.kind === 'error') errorMsg = banner.text;
+		else flashNotice(banner.text);
 	}
 	function flashNotice(msg: string) {
 		statusNotice = msg;
@@ -765,7 +732,8 @@
 										<select
 											aria-label="Column for {card.id}"
 											value={card.column}
-											onchange={(e) => moveCard(card.id, e.currentTarget.value, undefined, e.currentTarget, card.column)}
+											disabled={movingCards.includes(card.id)}
+											onchange={(e) => moveCard(card.id, e.currentTarget.value, undefined, e.currentTarget, 'column')}
 										>
 											{#each BOARD_COLUMNS as dest}
 												<option value={dest.id}>{dest.label}</option>
@@ -778,7 +746,8 @@
 										<select
 											aria-label="Agent for {card.id}"
 											value={card.agent || ''}
-											onchange={(e) => moveCard(card.id, card.column, e.currentTarget.value, e.currentTarget, card.agent || '')}
+											disabled={movingCards.includes(card.id)}
+											onchange={(e) => moveCard(card.id, card.column, e.currentTarget.value, e.currentTarget, 'agent')}
 										>
 											<option value="">Unassigned</option>
 											<option value="claude">claude</option>
@@ -1322,8 +1291,8 @@
 								<select
 									aria-label="Move {drawerCard.id} to column"
 									value={drawerCard.column}
-									onchange={(e) =>
-										moveCard(drawerCard.id, e.currentTarget.value, undefined, e.currentTarget, drawerCard.column)}
+									disabled={movingCards.includes(drawerCard.id)}
+									onchange={(e) => drawerCard && moveCard(drawerCard.id, e.currentTarget.value, undefined, e.currentTarget, 'column')}
 								>
 									{#each BOARD_COLUMNS as dest}
 										<option value={dest.id}>{dest.label}</option>
@@ -1335,8 +1304,8 @@
 								<select
 									aria-label="Assign agent for {drawerCard.id}"
 									value={drawerCard.agent || ''}
-									onchange={(e) =>
-										moveCard(drawerCard.id, drawerCard.column, e.currentTarget.value, e.currentTarget, drawerCard.agent || '')}
+									disabled={movingCards.includes(drawerCard.id)}
+									onchange={(e) => drawerCard && moveCard(drawerCard.id, drawerCard.column, e.currentTarget.value, e.currentTarget, 'agent')}
 								>
 									<option value="">Unassigned</option>
 									<option value="claude">claude</option>

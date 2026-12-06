@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { approveChange, createApprovals, emptyApprovals, type ApprovalState, createDashboardLoader, createSpecPanel, emptySpecPanel, responseError, createCardPoster, type SpecPanelState } from './dashboard';
+import { approveChange, createApprovals, emptyApprovals, type ApprovalState, createDashboardLoader, createSpecPanel, emptySpecPanel, responseError, createCardPoster, createCardMover, settleMove, actionBanner, forRepo, postAction, boardWarnings, type SpecPanelState } from './dashboard';
 
 function deferred() {
 	let resolve!: (response: Response) => void;
@@ -171,10 +171,131 @@ it('a second card submit while the first is in flight sends no request', async (
 	const first = poster.create({}, { title: 'once' });
 	expect(await poster.create({}, { title: 'once' })).toEqual({ status: 'busy' });
 	release(new Response(JSON.stringify({ id: 'ATEAM-1', title: 'once' }), { status: 200 }));
-	expect(await first).toEqual({ status: 'created', card: { id: 'ATEAM-1', title: 'once' } });
+	expect(await first).toEqual({ status: 'ok', data: { id: 'ATEAM-1', title: 'once' } });
 	expect(calls).toBe(1);
 	// After the first settles, the next submit is sent again, and a refusal carries the server's text.
 	const refused = createCardPoster(async () => new Response(JSON.stringify({ error: 'card title is required' }), { status: 400 }));
-	expect(await refused.create({}, {})).toEqual({ status: 'failure', error: 'Failed to create card: card title is required (HTTP 400)' });
+	expect(await refused.create({}, {})).toEqual({ status: 'failure', error: 'card title is required (HTTP 400)' });
 	expect((await refused.create({}, {})).status).toBe('failure');
+});
+
+type Deferred = { resolve: (r: Response) => void; reject: (e: Error) => void };
+function deferredFetcher() {
+	const pending: Deferred[] = [];
+	const bodies: unknown[] = [];
+	const fetcher = ((_url: string, init?: RequestInit) => {
+		bodies.push(JSON.parse(String(init?.body)));
+		return new Promise<Response>((resolve, reject) => pending.push({ resolve, reject }));
+	}) as typeof fetch;
+	return { fetcher, pending, bodies };
+}
+const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const refusedMove = () => new Response(JSON.stringify({ error: 'card "C-1" not found' }), { status: 400 });
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('a move of a card whose move is in flight is refused, so no older response lands after a newer one', async () => {
+	// The reviewer's sequence: agent codex, choose claude (slow, fails), then gemini before claude settles.
+	const published: string[][] = [];
+	const { fetcher, pending, bodies } = deferredFetcher();
+	const mover = createCardMover((ids) => published.push(ids), fetcher);
+	const cards = [
+		{ id: 'C-1', title: 't', column: 'backlog', agent: 'codex' },
+		{ id: 'C-2', title: 'u', column: 'backlog' }
+	] as never[];
+
+	const claude = mover.move({}, 'C-1', 'backlog', 'claude');
+	expect(published.at(-1)).toEqual(['C-1']);
+	const gemini = await mover.move({}, 'C-1', 'backlog', 'gemini');
+	expect(gemini).toEqual({ status: 'busy' });
+	// The refused second choice shows the stored agent again and posts nothing.
+	expect(settleMove(cards, 'C-1', 'agent', gemini)).toEqual({ cards, shown: 'codex' });
+	expect(bodies).toEqual([{ id: 'C-1', column: 'backlog', agent: 'claude' }]);
+	// Another card is not held up, and an omitted agent is sent as omitted.
+	const other = mover.move({}, 'C-2', 'in-review');
+	expect(bodies[1]).toEqual({ id: 'C-2', column: 'in-review' });
+	expect(published.at(-1)).toEqual(['C-1', 'C-2']);
+
+	pending[0].resolve(refusedMove());
+	const failed = await claude;
+	const settled = settleMove(cards, 'C-1', 'agent', failed);
+	expect(settled.shown).toBe('codex');
+	expect(settled.cards).toBe(cards);
+	expect(settled.banner).toEqual({ kind: 'error', text: 'Failed to move card: card "C-1" not found (HTTP 400)' });
+	pending[1].resolve(ok({ id: 'C-2', title: 'u', column: 'in-review' }));
+	await other;
+	expect(published.at(-1)).toEqual([]);
+
+	// Once settled, the card moves again: the column case of the same family.
+	const column = mover.move({}, 'C-1', 'in-review');
+	expect(await mover.move({}, 'C-1', 'done')).toEqual({ status: 'busy' });
+	expect(settleMove(cards, 'C-1', 'column', { status: 'busy' }).shown).toBe('backlog');
+	pending[2].resolve(ok({ id: 'C-1', title: 't', column: 'in-review', agent: 'codex' }));
+	const moved = settleMove(cards, 'C-1', 'column', await column);
+	expect(moved.shown).toBe('in-review');
+	expect(moved.cards[0]).toEqual({ id: 'C-1', title: 't', column: 'in-review', agent: 'codex' });
+	expect(moved.cards[1]).toBe(cards[1]);
+	expect(moved.banner).toEqual({ kind: 'notice', text: 'Moved C-1 -> in-review' });
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('a move that did not happen shows the value the cards hold now, not the one when it began', () => {
+	// A dashboard reload while the move was in flight changed the agent to gemini; the failure must show gemini.
+	const now = [{ id: 'C-1', title: 't', column: 'in-review', agent: 'gemini' }] as never[];
+	const failure = { status: 'failure' as const, error: 'boom' };
+	expect(settleMove(now, 'C-1', 'agent', failure).shown).toBe('gemini');
+	expect(settleMove(now, 'C-1', 'column', failure).shown).toBe('in-review');
+	// An unassigned card shows Unassigned (''); an agent cleared by a successful move shows '' too.
+	const unassigned = [{ id: 'C-1', title: 't', column: 'backlog' }] as never[];
+	expect(settleMove(unassigned, 'C-1', 'agent', failure).shown).toBe('');
+	expect(settleMove(now, 'C-1', 'agent', { status: 'ok', data: { id: 'C-1', title: 't', column: 'in-review' } as never }).shown).toBe('');
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('a failed action is an error banner with the server text, never a notice', async () => {
+	const failing = (async () => new Response(JSON.stringify({ error: 'forge github: 401 bad credentials' }), { status: 502 })) as typeof fetch;
+	const sync = await postAction<{ synced?: number }>(failing, '/api/sync', {}, { provider: 'github' });
+	expect(actionBanner(sync, 'Forge sync failed (github)', (d) => `Synced ${d.synced ?? 0}`)).toEqual({
+		kind: 'error',
+		text: 'Forge sync failed (github): forge github: 401 bad credentials (HTTP 502)'
+	});
+	const offline = (async () => {
+		throw new TypeError('Failed to fetch');
+	}) as typeof fetch;
+	const mode = await postAction(offline, '/api/mode', {}, { mode: 'on' });
+	expect(actionBanner(mode, 'Failed to switch discipline mode', () => 'switched')).toEqual({
+		kind: 'error',
+		text: 'Failed to switch discipline mode: Failed to fetch'
+	});
+	const synced = await postAction<{ synced?: number }>(async () => ok({ synced: 3 }), '/api/sync', {}, {});
+	expect(actionBanner(synced, 'Forge sync failed (github)', (d) => `Synced ${d.synced ?? 0} items`)).toEqual({
+		kind: 'notice',
+		text: 'Synced 3 items'
+	});
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('an action result for a repository the user has left is discarded', async () => {
+	let repo = 'repo-a';
+	let release: (v: string) => void = () => {};
+	const pending = forRepo(() => repo, 'repo-a', new Promise<string>((r) => (release = r)));
+	repo = 'repo-b';
+	release('failure for repo-a');
+	expect(await pending).toBeUndefined();
+	expect(await forRepo(() => repo, 'repo-b', Promise.resolve('kept'))).toBe('kept');
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('each recorded state error is shown as a warning', () => {
+	const base = { mode: 'on', forge: {}, git: {}, cards: [], updated_at: '' } as never as Parameters<typeof boardWarnings>[0] & object;
+	expect(boardWarnings(base)).toEqual([]);
+	expect(boardWarnings(undefined)).toEqual([]);
+	expect(
+		boardWarnings({ ...base, board_sync_error: 'dial tcp: refused', status_write_error: 'ateam/handoff 403', hold_scan_error: 'invalid UTF-8' })
+	).toEqual([
+		'Forge board sync failed: dial tcp: refused',
+		'Commit status write failed: ateam/handoff 403',
+		'Hold scan failed, hold status unavailable: invalid UTF-8'
+	]);
+	expect(boardWarnings({ ...base, status_write_error: 'x' })).toEqual(['Commit status write failed: x']);
+	expect(boardWarnings({ ...base, hold_scan_error: 'y' })).toEqual(['Hold scan failed, hold status unavailable: y']);
 });

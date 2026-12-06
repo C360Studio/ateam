@@ -3,6 +3,7 @@ import {
 	BOARD_COLUMNS,
 	buildOpsItems,
 	cardMatchesRequirement,
+	compareInstants,
 	filterCards,
 	formatFiveFieldPrompt,
 	formatUserBadge,
@@ -12,6 +13,7 @@ import {
 	resolveRequirementCards,
 	safeHref,
 	specPanelRows,
+	worktreeHandoff,
 	type BoardCard,
 	type WorktreeChange
 } from './board';
@@ -504,4 +506,39 @@ it('a card links to a requirement by its whole ID only', () => {
 	expect(cardMatchesRequirement(card('GH-12'), req)).toBe(true);
 	expect(cardMatchesRequirement(card('ATEAM-7'), req)).toBe(true);
 	expect(cardMatchesRequirement(card('EAM-7'), req)).toBe(false);
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('compareInstants orders Go timestamps chronologically whatever their fraction width', () => {
+	expect(compareInstants('2026-12-06T12:00:00.11Z', '2026-12-06T12:00:00.1Z')).toBe(1);
+	expect(compareInstants('2026-12-06T12:00:00.1Z', '2026-12-06T12:00:00Z')).toBe(1);
+	expect(compareInstants('2026-12-06T12:00:00.000000002Z', '2026-12-06T12:00:00.000000001Z')).toBe(1);
+	expect(compareInstants('2026-12-06T12:00:01Z', '2026-12-06T12:00:00.999999999Z')).toBe(1);
+	expect(compareInstants('2026-12-06T12:00:00.5Z', '2026-12-06T12:00:00.500Z')).toBe(0);
+	// 13:00+02:00 is 11:00Z, before 12:00Z.
+	expect(compareInstants('2026-12-06T13:00:00+02:00', '2026-12-06T12:00:00Z')).toBe(-1);
+	expect(compareInstants(undefined, '2026-12-06T12:00:00Z')).toBe(-1);
+	expect(compareInstants('garbage', '0001-01-01T00:00:00Z')).toBe(-1);
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('the newest-on-branch handoff fallback is chronological, tie-broken by key, and independent of insertion order', () => {
+	const h = (goal: string, branch: string, updated_at: string, agent = '') => ({
+		goal, branch, updated_at, agent, addresses: '', constraints: '', done_when: '', checks_to_run: '', dirty: false, checkpoint_sha: ''
+	});
+	const state = (handoffs: Record<string, ReturnType<typeof h>>) =>
+		({ mode: 'on', forge: {}, git: {}, cards: [], updated_at: '', handoffs }) as never;
+	// The reviewer's cases: .1Z vs .11Z, and whole seconds vs a later fraction in that second.
+	const fraction = { 'claude@main': h('older', 'main', '2026-12-06T12:00:00.1Z'), 'gemini@main': h('newer', 'main', '2026-12-06T12:00:00.11Z') };
+	expect(worktreeHandoff(state(fraction), '', 'main')?.goal).toBe('newer');
+	const whole = { 'claude@main': h('newer', 'main', '2026-12-06T12:00:00.1Z'), 'gemini@main': h('older', 'main', '2026-12-06T12:00:00Z') };
+	expect(worktreeHandoff(state(whole), '', 'main')?.goal).toBe('newer');
+	// Insertion order does not matter.
+	const reversed = { 'gemini@main': fraction['gemini@main'], 'claude@main': fraction['claude@main'] };
+	expect(worktreeHandoff(state(reversed), '', 'main')?.goal).toBe('newer');
+	// A true tie goes to the first key in sorted order, inserted last here.
+	const tie = { 'gemini@main': h('gemini', 'main', '2026-12-06T12:00:00.5Z'), 'claude@main': h('claude', 'main', '2026-12-06T12:00:00.500Z') };
+	expect(worktreeHandoff(state(tie), '', 'main')?.goal).toBe('claude');
+	// The exact <agent>@<branch> slot still wins over a newer handoff on the branch.
+	expect(worktreeHandoff(state(fraction), 'claude', 'main')?.goal).toBe('older');
 });

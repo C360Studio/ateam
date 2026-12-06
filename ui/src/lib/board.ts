@@ -502,6 +502,24 @@ export function safeHref(url?: string): string | undefined {
 	}
 }
 
+// compareInstants orders two RFC 3339 timestamps chronologically to the nanosecond (#473 review). Go writes
+// time.Time with a variable-width fraction (".1Z", ".11Z", none), so string order is wrong and Date.parse alone keeps
+// only milliseconds: whole seconds (with the zone) go through Date.parse and the fraction is compared right-padded
+// to nine digits. A missing or unparsable timestamp sorts before every valid one.
+export function compareInstants(a?: string, b?: string): number {
+	const [secA, fracA] = splitInstant(a);
+	const [secB, fracB] = splitInstant(b);
+	if (secA !== secB) return secA < secB ? -1 : 1;
+	return fracA === fracB ? 0 : fracA < fracB ? -1 : 1;
+}
+
+function splitInstant(ts?: string): [number, string] {
+	const m = ts ? /^(.+T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/i.exec(ts) : null;
+	const sec = m ? Date.parse(m[1] + m[3]) : NaN;
+	if (!m || Number.isNaN(sec)) return [-Infinity, ''];
+	return [sec, (m[2] ?? '').padEnd(9, '0')];
+}
+
 // worktreeHandoff picks the handoff Current Ops shows for one worktree (#473, design D4): the slot keyed
 // <agent>@<branch>, else the newest handoff on that branch (ties by key order), else last_handoff on that branch
 // when the state predates the handoffs map.
@@ -519,7 +537,7 @@ export function worktreeHandoff(
 	for (const key of Object.keys(slots).sort()) {
 		const h = slots[key];
 		if (!h || h.branch !== branch) continue;
-		if (!best || (h.updated_at ?? '') > (best.updated_at ?? '')) best = h;
+		if (!best || compareInstants(h.updated_at, best.updated_at) > 0) best = h;
 	}
 	return best;
 }
