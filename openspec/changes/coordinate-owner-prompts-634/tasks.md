@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal (D1 action-first layout, D2 queue-check once per run, D3 issue-and-terminal naming). Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves the proposal (D1 action-first layout, D2 queue-check once per run, D3 issue-and-terminal naming).
 
 ## 2. Implementation
 
