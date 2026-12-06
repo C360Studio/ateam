@@ -495,7 +495,11 @@ func execTaskTool(ctx context.Context, root string, rawArgs json.RawMessage) (st
 	}
 	out, err := taskrunner.Run(ctx, root, args.Target, args.Args)
 	if err != nil {
-		return err.Error(), true
+		// Run returns the task's output beside its error; keep it so the caller sees why the task stopped.
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		return out + err.Error(), true
 	}
 	return out, false
 }

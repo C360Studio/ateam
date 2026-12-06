@@ -150,7 +150,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 #### Scenario: Reconciled bounded forge queries
 
 - **WHEN** a configured forge is synchronized or pickup/board queries request its state
-- **THEN** Synchronization SHALL reconcile the synced provider's cards into the board (dropping legacy demo cards and stale remote cards for that provider while preserving legitimate local dashboard cards, cards from the other forge, and hold reasons and decision summaries on matching card IDs), record `board_synced_at`, reject partial issue/PR failures, and permit a comment-free fallback when optional comment expansion fails. Explicit `pickup` and `board` queries SHALL attempt a bounded remote forge sync when configured (falling back to cache on failure) and surface sync timestamp and fallback status in both `pickup` and `board` responses.
+- **THEN** Synchronization SHALL reconcile the synced provider's cards into the board (dropping legacy demo cards and stale remote cards for that provider while preserving legitimate local dashboard cards, cards from the other forge, hold reasons on matching card IDs, and decision summaries only as the scenario *A decision removed from an issue leaves the cache* allows), record `board_synced_at`, reject partial issue/PR failures, and permit a comment-free fallback when optional comment expansion fails. Explicit `pickup` and `board` queries SHALL attempt a bounded remote forge sync when configured (falling back to cache on failure) and surface sync timestamp and fallback status in both `pickup` and `board` responses.
 
 #### Scenario: Worktree PR status labels and stale forge cache caveat
 
@@ -166,6 +166,19 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **THEN** synchronization SHALL list every open issue and pull request (GitHub `--state open` with a limit of 1000; Gitea `state=open`, page by page until an empty page or a page that adds no new numbers) and at most the 50 most recently updated closed ones (Gitea closed issues: the 50 newest, since the issues endpoint cannot sort), merged by number with the closed copy winning, so a worktree on an old open pull request's branch is labelled `open PR #<n>` and never `no PR`, and one on a just-merged old pull request is labelled `merged via #<n>` once GitHub's search index holds the merge (until then a sync may briefly label it `no PR`)
 - **AND** the list queries for one forge SHALL run concurrently, so the sync fits the 10s per-forge best-effort sync budget
 - **AND** the pickup summary's `synced` line names the closed-item cap
+
+#### Scenario: A merged or closed pull request with a local worktree outlives the closed cap
+
+- **WHEN** a cached `done` pull request card of the synced provider is absent from a sync (it left the 50 most recently updated closed items) and its branch is the branch of a worktree in `git worktree list` or of a handoff slot in the cache
+- **THEN** reconciliation SHALL keep that card as last observed, so the worktree keeps its `merged via #<n>` or `closed without merge (#<n>)` label and a handoff about that pull request still reads stale with `PR #<n> is closed/merged`
+- **AND** a worktree on a merged pull request's branch stays eligible for `ateam state prune` under its existing safety checks, while one on a branch closed without merge stays ineligible, with or without `--force`
+- **AND** a later sync that returns the card's ID replaces it, and a cached `done` card whose branch has neither a worktree nor a handoff slot, and every cached open card absent from the sync, are still dropped
+
+#### Scenario: A decision removed from an issue leaves the cache
+
+- **WHEN** a sync returns a card that carries no decision summary while the cached card with the same ID carries one
+- **THEN** reconciliation SHALL keep the cached summary only when the sync could not have read it: the returned card is an open issue whose comments the sync did not fully read (`comments_unread`), or a closed issue (closed issues are listed without comments)
+- **AND** otherwise it SHALL keep only the `resolved -> <column>` marker reconciliation writes when a card leaves `needs-decision`, and not even that once the returned card is in `needs-decision` again, so `ateam state queue-check` stops reporting Q3 after the decision line is removed or the label is re-added
 
 ### Requirement: Forge token roles
 
@@ -330,6 +343,12 @@ Task execution SHALL discover top-level targets in the project Taskfile and reje
 - **WHEN** a caller requests a target absent from the Taskfile
 - **THEN** execution returns an unknown-target error
 
+#### Scenario: A task run that overruns its deadline or is cancelled
+
+- **WHEN** a task run through `ateam task` or the MCP `ateam_task` call reaches its deadline or its context is cancelled while the task or a process it started is still running
+- **THEN** on Unix the whole process group of the `task` process SHALL be killed and the call SHALL return within about one second of the deadline, without waiting for a descendant that holds its output open
+- **AND** a failed run's error SHALL name the target and the failure without repeating the output, which is returned beside it: `ateam task` prints it once and the MCP `ateam_task` result carries the output followed by the error
+
 ### Requirement: Agent initialization and configuration parity
 
 Initialization SHALL write usable canonical instructions, skill adapters, hook settings, and OpenSpec scaffolding. Parity checks SHALL reject missing AGENTS imports, instruction size overflow, mismatched rule row counts, copied adapter checklists, missing native hook configuration, placeholder workflow content, and documented hook event drift.
@@ -392,7 +411,7 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 #### Scenario: Repository and dashboard behavior
 
 - **WHEN** a user manages repositories and operates the dashboard
-- **THEN** The board SHALL support persisted repository registration, a selected repository, explicit forge settings, canonical OpenSpec requirement details and Current Ops. Mutations SHALL refuse a stale repository selection; failed persistence SHALL not change registration in memory. Explicit forge removal SHALL survive refresh, while automatic detection SHALL follow origin changes. Sync SHALL address the configured target and SHALL not fall back to a different repository after failure. Current Ops SHALL distinguish the selected checkout's inspected dirty state from uninspected worktrees, and compatible checkpoint SHA abbreviations SHALL not imply drift. Dashboard loads SHALL discard superseded results and clear stale state on failure. Dialogs SHALL contain focus, support Escape, and expose submission feedback. Benchmarks SHALL run on demand.
+- **THEN** The board SHALL support persisted repository registration, a selected repository, explicit forge settings, canonical OpenSpec requirement details and Current Ops. Mutations SHALL refuse a stale repository selection; failed persistence SHALL not change registration in memory. Explicit forge removal SHALL survive refresh, while automatic detection SHALL follow origin changes. Sync SHALL address the configured target and SHALL not fall back to a different repository after failure. Current Ops SHALL distinguish the selected checkout's inspected dirty state from uninspected worktrees, and compatible checkpoint SHA abbreviations SHALL not imply drift. Dashboard loads SHALL discard superseded results and clear stale state on failure. Dialogs SHALL contain focus, support Escape, and expose submission feedback.
 
 #### Scenario: Repository selection history
 
@@ -422,6 +441,36 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **WHEN** a client reads `/api/openspec` while another worktree's branch holds an OpenSpec change on `Hold: OPEN-Q`
 - **THEN** the response lists that change once with its branch, its worktree, its `proposal.md` text and its approval state read from that worktree's files
 - **AND** the OpenSpec tab sorts changes holding on `OPEN-Q` first and links each to its branch's pull request when the synced cards hold one
+
+#### Scenario: Clearing a card's agent
+
+- **WHEN** a client moves a card with `"agent": ""`
+- **THEN** the stored card has no agent, while a move that omits `agent` keeps the stored one
+- **AND** when a move fails, the board's agent select shows the stored agent again
+
+#### Scenario: Card links accept only http(s)
+
+- **WHEN** a client creates or upserts a card whose non-empty URL lacks an `http` or `https` scheme and a host, such as `javascript:alert(1)`
+- **THEN** the write is refused (400 from `POST /api/cards`) and nothing is stored
+- **AND** the board renders a card URL as a link only when it is `http(s)`, whatever the cache already holds
+
+#### Scenario: Current Ops reads each worktree's handoff
+
+- **WHEN** the state carries per-session `handoffs` and Current Ops renders a worktree
+- **THEN** it shows the handoff keyed `<agent>@<branch>` for that worktree, else the newest one recorded on that branch
+- **AND** a worktree with no handoff shows `no handoff recorded`, never invented verification or constraints
+
+#### Scenario: Board errors read as errors
+
+- **WHEN** a sync, move, card creation, mode switch or state load answers non-2xx, or the state carries `board_sync_error`, `status_write_error` or `hold_scan_error`
+- **THEN** the board shows the server's error text as an error, or the field as a warning, not a transient notice
+- **AND** a second submit of the new-card form while the first is in flight creates no second card
+
+#### Scenario: Unsynced board and requirement links
+
+- **WHEN** the board has never synced a forge
+- **THEN** the state JSON omits `board_synced_at`, so a remote-configured worktree with no PR evidence shows `Forge merge status not synced`
+- **AND** a card links to a requirement by its ID only as a whole word, so `GH-1` does not match text naming `GH-12`
 
 ### Requirement: Accurate positioning and adoption boundaries
 
@@ -954,7 +1003,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 ### Requirement: Handoff releases only the caller's writer lease
 
-`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and names the caller by session ID or, without one, by terminal (the herdr pane rule) or client/own PID. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
+`ateam state handoff` and `ateam_state(action="handoff")` SHALL remove `.ateam/writer.json` only when the lease is live and names the caller by session ID or, without one, by terminal (the herdr pane rule) or a client/own PID recorded in this host and PID namespace. The ownership decision, the save, and the removal SHALL run under the state lock that every lease write holds. Any other lease SHALL stay byte-identical and SHALL remain the cached writer.
 
 #### Scenario: Another session's live lease survives a handoff
 
@@ -990,6 +1039,11 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 - **WHEN** no caller session id resolves, `HERDR_ENV=1`, and `writer.json` holds a live lease whose `herdr_pane_id` equals the caller's `HERDR_PANE_ID`
 - **THEN** the handoff removes `writer.json`
+
+#### Scenario: A PID from another host or PID namespace proves nothing
+
+- **WHEN** no caller session ID resolves, no terminal identity matches under the existing herdr-pane rule, and a fresh lease's PID equals the caller's client/own PID, but its host or PID namespace differs or its host is absent
+- **THEN** the handoff keeps `writer.json` byte-identical and the lease remains the cached writer, as `ateam state writer` reports it `unknown`
 
 ### Requirement: Optional external task lease display
 When `.ateam/task-lease.json` or the path in `ATEAM_TASK_LEASE_FILE` exists, pickup and session-start SHALL print one line naming its issue, holder, expiry, and source. ateam SHALL NOT write, refresh, or clear the file, and the file SHALL NOT affect the writer lease, the handoff slot, or prune. A missing file SHALL change no output. A malformed file SHALL produce one warning and SHALL NOT fail pickup or the hook.
@@ -1990,3 +2044,27 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** a pull request changes the forge detection or read-token code `ateam review gate` calls
 - **THEN** the change is under `internal/review/` and `Gate files` waits for the owner
+
+### Requirement: Approval digest covers the change's spec deltas
+
+The approval digest SHALL cover each `specs/<capability>/spec.md` under the change directory, in path order, after `proposal.md` and `design.md`, and SHALL equal the two-file digest when the change has none. `spec-check`, `spec-queue`, the `ateam/proposal` status and the board approve endpoint SHALL use it. `tasks.md` SHALL stay outside it, because the approving edit, task ticks and review rounds edit it after approval.
+
+#### Scenario: Spec delta edited after approval
+
+- **WHEN** an in-flight change's `specs/<capability>/spec.md` is edited, added or deleted after `Approved-by:` was filled with the digest
+- **THEN** `ateam state spec-check` exits 1 naming that file and the current digest, and `ateam state spec-queue` labels the change `stale approval`
+
+#### Scenario: Change without spec deltas
+
+- **WHEN** a change has no `specs/` directory
+- **THEN** its digest is the same as before this Requirement
+
+#### Scenario: Lifecycle edits after approval
+
+- **WHEN** after approval the hold is removed, tasks are ticked or appended in `tasks.md`, or the change is moved to `openspec/changes/archive/`
+- **THEN** the digest is unchanged
+
+#### Scenario: Board approval with a spec delta
+
+- **WHEN** the owner approves from the board a change with spec deltas and one of them differs at the branch head from what the board showed, or moves before the write
+- **THEN** the endpoint returns 409 and writes nothing

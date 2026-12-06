@@ -550,7 +550,8 @@ func (s *Server) handleCards(w http.ResponseWriter, r *http.Request) {
 type moveRequest struct {
 	ID     string `json:"id"`
 	Column string `json:"column"`
-	Agent  string `json:"agent,omitempty"`
+	// Agent is a pointer so an omitted field keeps the assignee and "" clears it (#473).
+	Agent *string `json:"agent,omitempty"`
 }
 
 func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {
@@ -759,6 +760,34 @@ func validBranchName(name string) bool {
 	})
 }
 
+// forgeSpecDeltas reads the spec deltas of the change directory dir (with its trailing slash) at head, keyed as
+// state.ApprovalDigest takes them, and the files themselves for the write guard (#602 D3 A). A listing or read error
+// is returned, never taken for a change without deltas, which would approve an unread delta.
+func forgeSpecDeltas(ctx context.Context, files state.ForgeFiles, head, dir string) (map[string][]byte, []state.ForgeFile, error) {
+	capabilities, err := files.Dirs(ctx, head, dir+"specs")
+	if err != nil {
+		return nil, nil, err
+	}
+	var specs map[string][]byte
+	var read []state.ForgeFile
+	for _, capability := range capabilities {
+		rel := state.SpecDeltaPath(capability)
+		f, err := files.Read(ctx, head, dir+rel)
+		if err != nil {
+			return nil, nil, err
+		}
+		if f.Missing {
+			continue // a capability directory without spec.md holds no delta
+		}
+		if specs == nil {
+			specs = map[string][]byte{}
+		}
+		specs[rel] = f.Content
+		read = append(read, f)
+	}
+	return specs, read, nil
+}
+
 // handleOpenSpecApprove writes the owner approval edit (state.ApproveEdits) on a change's branch through the forge,
 // never a local worktree (#181). The files are read at one head commit so the digest covers the bytes approved, and
 // that digest must equal the one the board showed (#464), so a worktree behind or ahead of the branch is a 409. The
@@ -841,15 +870,20 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	if !read["design.md"].Missing {
 		design = append([]byte{}, read["design.md"].Content...)
 	}
+	specs, specFiles, err := forgeSpecDeltas(ctx, files, head, dir)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	// The board shows the worktree's files from disk; Refresh re-reads the disk, so only a push or pull brings the two
 	// together.
 	const retry = "; push or pull, refresh, then approve again"
-	if got := state.ApprovalDigest(read["proposal.md"].Content, design); got != req.Digest {
+	if got := state.ApprovalDigest(read["proposal.md"].Content, design, specs); got != req.Digest {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s on %s at %s has digest sha256:%s, not the sha256:%s shown%s",
 			req.Change, req.Branch, head, got, req.Digest, retry))
 		return
 	}
-	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, login, s.now())
+	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, specs, login, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -858,8 +892,9 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		{Path: dir + "proposal.md", Content: proposal, SHA: read["proposal.md"].SHA},
 		{Path: dir + "tasks.md", Content: tasks, SHA: read["tasks.md"].SHA},
 	}
-	// The digest also covers design.md, so the write must fail if it moved too, though it is not rewritten.
-	unchanged := []state.ForgeFile{read["design.md"]}
+	// The digest also covers design.md and the spec deltas, so the write must fail if one moved, though none is
+	// rewritten.
+	unchanged := append([]state.ForgeFile{read["design.md"]}, specFiles...)
 	err = files.Write(ctx, req.Branch, head, "docs(openspec): approve "+req.Change+" via ateam serve", writes, unchanged)
 	log.Printf("openspec approve %s on %s as %s from %s: %v", req.Change, req.Branch, login, r.RemoteAddr, err)
 	if errors.Is(err, state.ErrForgeConflict) {

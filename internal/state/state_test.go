@@ -2340,3 +2340,75 @@ func TestNormalizeModeOnOffAliases(t *testing.T) {
 		t.Fatalf("legacy ultra loaded as %q, want %q", st.Mode, ModeOn)
 	}
 }
+
+// TestMergeForgeCardsDecisionHistory syncs an issue through the histories of #479 and its addendum, each step's
+// expected decision and Q3 taken from the scenario "A decision removed from an issue leaves the cache": a decision the
+// sync read wins; a removed one is dropped when the sync read the issue's comments, kept when it did not or the issue
+// is closed; a PR never keeps one; the resolved marker lasts until needs-decision returns.
+// spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
+func TestMergeForgeCardsDecisionHistory(t *testing.T) {
+	const needs = "status:needs-decision"
+	type step struct {
+		name     string
+		card     BoardCard
+		decision string
+		q3       bool
+	}
+	issue := func(col, decision string, unread bool, labels ...string) BoardCard {
+		return BoardCard{ID: "GH-1", Number: 1, Type: "issue", Column: col, Decision: decision, CommentsUnread: unread, Labels: labels, Forge: "github"}
+	}
+	pr := func(col, decision string, unread bool) BoardCard {
+		return BoardCard{ID: "GH-PR-1", Number: 1, Type: "pr", Column: col, Decision: decision, CommentsUnread: unread, Forge: "github"}
+	}
+	histories := map[string][]step{
+		"reworded decision on an open issue (#477)": {
+			{"read", issue("needs-decision", "Decision: ship it", false, needs), "Decision: ship it", true},
+			{"removed, comments read", issue("needs-decision", "", false, needs), "", false},
+		},
+		"removed while comments were unread": {
+			{"read", issue("backlog", "Decision: ship it", false), "Decision: ship it", false},
+			{"removed, comments unread", issue("backlog", "", true), "Decision: ship it", false},
+			{"removed, comments read", issue("backlog", "", false), "", false},
+		},
+		"closed issue is listed without comments": {
+			{"read", issue("backlog", "Ruling: keep", false), "Ruling: keep", false},
+			{"closed", issue("done", "", false), "Ruling: keep", false},
+		},
+		"a PR's decision comes from its body": {
+			{"read", pr("in-review", "Decision: squash", false), "Decision: squash", false},
+			{"removed, comments unread", pr("in-review", "", true), "", false},
+		},
+		"a newly read decision replaces the cached one": {
+			{"read", issue("backlog", "Decision: old", true), "Decision: old", false},
+			{"reworded", issue("backlog", "Decision: new", true), "Decision: new", false},
+		},
+		"resolved marker until needs-decision returns (addendum)": {
+			{"asked", issue("needs-decision", "", false, needs), "", false},
+			{"label removed", issue("backlog", "", false), "resolved -> backlog", false},
+			{"moved", issue("in-progress", "", false), "resolved -> backlog", false},
+			{"asked again, comments unread", issue("needs-decision", "", true, needs), "", false},
+			{"answered again", issue("backlog", "", false), "resolved -> backlog", false},
+		},
+	}
+	for name, steps := range histories {
+		t.Run(name, func(t *testing.T) {
+			var st State
+			for _, s := range steps {
+				st.MergeForgeCards([]BoardCard{s.card}, ForgeGitHub)
+				if len(st.Cards) != 1 {
+					t.Fatalf("%s: %d cards, want 1", s.name, len(st.Cards))
+				}
+				if got := st.Cards[0].Decision; got != s.decision {
+					t.Fatalf("%s: decision %q, want %q", s.name, got, s.decision)
+				}
+				q3 := false
+				for _, f := range computeQueue(st.Cards, "github", nil, DefaultQueueMaxMilestoneIssues).Findings {
+					q3 = q3 || f.Rule == QueueDecisionRecorded
+				}
+				if q3 != s.q3 {
+					t.Fatalf("%s: Q3 reported %v, want %v", s.name, q3, s.q3)
+				}
+			}
+		})
+	}
+}

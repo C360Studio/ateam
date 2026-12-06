@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -220,4 +221,79 @@ func writeFakeTask(t *testing.T, body string) {
 		t.Fatalf("prewarm %s: %v\n%s", path, err, out)
 	}
 	t.Setenv("PATH", bin)
+}
+
+const runFakeListing = `if [ "$3" = "--list-all" ]; then
+  echo '{"tasks":[{"name":"fmt","task":"fmt","desc":"Format Go code"}]}'
+  exit 0
+fi
+`
+
+// spec: openspec/specs/harness/spec.md#Requirement: Task target discovery and validation
+func TestRunKillsTaskProcessGroupAtDeadline(t *testing.T) {
+	// Correct: at the deadline Run kills task and the sleep it started, and returns about a second later.
+	// Wrong (#469): only task is killed, so Run waits for sleep's held stdout and sleep outlives the call.
+	dir := writeTaskfile(t, includesTaskfile)
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	t.Setenv("FAKE_PID", pidFile)
+	writeFakeTask(t, runFakeListing+"/bin/sleep 30 &\necho $! > \"$FAKE_PID\"\nwait\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	start := time.Now()
+	go func() {
+		out, err := Run(ctx, dir, "fmt", nil)
+		done <- result{out, err}
+	}()
+	var r result
+	select {
+	case r = <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("Run still blocked 20s after a 1.5s deadline")
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("Run returned after %v under a 1.5s deadline; it waited for the task's child", took)
+	}
+	if r.err == nil {
+		t.Fatalf("Run past its deadline returned no error, output %q", r.out)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("the fake never recorded its child: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 1 {
+		t.Fatalf("child pid %q: %v", raw, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	// The orphaned sleep is reaped by init once killed; allow a moment for that.
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("the task's child %d still runs after Run returned", pid)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Task target discovery and validation
+func TestRunErrorOmitsTaskOutput(t *testing.T) {
+	// Correct: the output is returned once, beside an error naming the target. Wrong: the error repeats the output,
+	// which the CLI then prints a second time.
+	dir := writeTaskfile(t, includesTaskfile)
+	writeFakeTask(t, runFakeListing+"echo boom-output\nexit 1\n")
+	out, err := Run(context.Background(), dir, "fmt", nil)
+	if err == nil {
+		t.Fatalf("Run of a task exiting 1 returned no error, output %q", out)
+	}
+	if out != "boom-output\n" {
+		t.Fatalf("Run output = %q, want %q", out, "boom-output\n")
+	}
+	if msg := err.Error(); msg != "task fmt failed: exit status 1" {
+		t.Fatalf("Run error = %q, want %q", msg, "task fmt failed: exit status 1")
+	}
 }
