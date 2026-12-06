@@ -1993,6 +1993,36 @@ func (st *State) SyncedAtFor(cfg ForgeConfig) time.Time {
 	return time.Time{}
 }
 
+// resolvedMarkerPrefix starts the synthetic decision reconciliation writes when a card leaves needs-decision.
+const resolvedMarkerPrefix = "resolved -> "
+
+// mergedDecision returns the decision summary a returned card keeps (#479). A decision the sync read wins. The resolved
+// marker is written when a card leaves needs-decision and kept until it returns there, so re-asking the owner clears
+// Q3. Any other cached decision is kept only when the sync could not have seen its source: an open issue whose
+// comments it did not fully read, or a closed issue, which is listed without comments. A PR's decision comes from its
+// body, which every sync reads, so a PR never keeps one.
+func mergedDecision(existing, updated BoardCard) string {
+	if updated.Decision != "" {
+		return updated.Decision
+	}
+	marker := strings.HasPrefix(existing.Decision, resolvedMarkerPrefix)
+	switch {
+	case updated.Column == "needs-decision" && marker:
+		return ""
+	case updated.Column != "needs-decision" && existing.Column == "needs-decision":
+		return resolvedMarkerPrefix + updated.Column
+	case marker:
+		return existing.Decision
+	}
+	if existing.Decision == "" || isPRCard(updated) {
+		return ""
+	}
+	if updated.CommentsUnread || updated.Column == "done" {
+		return existing.Decision
+	}
+	return ""
+}
+
 // MergeForgeCards reconciles newly fetched remote cards for provider into the board,
 // pruning legacy demo cards and stale remote cards belonging to provider while preserving
 // legitimate local dashboard cards, cards from the other forge, and local hold/decision fields.
@@ -2011,12 +2041,7 @@ func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 			if updated.HoldReason == "" && existing.HoldReason != "" {
 				updated.HoldReason = existing.HoldReason
 			}
-			if existing.Column == "needs-decision" && updated.Column != "needs-decision" && updated.Decision == "" {
-				updated.Decision = fmt.Sprintf("resolved -> %s", updated.Column)
-			}
-			if updated.Decision == "" && existing.Decision != "" {
-				updated.Decision = existing.Decision
-			}
+			updated.Decision = mergedDecision(existing, updated)
 			merged = append(merged, updated)
 			seen[existing.ID] = true
 			continue
