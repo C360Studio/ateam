@@ -1,5 +1,6 @@
 # Proposal: template-source-619
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:a67fa61700b4
 
 ## Decisions you are making by approving
 
