@@ -1,5 +1,6 @@
 # Proposal: rules-index-test-files-619
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:75ec17362df1
 
 ## Decisions you are making by approving
 
