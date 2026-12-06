@@ -3,17 +3,17 @@ Approved-by:
 
 ## Track
 
-`quick`: it adds scenarios to three existing `harness` Requirements (*Constant-time forge webhook verification and rate limiting*, *Approve an OpenSpec change from the board*, *Two-tool MCP context budget*), adds no Requirement, touches one capability, adds no command, flag, file or setting, and touches no hook or session boot path, durability or ack behaviour, gate file or `design_paths` glob (the policy sets none).
+`design`: D3 changes webhook acknowledgement behaviour (a remembered body is answered as delivered without being applied), an explicit design trigger. `design.md` covers authentication before duplicate detection, the atomic check, apply and record, success versus failed attempts, and eviction and restart. It adds scenarios to three existing `harness` Requirements and no new one.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **D1. Board request bodies are capped at 1 MiB and connections time out** (recommended). A larger JSON body to any board write gets 413; a request not read in 30 s, a response not written in 90 s (approve may wait 60 s on the forge) and an idle connection after 120 s are closed. The other option sets only the read and idle timeouts and no write timeout, so a slow forge never cuts a response but a stalled reader holds a connection forever.
-- **D2. Approve releases the board lock before it calls the forge** (recommended). Today one approval freezes every other board request for up to 60 s. Two approvals racing on one change are still safe: the forge write already refuses with 409 when a file it read has changed.
-- **D3. A replayed webhook is ignored by its body, not its delivery ID** (recommended). The delivery-ID header is not covered by the signature, so an attacker can change it; a byte-identical signed body among the last 1024 accepted ones returns `duplicate: true` and changes nothing. Older replays and replays after a restart still apply, marked as a `shortcut:` (their worst effect is a stale card until the next sync). The limiter also drops clients idle longer than its window. This lands after #647 (PR #647), which rewrites the same handler. The other option drops replay protection and does only the limiter cleanup.
-- **D4. `ateam serve` prints the address it actually bound and warns when it is not loopback** (recommended). `--addr :8420` today binds every interface but prints `127.0.0.1:8420`.
-- **D5. MCP `prompts/get` accepts only names `prompts/list` returns** (recommended). Today the name is joined into a file path unchecked.
+- **D1. Any board write or forge webhook larger than 1 MiB is refused as too large before anything changes, and slow connections are closed** (recommended). The whole body is read and checked first, so a small valid request padded past the limit is refused too, and a body holding more than one value is rejected. A connection that does not finish sending in 30 seconds, a reply not taken in 90, or an idle one after 120 is closed; that is a closed connection, not a too-large answer. The other option closes slow senders and idle connections but never a slow reader.
+- **D2. Approving a proposal from the board no longer freezes the board while it waits on the forge** (recommended). Two approvals racing on one change are still refused by the forge's own conflict check. The other option keeps the freeze with a shorter wait.
+- **D3. A webhook the board has already applied is answered as delivered and changes nothing** (recommended). Identity is the signed body, never the forge's unsigned delivery number. Only requests that pass authentication are checked or remembered; a delivery is remembered only once it has been applied, so a failed one is applied when the forge retries, and of two identical deliveries at once exactly one applies. The board remembers its last 1024 deliveries until it restarts; older or post-restart replays still apply, at worst showing a stale card until the next sync. The rate limiter also forgets clients that went quiet. This lands after PR #647. The other options answer a repeat with a failure status, which forges show as a failed delivery, or drop replay memory and keep only the limiter cleanup.
+- **D4. `ateam serve` prints the address it actually listens on and warns when other machines can reach it** (recommended). The other option fixes the printed address without the warning.
+- **D5. The MCP server serves only the prompts it lists** (recommended). Any other name is refused before a file is read. The other option cleans the name as a path, which still exposes every skill folder.
 
 ## Why
 
@@ -21,10 +21,10 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## What Changes
 
-1. A shared 1 MiB `http.MaxBytesReader` on every JSON mutation decode, 413 on overflow; `Read`/`Write`/`IdleTimeout` on the `http.Server`.
+1. One helper reads the whole body through a 1 MiB `http.MaxBytesReader` (413 on overflow) before any mutation, used by every board JSON mutation and both webhook routes; board callers then accept exactly one JSON value. `Read`/`Write`/`IdleTimeout` on the `http.Server`.
 2. `runServe` listens with `net.Listen`, prints `ln.Addr()`, warns when its IP is not loopback.
 3. Approve takes `s.mu` only to check the repository selection and load state.
-4. Limiter sweeps idle keys once per window; webhook remembers the SHA-256 of the last 1024 accepted bodies.
+4. Limiter sweeps idle keys once per window; under the handler's existing lock, webhook checks, applies and then records the SHA-256 of each successfully handled body, last 1024 kept.
 5. `prompts/get` looks the name up in `listPrompts()` first.
 
 ## Scope & Non-Goals
@@ -34,5 +34,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Definition of Done
 
-- A test per item (413 on an oversized body; bound-address print and warning; a board read served while an approval blocks on a fake forge; idle-key sweep and duplicate body; unknown prompt name), each shown able to fail by `task mutate:check` (`detection`).
+- A test per item (413 on an oversized and on a padded body, board and webhook; timeouts set; bound-address print and warning; a board read served while an approval blocks; idle-key sweep; D3 histories against a reference model per `design.md`; unknown prompt name), each shown able to fail by `task mutate:check` (`detection`).
 - `task verify`, `ateam doctor --check`, `ateam bench --selftest` (while it exists) green; change archived per the Close rule.

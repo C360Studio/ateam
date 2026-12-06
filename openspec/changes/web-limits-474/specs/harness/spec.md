@@ -56,20 +56,34 @@
 - **THEN** the matching `BoardCard` column and labels update atomically in `.ateam/state.json` under `.ateam/state.lock` and the response reports `merge_allowed` based on fail-closed OpenSpec `Hold:` scanning: `false` while any hold is active or the Hold scan has failed, when the response also carries the scan error in `hold_scan_error`
 
 
-#### Scenario: Bounded request bodies and connection timeouts
+#### Scenario: Whole request body bounded before any change
 
-- **WHEN** a JSON mutation request body exceeds 1 MiB, or a client holds a connection open without finishing its request
-- **THEN** the endpoint returns 413 and writes nothing, and the server closes a request not read within 30 seconds, a response not written within 90 seconds and an idle keep-alive connection after 120 seconds
+- **WHEN** a board JSON mutation or a `/api/webhooks/gitea` or `/api/webhooks/github` request carries a body over 1 MiB, including one valid JSON value followed by padding past the limit
+- **THEN** the server reads the whole bounded body before acting, returns 413 and changes nothing
+- **AND** a board mutation body holding more than one JSON value returns 400 and changes nothing, and a body within the limit is handled as before
+
+#### Scenario: Slow and idle connections are closed
+
+- **WHEN** a client does not finish sending its request within 30 seconds, does not take the response within 90 seconds, or leaves a keep-alive connection idle for 120 seconds
+- **THEN** the server closes the connection, which is not a 413 answer, and an unfinished request reaches no handler
 
 #### Scenario: Listen address printed as bound
 
 - **WHEN** `ateam serve --addr` names an address, including `:8420` with no host
 - **THEN** it prints the address the listener actually bound, and when that address is not loopback it prints a warning on standard error that the board is reachable from other hosts
 
-#### Scenario: Webhook limiter memory and replayed deliveries
+#### Scenario: Idle webhook clients are forgotten
 
-- **WHEN** webhook clients stop sending for longer than the rate-limit window, or a delivery whose body was already accepted is sent again
-- **THEN** the limiter drops the idle clients' entries, and a repeated body among the last 1024 accepted ones returns 200 with `duplicate: true` without updating any card
+- **WHEN** a webhook client sends nothing for longer than the rate-limit window
+- **THEN** the limiter holds no entry for it once the window has passed
+
+#### Scenario: A replayed webhook body is acknowledged without applying it
+
+- **WHEN** an authenticated webhook delivery carries a body byte-identical to one among the last 1024 deliveries this server process handled successfully
+- **THEN** it returns 200 with `duplicate: true` and neither refreshes state nor writes a card, whatever its delivery-ID or event headers say
+- **AND** a delivery refused before authentication completes (405, 429, 413, 401, 403 or 400) is neither checked nor remembered, and a delivery whose refresh or card write fails is not remembered, so its retry applies
+- **AND** of identical deliveries arriving together exactly one applies and the rest return `duplicate: true`
+- **AND** after 1024 later successful deliveries of other bodies, or after the server restarts, the same body applies again
 
 ### Requirement: Approve an OpenSpec change from the board
 
