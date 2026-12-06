@@ -169,7 +169,10 @@ it('a second card submit while the first is in flight sends no request', async (
 		return new Promise<Response>((resolve) => (release = resolve));
 	});
 	const first = poster.create({}, { title: 'once' });
-	expect(await poster.create({}, { title: 'once' })).toEqual({ status: 'busy' });
+	// Started, not awaited, so a second request fails this assertion at once rather than hanging on the fixture.
+	const second = poster.create({}, { title: 'once' });
+	expect(calls).toBe(1);
+	expect(await second).toEqual({ status: 'busy' });
 	release(new Response(JSON.stringify({ id: 'ATEAM-1', title: 'once' }), { status: 200 }));
 	expect(await first).toEqual({ status: 'ok', data: { id: 'ATEAM-1', title: 'once' } });
 	expect(calls).toBe(1);
@@ -205,11 +208,14 @@ it('a move of a card whose move is in flight is refused, so no older response la
 
 	const claude = mover.move({}, 'C-1', 'backlog', 'claude');
 	expect(published.at(-1)).toEqual(['C-1']);
-	const gemini = await mover.move({}, 'C-1', 'backlog', 'gemini');
-	expect(gemini).toEqual({ status: 'busy' });
-	// The refused second choice shows the stored agent again and posts nothing.
-	expect(settleMove(cards, 'C-1', 'agent', gemini)).toEqual({ cards, shown: 'codex' });
+	// Started, not awaited: postAction calls the fetcher synchronously, so a second request would already be recorded
+	// here, and this assertion fails at once instead of waiting on a response the fixture never releases.
+	const geminiPending = mover.move({}, 'C-1', 'backlog', 'gemini');
 	expect(bodies).toEqual([{ id: 'C-1', column: 'backlog', agent: 'claude' }]);
+	const gemini = await geminiPending;
+	expect(gemini).toEqual({ status: 'busy' });
+	// The refused second choice shows the stored agent again.
+	expect(settleMove(cards, 'C-1', 'agent', gemini)).toEqual({ cards, shown: 'codex' });
 	// Another card is not held up, and an omitted agent is sent as omitted.
 	const other = mover.move({}, 'C-2', 'in-review');
 	expect(bodies[1]).toEqual({ id: 'C-2', column: 'in-review' });
@@ -227,7 +233,10 @@ it('a move of a card whose move is in flight is refused, so no older response la
 
 	// Once settled, the card moves again: the column case of the same family.
 	const column = mover.move({}, 'C-1', 'in-review');
-	expect(await mover.move({}, 'C-1', 'done')).toEqual({ status: 'busy' });
+	expect(bodies).toHaveLength(3);
+	const donePending = mover.move({}, 'C-1', 'done');
+	expect(bodies).toHaveLength(3);
+	expect(await donePending).toEqual({ status: 'busy' });
 	expect(settleMove(cards, 'C-1', 'column', { status: 'busy' }).shown).toBe('backlog');
 	pending[2].resolve(ok({ id: 'C-1', title: 't', column: 'in-review', agent: 'codex' }));
 	const moved = settleMove(cards, 'C-1', 'column', await column);
