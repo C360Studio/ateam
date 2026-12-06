@@ -78,7 +78,7 @@ token (see [forge tokens](adoption.md#forge-tokens)); it does not fail the check
 
 | Doctor says | What to do by hand |
 | --- | --- |
-| `CLAUDE.md: missing @AGENTS.md import` | Make `CLAUDE.md` an import: a title and `@AGENTS.md`, at most 10 lines, no `##` headings or tables. Move its prose into `AGENTS.md`. |
+| `CLAUDE.md: must only import AGENTS.md` | Make `CLAUDE.md` only the import: exactly one line `@AGENTS.md`, at most one `# ` title line, otherwise blank lines. Move its prose into `AGENTS.md`. |
 | `rule section "N. ..." is in .agents/rules-index.md but missing from AGENTS.md` (or a title or row-count disagreement) | Both files need the same numbered `## N.` or `### N.` sections, with the same titles and table rows. Write your own rules and replace the shipped `.agents/rules-index.md` with their mirror. Keep `AGENTS.md` under 24,000 bytes. |
 | `.agents/protocol.md: missing "<phrase>"` | You edited the protocol. Keep these phrases: `Deliverable`, `non-goals`, `Definition of Done`, `Stop boundary`, `ateam state handoff`, `openspec/changes/archive/`. Headings are yours, but the shipped contracts and skills point agents at `## 1.` to `## 4.` and *Test-to-spec attribution*: keep those headings, or add a short mapping from those numbers to your sections. Without either, agents read your whole protocol (#371). |
 | `<file>: missing hook command for event <event>` and `missing --agent <client>` | Merge ateam's hook commands into the file next to your own (below). Doctor looks for the exact text `ateam hook --event <event> --agent <client>`. |
