@@ -148,32 +148,6 @@ export interface ForgeConfig {
 	repo?: string;
 }
 
-export interface BenchTaskResult {
-	id: string;
-	tier: string;
-	description: string;
-	ateam_loc: number;
-	gzip_bytes: number;
-	good_passed_safety: boolean;
-	bad_caught_by_gate: boolean;
-	mutant_caught: boolean;
-	passed: boolean;
-}
-
-export interface SuiteReport {
-	evaluated_tasks: number;
-	skipped_tasks: number;
-	timestamp: string;
-	selftest_passed: boolean;
-	total_tasks: number;
-	passed_tasks: number;
-	safety_pass_rate_pct: number;
-	mutation_catch_pct: number;
-	mcp_token_tax: number;
-	hook_latency_us: number;
-	tasks: BenchTaskResult[];
-}
-
 export interface TaskTarget {
 	name: string;
 	desc: string;
@@ -221,7 +195,6 @@ export interface DashboardPayload {
 		updated_at: string;
 	};
 	pickup_text: string;
-	benchmarks?: SuiteReport;
 	tasks: TaskTarget[];
 	repos?: RepoEntry[];
 	active_repo?: string;
@@ -740,7 +713,7 @@ const DOMAIN_CLUSTERS = [
 	['openspec', 'spec:queue', 'spec:check', 'spec-queue', 'spec-check'],
 	['gitea', 'dual-forge'],
 	['webhook', 'webhooks', 'hmac', 'merge-check'],
-	['benchmark', 'bench', 'mutate', 'mutation', '-overlay', 'continuity']
+	['mutate', 'mutation', '-overlay', 'continuity']
 ];
 
 function containsKeyword(text: string, kw: string): boolean {

@@ -54,7 +54,7 @@ func TestStateReadHandoffIsReadOnly(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Handoff claude@main (") || !strings.Contains(out, "Goal: Ship the #196 read path\n") {
 		t.Fatalf("read-handoff = %d, output:\n%s", code, out)
 	}
-	code, stderr := captureBenchError(t, func() int { return runState(dir, []string{"read-handoff", "gemini@main"}) })
+	code, stderr := captureStderr(t, func() int { return runState(dir, []string{"read-handoff", "gemini@main"}) })
 	if code != 1 || !strings.Contains(stderr, "existing slots: claude@main") {
 		t.Fatalf("missing slot = %d, stderr %q; want 1 listing claude@main", code, stderr)
 	}

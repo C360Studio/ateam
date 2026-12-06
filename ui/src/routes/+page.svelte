@@ -28,8 +28,7 @@
 		specPanelRows,
 		type BoardCard,
 		type DashboardPayload,
-		type OpenSpecRequirement,
-		type SuiteReport
+		type OpenSpecRequirement
 	} from '$lib/board';
 
 	let payload = $state<DashboardPayload | null>(null);
@@ -55,8 +54,6 @@
 	let filterColumn = $state('all');
 
 	let selectedOpsId = $state('');
-	let benchReport = $state<SuiteReport | null>(null);
-	let benchRunning = $state(false);
 
 	let drawerCardId = $state<string | null>(null);
 	let drawerReqId = $state<string | null>(null);
@@ -218,26 +215,6 @@
 	async function approve(change: string, branch: string, digest: string) {
 		if (await approvalRunner.approve(authHeaders(true), change, branch, digest, approvals)) {
 			flashNotice(`Approved ${change} on ${branch}; the agent pulls the commit`);
-		}
-	}
-
-	async function runBenchmarks() {
-		benchRunning = true;
-		errorMsg = '';
-		try {
-			const res = await fetch('/api/benchmarks', { headers: authHeaders(false) });
-			if (!res.ok) {
-				throw new Error(`HTTP ${res.status}`);
-			}
-			const report: SuiteReport = await res.json();
-			benchReport = report;
-			flashNotice(
-				`Benchmark self-test complete (${report.passed_tasks}/${report.evaluated_tasks} evaluated passed; ${report.skipped_tasks} skipped)`
-			);
-		} catch (err) {
-			errorMsg = err instanceof Error ? err.message : 'Failed to run benchmark self-test';
-		} finally {
-			benchRunning = false;
 		}
 	}
 
@@ -1271,43 +1248,6 @@
 							Turns the Ponytail decision-ladder reminder injected by <code>ateam hook</code> on or off. Effort is set by the OpenSpec quick/design track.
 						</span>
 					</div>
-
-					<div class="settings-section">
-						<div class="settings-row-between">
-							<span class="settings-label">Harness Diagnostics &amp; Benchmarks (`ateam bench --selftest`)</span>
-							<button
-								type="button"
-								class="btn secondary compact"
-								disabled={benchRunning}
-								onclick={runBenchmarks}
-							>
-								{benchRunning ? 'Running...' : 'Run Self-Test'}
-							</button>
-						</div>
-						<span class="settings-hint">
-							Offline verification of AST safety gates, mutation catch rate, MCP token budget, and hook latency. Triggered on-demand here or during <code>task verify</code> (never runs continuously in the background).
-						</span>
-						{#if benchReport}
-							<div class="metrics-mini">
-								<div class="metric-box">
-									<span class="metric-val">{benchReport.safety_pass_rate_pct}% / {benchReport.mutation_catch_pct}%</span>
-									<span class="metric-lbl">Safety &amp; Mutant Catch</span>
-								</div>
-								<div class="metric-box">
-									<span class="metric-val">{benchReport.mcp_token_tax} tok</span>
-									<span class="metric-lbl">MCP Schema (&lt;300)</span>
-								</div>
-								<div class="metric-box">
-									<span class="metric-val">{benchReport.hook_latency_us} µs</span>
-									<span class="metric-lbl">Hook Latency (&lt;10ms)</span>
-								</div>
-								<div class="metric-box">
-									<span class="metric-val">{benchReport.passed_tasks}/{benchReport.evaluated_tasks} PASS · {benchReport.skipped_tasks} skipped</span>
-									<span class="metric-lbl">Reference Fixtures</span>
-								</div>
-							</div>
-						{/if}
-					</div>
 				{/if}
 
 				<label>
@@ -1728,12 +1668,6 @@
 		padding-top: 0.25rem;
 		border-top: 1px solid #1e293b;
 	}
-	.settings-row-between {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 0.5rem;
-	}
 	.settings-label {
 		font-size: 0.78rem;
 		font-weight: 600;
@@ -1987,28 +1921,6 @@
 		font-size: 0.78rem;
 		color: #f1f5f9;
 		line-height: 1.35;
-	}
-	.metrics-mini {
-		display: grid;
-		grid-template-columns: repeat(2, 1fr);
-		gap: 0.5rem;
-	}
-	.metric-box {
-		background: #0b0f19;
-		border: 1px solid #1e293b;
-		border-radius: 0.4rem;
-		padding: 0.45rem 0.6rem;
-		display: flex;
-		flex-direction: column;
-	}
-	.metric-val {
-		font-size: 1rem;
-		font-weight: 800;
-		color: #38bdf8;
-	}
-	.metric-lbl {
-		font-size: 0.7rem;
-		color: #94a3b8;
 	}
 	.tabs-bar {
 		display: flex;

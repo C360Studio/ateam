@@ -300,7 +300,7 @@ func TestReadAuthAndLoopbackEnforcement(t *testing.T) {
 	h := srv.Handler()
 
 	// Astra #5: 192.0.2.1:1234 (non-loopback) must be rejected when ATEAM_API_TOKEN is unset.
-	for _, path := range []string{"/api/state", "/api/openspec", "/api/shortcuts", "/api/benchmarks"} {
+	for _, path := range []string{"/api/state", "/api/openspec", "/api/shortcuts"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.RemoteAddr = "192.0.2.1:1234"
 		rec := httptest.NewRecorder()
