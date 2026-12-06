@@ -189,7 +189,7 @@ You are a lazy senior developer. The best code is the code never written. Solve 
 5. **Readable at a glance?** Prefer flat, obvious code over clever one-liners.
 6. **Minimum complete change:** Finish every caller, test, and fixture your change touches. Mark any intentional deferral with ` + "`// shortcut: <the limit>, <when to upgrade>`" + `.
 
-Defensive code names the concrete failure it prevents and how that failure occurs. A defence that turns a transient fault into a safety action is itself a hazard and needs the same justification as a feature.
+Never cut: validation at trust boundaries, error handling that prevents data loss, context propagation, security, accessibility, or tests on non-trivial logic (branches, loops, parsers, state transitions). Defensive code names the concrete failure it prevents and how that failure occurs. A defence that turns a transient fault into a safety action is itself a hazard and needs the same justification as a feature.
 
 ## Rules and what enforces them
 
@@ -229,6 +229,17 @@ Defensive code names the concrete failure it prevents and how that failure occur
 ` + agentsMergeCheckRow + `
 ` + closeRuleRow + `
 
+` + agentsWorkflowGates
+
+// agentsWorkflowGates inlines the protocol's four workflow gates, which the shipped protocol says AGENTS.md carries.
+const agentsWorkflowGates = `## Four inline workflow gates
+
+Full protocol: ` + "`.agents/protocol.md`" + ` § 2.
+
+- **Clarify:** Before claiming work or mutating state on an ambiguous prompt, check the tree first, then confirm (1) **Deliverable**, (2) **Scope/non-goals**, (3) **Definition of Done/verification**, and (4) **Stop boundary**.
+- **Claim:** Work in a dedicated worktree at ` + "`.worktrees/<agent>-<topic>`" + ` on an agent-prefixed branch (` + "`claude/<topic>`" + `, ` + "`codex/<topic>`" + `, ` + "`gemini/<topic>`" + `, ` + "`agy/<topic>`" + `), claimed as protocol § 2 step 2 says, with an OpenSpec change under ` + "`openspec/changes/<id>/`" + ` for non-trivial work.
+- **Merge (Definition of Done):** ` + "`task verify`" + ` green on a clean tree, ` + "`ateam doctor`" + ` parity green, a not-weaker review recorded as protocol § 2 step 4 says, and Ponytail exit summary stated.
+- **Close:** Archive the completed OpenSpec change and land it as protocol § 2 step 5 says; once it has landed, remove the worktree you claimed and its branch.
 `
 
 const defaultRulesIndexMD = `# Rules Enforcement Index
@@ -479,7 +490,7 @@ From [the shared protocol](../../protocol.md), read § 1 and § 2 step 5 (Close)
 
 ## 1. Reconcile the Checkpoint
 
-Call the ` + "`ateam_state`" + ` MCP tool (` + "`{\"action\": \"handoff\", ...}`" + `) or run ` + "`ateam state handoff`" + ` with the 5 semantic fields:
+Call the ` + "`ateam_state`" + ` MCP tool (` + "`{\"action\": \"handoff\", ...}`" + `, with ` + "`\"dir\": \"<worktree root>\"`" + ` when you work in a claimed worktree, so the handoff lands in its slot and on its PR) or run ` + "`ateam state handoff`" + ` in your checkout with the 5 semantic fields:
 
 - ` + "`goal`" + `: PR/issue and the authorized outcome
 - ` + "`addresses`" + `: PR, worktree, branch, checkpoint SHA, and evidence locations
@@ -489,17 +500,21 @@ Call the ` + "`ateam_state`" + ` MCP tool (` + "`{\"action\": \"handoff\", ...}`
 
 Pass ` + "`post`" + ` explicitly over MCP: ` + "`post:false`" + ` saves a local-only checkpoint, and ` + "`post:true`" + ` posts it as a PR comment when posting is authorized. An omitted ` + "`post`" + ` posts. The CLI posts unless given ` + "`--no-post`" + `. To correct a handoff, run it again: the new comment supersedes the last one, and the newest comment and the local record are what pickup and a coordinator read. ` + "`--no-post`" + ` (` + "`post:false`" + `) is for a local-only checkpoint, never a correction, since the pull request would keep the wrong text.
 
+` + "`ateam`" + ` automatically attaches the deterministic git snapshot (` + "`branch`" + `, ` + "`HEAD`" + ` SHA, dirty status, worktree list, active ` + "`Hold:`" + ` lines, and ` + "`// shortcut:`" + ` locations) so the next session can detect any drift.
+
 ## 2. Return the 5-Field Pickup Prompt
 
-Output the canonical 5-field block and instruct the next session to run ` + "`/pickup`" + ` (` + "`ateam state pickup`" + `):
+Output the canonical 5-field block in the conversation (and post to the draft PR when transferring across sessions):
 
 ` + "```text" + `
-Goal: <PR/issue in hand and authorized outcome; milestone order lives in the forge (` + "`" + `ateam state next` + "`" + `), not here>
+Goal: <PR/issue in hand and authorized outcome; milestone order lives in the forge (` + "`ateam state next`" + `), not here>
 Addresses: <PR, worktree, branch, checkpoint SHA, evidence locations>
 Constraints: <Decision/hold pointers, local access limits, ownership transfer status>
 Done when: <Acceptance criteria and remaining boundary>
 Checks to run: <Reconciliation commands and remaining validation>
 ` + "```" + `
+
+End by instructing the next session to run ` + "`/pickup`" + ` (` + "`ateam state pickup`" + `).
 
 At a code PR's ready-for-review under the review policy's ` + "`review_launch: manual`" + ` (the default), this handoff is the stop: name the PR and the reviewer runs ` + "`ateam review request <n>`" + ` prints in ` + "`Done when`" + `, so a person or a scheduled workflow can start the reviewer.
 ` + "\n" + t3CardParagraph("Handoff", "t3-card.html"),
@@ -516,15 +531,31 @@ From [the shared protocol](../../protocol.md), read § 1 and § 2 steps 1–2 (C
 
 ## 1. Locate and Measure
 
-Prefer calling the ` + "`ateam_state`" + ` MCP tool (` + "`{\"action\": \"pickup\"}`" + `) or running ` + "`ateam state pickup`" + ` to inspect current branch, ` + "`HEAD`" + ` SHA, dirty status, worktrees, active ` + "`Hold:`" + ` items, ` + "`// shortcut:`" + ` debt, and any drift since the last handoff checkpoint SHA.
+Prefer calling the ` + "`ateam_state`" + ` MCP tool (` + "`{\"action\": \"pickup\"}`" + `, adding ` + "`\"dir\": \"<worktree root>\"`" + ` when you work in a claimed worktree, since the server runs where the client started) or running ` + "`ateam state pickup`" + ` in your checkout, which inspects:
+
+- Current branch, ` + "`HEAD`" + ` SHA, dirty status, upstream divergence, and ` + "`git worktree list`" + `
+- Active GitHub/Gitea issues (` + "`type:epic`" + `, ` + "`status:needs-decision`" + `, ` + "`status:blocked`" + `, ` + "`class:flake`" + `) and draft PR claims (` + "`claude/*`" + `, ` + "`codex/*`" + `, ` + "`gemini/*`" + `, ` + "`agy/*`" + `)
+- Unticked ` + "`Hold:`" + ` items across Markdown checklists and active ` + "`// shortcut:`" + ` debt comments
+- The most recent 5-field handoff checkpoint in ` + "`.ateam/state.json`" + ` (and any git drift since that checkpoint SHA)
+
+Do not automatically checkout, rebase, reset, stash, or clean uncommitted work to make reality match an older handoff.
 
 ## 2. Verify Write Ownership
 
-Confirm the previous writer has handed off or stopped before mutating files in an existing worktree. For unclaimed work, follow the Claim gate in [protocol.md](../../protocol.md).
+A draft PR claim or branch prefix (` + "`claude/`" + `, ` + "`codex/`" + `, ` + "`gemini/`" + `, ` + "`agy/`" + `) identifies who claimed the branch, not whether another session is still writing. Confirm the previous writer has handed off or stopped before mutating files in an existing worktree. For unclaimed work, follow the Claim gate in [protocol.md](../../protocol.md).
+
+Inside the herdr app (` + "`HC_TERMINAL_ID`" + ` set), the writer lease and the different-writer warning name the hc terminal (` + "`hc terminal <id>`" + `); check that terminal (` + "`hc get <id>`" + `) before assuming the writer stopped. Inside a herdr CLI pane (` + "`HERDR_ENV=1`" + `) they name the pane (` + "`herdr pane <id>`" + `); check it with ` + "`herdr pane get <id>`" + `. Claim new work with ` + "`git worktree add --no-track`" + ` into ` + "`.worktrees/<agent>-<topic>`" + ` (protocol § 2 Claim); ` + "`git worktree list`" + ` stays the source of truth.
 
 ## 3. Reconcile and Continue
 
-Report verified worktree/branch/HEAD SHA, active holds/drift, write ownership status, and the next authorized step under the Ponytail decision ladder: continue the unit a handoff names as in hand, else take the issue ` + "`ateam state next`" + ` names (the pickup line's ` + "`next=`" + `), never an order recalled from a handoff.
+Report in one concise block:
+
+1. **Verified worktree, branch, and ` + "`HEAD`" + ` SHA** (plus any uncommitted or unpushed delta)
+2. **Active holds, blockers, or drift** since the last handoff SHA
+3. **Write ownership status** and usable verification evidence
+4. **Next authorized step** under the Ponytail decision ladder: continue the unit a handoff names as in hand, else take the issue ` + "`ateam state next`" + ` names (the pickup line's ` + "`next=`" + `), never an order recalled from a handoff
+
+Continue directly into the next authorized step when no blocking hold or unclarified scope boundary applies.
 ` + "\n" + t3CardParagraph("Pickup", "../handoff/t3-card.html"),
 	"ponytail": `---
 name: ponytail
