@@ -13,6 +13,11 @@
 - [x] 2.5 Promote the spec delta into `openspec/specs/harness/spec.md`; "eight" → "nine" in `README.md:78`, `docs/brownfield.md:41,129`, `docs/adoption.md:31`; list `cleanup` in `.agents/README.md` and `docs/daily-use.md`; note the `--force` change in protocol § 2 step 5's prune sentence. Accept: `task spec:check`, `task test:spec` green.
 - [x] 2.6 Evidence: quote on the PR a live `ateam state prune --dry-run --force --agent claude` from this repository's root (no removal); `task verify` and `ateam doctor --check` green. Gate files: this change will touch none.
 
+## 2R. Review round 1 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/670#issuecomment-7464096683)
+
+- [x] 2.7 P1: `writeApproveLine` (`internal/state/prune.go`) single-quotes `--agent` and every `--only` argument with the repository's POSIX convention (moved from `internal/bootstrap` as `state.ShellQuote`), for normal and forced previews; the skill says the command follows the `approve: ` label and the refusal fallback prints `! <command>`. Accept: `TestApproveLineSurvivesTheShell` runs each git-legal payload ($(), backticks, $ expansion, quotes, `;`, `&&`, `|`) alone and together through `sh` with an argv-only stub, asserting literal argv and no files written; `task mutate:check` removing the `--only` quoting reports `detection` on the side-effect assertion.
+- [ ] 2.8 Remove the blank line at the end of `specs/harness/spec.md` and add the quoting clause to its approve-line scenario in the archive commit: editing the spec delta before then stales the judged approval at sha256:b15b18f3ffb4 and fails `task spec:check`. The promoted `openspec/specs/harness/spec.md` carries the clause now.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.

@@ -952,7 +952,7 @@ Pickup SHALL show an attributed, bounded goal preview for every other handoff sl
 
 - **WHEN** `--dry-run` is passed
 - **THEN** the same lines are printed with `would remove` in place of `removed`, and no worktree, branch, or remote ref changes
-- **AND** when any line reads `would remove`, a last line `approve: ateam state prune --agent <agent> [--force] --only <name>@<head> ...` names each of them with its full head sha, `--force` only when it was passed
+- **AND** when any line reads `would remove`, a last line `approve: ateam state prune --agent '<agent>' [--force] --only '<name>@<head>' ...` names each of them with its full head sha, `--force` only when it was passed; after the `approve: ` label it is one POSIX shell command whose `--agent` and `--only` arguments are single-quoted (an embedded `'` written `'\''`), so a branch name's `$`, backticks, quotes or command separators reach `ateam` as literal text
 - **AND WHEN** pickup renders a worktree the same check would remove for the current agent, its line ends with `, prune candidate)`
 
 #### Scenario: A finished worktree another session occupies is kept

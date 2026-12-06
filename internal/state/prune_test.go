@@ -617,7 +617,7 @@ func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 					if tc.force {
 						flag = " --force"
 					}
-					wantOut = "kept main: default branch\n" + verb + name + ": " + wantReason + "\napprove: ateam state prune --agent claude" + flag + " --only " + name + "@" + full + "\n"
+					wantOut = "kept main: default branch\n" + verb + name + ": " + wantReason + "\napprove: ateam state prune --agent 'claude'" + flag + " --only '" + name + "@" + full + "'\n"
 				}
 				if (tc.prefix && !wantRemove && !strings.HasPrefix(out.String(), strings.TrimSuffix(wantOut, "\n"))) || (!(tc.prefix && !wantRemove) && out.String() != wantOut) {
 					t.Fatalf("dry run printed %q, want %q", out.String(), wantOut)
@@ -1013,7 +1013,7 @@ func TestPruneOnlyRemovesTheApprovedPreview(t *testing.T) {
 	if Prune(ctx, root, refresh(false), "claude", true, false, nil, &preview) {
 		t.Fatalf("dry run failed:\n%s", preview.String())
 	}
-	wantApprove := "approve: ateam state prune --agent claude --only claude/approved@" + heads["approved"] + " --only claude/moved@" + heads["moved"] + " --only claude/unnamed@" + heads["unnamed"] + "\n"
+	wantApprove := "approve: ateam state prune --agent 'claude' --only 'claude/approved@" + heads["approved"] + "' --only 'claude/moved@" + heads["moved"] + "' --only 'claude/unnamed@" + heads["unnamed"] + "'\n"
 	for _, want := range []string{"kept claude/later: open PR #4\n", "kept claude/elsewhere: lease stale (past ttl); session unverified\n", wantApprove} {
 		if !strings.Contains(preview.String(), want) {
 			t.Fatalf("dry run missing %q:\n%s", want, preview.String())
@@ -1049,5 +1049,73 @@ func TestPruneOnlyRemovesTheApprovedPreview(t *testing.T) {
 		if _, err := os.Stat(wtPath(name)); (err == nil) != want {
 			t.Fatalf("worktree %s exists=%v, want %v:\n%s", name, err == nil, want, out.String())
 		}
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
+// spec: openspec/specs/harness/spec.md#Requirement: Clean-up skill
+func TestApproveLineSurvivesTheShell(t *testing.T) {
+	// #620 review: the cleanup skill and its host-refusal fallback run the command after "approve: " in a shell,
+	// and git allows $, backticks, quotes and command separators in a branch name. Each name must reach ateam as
+	// one literal argument, and nothing in it may run.
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	names := []string{
+		"claude/topic",
+		// Git refuses spaces, so each payload writes its marker file with a bare redirection.
+		"claude/$(>pwned-subst)",
+		"claude/`>pwned-backtick`",
+		"claude/$HOME-and-${PATH}",
+		"claude/it's-quoted",
+		`claude/say-"hi"`,
+		"claude/a;>pwned-semicolon",
+		"claude/a&&>pwned-and|>pwned-pipe",
+		"claude/'$(>pwned-in-quotes)'",
+		"claude-review-pr-6",
+	}
+	for _, name := range names {
+		if out, err := exec.Command("git", "check-ref-format", "--branch", name).CombinedOutput(); err != nil {
+			t.Fatalf("fixture %q is not a git-legal branch name, so it proves nothing: %s", name, out)
+		}
+	}
+	run := func(t *testing.T, force bool, names ...string) {
+		t.Helper()
+		items := make([]string, len(names))
+		want := []string{"state", "prune", "--agent", "claude"}
+		if force {
+			want = append(want, "--force")
+		}
+		for i, name := range names {
+			items[i] = name + "@" + sha
+			want = append(want, "--only", name+"@"+sha)
+		}
+		var buf bytes.Buffer
+		writeApproveLine(&buf, "claude", force, items)
+		line := strings.TrimSuffix(buf.String(), "\n")
+		command, ok := strings.CutPrefix(line, "approve: ")
+		if !ok || strings.Contains(command, "\n") {
+			t.Fatalf("approve line %q is not one command after the label", line)
+		}
+		// An argv-only stub stands in for ateam: it prints each argument on its own line and does nothing else.
+		dir := t.TempDir()
+		cmd := exec.Command("sh", "-c", `ateam() { for a in "$@"; do printf '%s\n' "$a"; done; }; `+command)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 0 {
+			t.Fatalf("the command had side effects in %s: %v %v\ncommand: %s", dir, entries, readErr, command)
+		}
+		if err != nil {
+			t.Fatalf("shell failed: %v\n%s\ncommand: %s", err, out, command)
+		}
+		got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+			t.Fatalf("argv after the shell\n got %q\nwant %q\ncommand: %s", got, want, command)
+		}
+	}
+	for _, force := range []bool{false, true} {
+		// Each name alone, so one payload's quoting cannot mask another's, then all of them in one line.
+		for _, name := range names {
+			t.Run(fmt.Sprintf("force=%v/%s", force, name), func(t *testing.T) { run(t, force, name) })
+		}
+		t.Run(fmt.Sprintf("force=%v/all", force), func(t *testing.T) { run(t, force, names...) })
 	}
 }

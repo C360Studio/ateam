@@ -1063,7 +1063,7 @@ func staleBinaryAdvice(root, binPath string) string {
 	}
 	if fi, err := os.Lstat(binPath); err == nil && fi.Mode()&os.ModeSymlink == 0 && filepath.Base(filepath.Dir(binPath)) == "bin" {
 		if checkout := filepath.Dir(filepath.Dir(binPath)); IsAteamCheckout(checkout) {
-			return fmt.Sprintf("rebuild %s in its checkout: (cd %s && task build)", binPath, shellQuote(checkout))
+			return fmt.Sprintf("rebuild %s in its checkout: (cd %s && task build)", binPath, state.ShellQuote(checkout))
 		}
 	}
 	checkout := mainCheckout(root)
@@ -1074,8 +1074,8 @@ func staleBinaryAdvice(root, binPath string) string {
 		}
 		return fmt.Sprintf("replace %s with a current ateam build", binPath)
 	}
-	advice := fmt.Sprintf("replace %s: (cd %s && task build) && ln -sf %s %s", binPath, shellQuote(checkout),
-		shellQuote(filepath.Join(checkout, "bin", "ateam")), shellQuote(binPath))
+	advice := fmt.Sprintf("replace %s: (cd %s && task build) && ln -sf %s %s", binPath, state.ShellQuote(checkout),
+		state.ShellQuote(filepath.Join(checkout, "bin", "ateam")), state.ShellQuote(binPath))
 	if install := goInstallTo(checkout, binPath); install != "" {
 		advice += ", or " + install
 	}
@@ -1088,12 +1088,7 @@ func goInstallTo(checkout, binPath string) string {
 	if filepath.Base(binPath) != "ateam" {
 		return ""
 	}
-	return fmt.Sprintf("(cd %s && GOBIN=%s go install ./cmd/ateam)", shellQuote(checkout), shellQuote(filepath.Dir(binPath)))
-}
-
-// shellQuote single-quotes s for a POSIX shell, so $, backticks, and spaces in a path stay literal.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return fmt.Sprintf("(cd %s && GOBIN=%s go install ./cmd/ateam)", state.ShellQuote(checkout), state.ShellQuote(filepath.Dir(binPath)))
 }
 
 // mainCheckout returns root when it is a main checkout (or not a git checkout), the main checkout of a

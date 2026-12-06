@@ -463,7 +463,7 @@ From the repository root, run ` + "`" + `ateam state sync` + "`" + `, then ` + "
 
 ## 2. Preview Once
 
-For each prefix, run ` + "`" + `ateam state prune --dry-run --force --agent <agent>` + "`" + ` and keep its output unchanged. ` + "`" + `--force` + "`" + ` here only adds what the override would lift (a finished coordinator worktree, a handoff under 30 minutes, a lease whose process exited minutes ago), each marked ` + "`" + `would remove (forced)` + "`" + `; every other keep reason still holds. Each output that would remove anything ends with one ` + "`" + `approve:` + "`" + ` line naming those worktrees and their full commit shas.
+For each prefix, run ` + "`" + `ateam state prune --dry-run --force --agent <agent>` + "`" + ` and keep its output unchanged. ` + "`" + `--force` + "`" + ` here only adds what the override would lift (a finished coordinator worktree, a handoff under 30 minutes, a lease whose process exited minutes ago), each marked ` + "`" + `would remove (forced)` + "`" + `; every other keep reason still holds. Each output that would remove anything ends with one ` + "`" + `approve:` + "`" + ` line: the label ` + "`" + `approve: ` + "`" + ` followed by one shell command naming those worktrees and their full commit shas, each argument single-quoted so nothing in a branch name runs.
 
 ## 3. Record the Sessions Before Removal
 
@@ -475,7 +475,7 @@ Show the owner, in one message: every ` + "`" + `would remove` + "`" + ` line, w
 
 ## 5. Run the Approved Lines
 
-On the owner's yes, run each ` + "`" + `approve:` + "`" + ` line verbatim from the repository root, and nothing else. Prune removes only the worktrees it names at the shas it names: one that moved since the preview is kept as ` + "`" + `moved since preview` + "`" + `, and one that became removable since is kept as ` + "`" + `not in the approved preview` + "`" + `, which needs a new preview (step 2) and a new yes. When your host refuses an ` + "`" + `approve:` + "`" + ` line, do not retry it, rephrase it or remove anything another way: print each remaining line for the owner as ` + "`" + `! <line>` + "`" + `, so they can run it in this session, and stop.
+On the owner's yes, run the command after each ` + "`" + `approve: ` + "`" + ` label verbatim from the repository root, quotes included, and nothing else. Prune removes only the worktrees it names at the shas it names: one that moved since the preview is kept as ` + "`" + `moved since preview` + "`" + `, and one that became removable since is kept as ` + "`" + `not in the approved preview` + "`" + `, which needs a new preview (step 2) and a new yes. When your host refuses one of them, do not retry it, rephrase it or remove anything another way: print each remaining command, without its label, for the owner as ` + "`" + `! <command>` + "`" + `, so they can run it in this session, and stop.
 
 ## 6. Report
 

@@ -37,10 +37,10 @@ func TestInitShipsCleanupAsCanonical(t *testing.T) {
 	// Literals from the approved design (cleanup-skill-620, D2-D4) and the Requirement.
 	for _, s := range []string{
 		"`ateam state prune --dry-run --force --agent <agent>`",
-		"run each `approve:` line verbatim",
+		"run the command after each `approve: ` label verbatim from the repository root, quotes included",
 		"Never run `git worktree remove`, `git branch -D`, `git push --delete`",
 		"do not retry it, rephrase it or remove anything another way",
-		"`! <line>`",
+		"`! <command>`",
 		"Removal deletes each worktree's records, so read them first.",
 		"Call a session `ended` only when `state` is `stale` with reason `pid exited`; call every other one `unverified`",
 		"close none yourself",

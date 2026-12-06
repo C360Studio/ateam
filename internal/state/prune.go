@@ -324,19 +324,27 @@ func approvedHead(ctx context.Context, root string, wt Worktree, name string, on
 	return head, "", nil
 }
 
-// writeApproveLine prints the command that removes exactly the worktrees a dry run listed, at their full heads.
+// writeApproveLine prints, after the "approve: " label, the shell command that removes exactly the worktrees a
+// dry run listed, at their full heads. The cleanup skill and its host-refusal fallback run that command in a
+// shell, and git allows $, backticks, quotes and ; in a branch name, so every dynamic argument is single-quoted:
+// unquoted, claude/$(whoami) would run whoami and change the approved name (#620 review).
 func writeApproveLine(w io.Writer, agent string, force bool, items []string) {
 	if len(items) == 0 {
 		return
 	}
-	line := "approve: ateam state prune --agent " + agent
+	line := "approve: ateam state prune --agent " + ShellQuote(agent)
 	if force {
 		line += " --force"
 	}
 	for _, item := range items {
-		line += " --only " + item
+		line += " --only " + ShellQuote(item)
 	}
 	fmt.Fprintln(w, line)
+}
+
+// ShellQuote single-quotes s for a POSIX shell, so $, backticks, quotes, separators and spaces stay literal.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func gitCombined(ctx context.Context, dir string, args ...string) (string, error) {
