@@ -87,6 +87,9 @@ Run these in the repository you want agents to work in. A repository that alread
        desc: Run every check a pull request must pass
        cmds:
          - go test ./...   # replace with your project's own checks
+         - ateam state spec-check
+         - ateam test-spec
+         - ateam doctor --check
    ```
 
 3. **Check the setup.** It exits 1 on a violation, and warnings never fail it. It checks local files and settings, not that each agent CLI loads them or that your `verify` target is meaningful.
