@@ -19,7 +19,7 @@ Limits and scanner details: [feature and language boundaries](docs/adoption.md#f
 
 ## What you get
 
-- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for all four agent CLIs ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
+- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for the agent CLIs that have the setting (Claude Code, Codex CLI and Gemini CLI; Antigravity has none) ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
 - **Session continuity.** `ateam state pickup` and `ateam state handoff` reconcile live git worktrees, writer leases, GitHub or Gitea issues and draft PRs, `Hold:` blockers in OpenSpec tasks, and `// shortcut:` debt markers. Pickup also names the next issue in milestone order (`next=`) and counts queue drift (`queue=`).
 - **Right-sized planning.** [OpenSpec](https://github.com/Fission-AI/OpenSpec) changes take a `quick` or `design` track, trivial edits skip them, and one owner `Approved-by:` checkpoint gates the code.
 - **Guardrails.** Ponytail, a "smallest complete change" decision ladder, as an `on` or `off` mode; non-destructive Go mutation checks (`ateam mutate`); test-to-spec attribution (`ateam test-spec`); and commit-bound review gates that need a reviewer not weaker than the implementer (`ateam review`).
@@ -34,8 +34,8 @@ Ponytail modes change injected guidance, not model settings or agent compliance.
 Go alone installs a tagged release; no clone, Node, or Task is needed:
 
 ```bash
-go install github.com/c360studio/ateam/cmd/ateam@v0.4.11
-ateam version   # ateam v0.4.11 (module)
+go install github.com/c360studio/ateam/cmd/ateam@v0.4.15
+ateam version   # ateam v0.4.15 (module)
 ```
 
 `(module)` marks a `go install` of a tag. Such a binary has every command and hook, but its embedded board UI is empty, so `ateam serve` serves only the JSON API; build from source for the board. GitHub releases carry no prebuilt binaries. To pin one release per repository, point hooks at a repository-local binary, or start sessions below the checkout root, read [pinning a release](docs/adoption.md#pinning-a-release-per-repository).
@@ -169,7 +169,7 @@ Targets you will use most: `task verify` (all gates on a clean tree), `task buil
 
 ```text
 ├── AGENTS.md, CLAUDE.md       # Canonical instructions; CLAUDE.md imports @AGENTS.md
-├── .agents/                   # README, protocol, rules-index, skills/ (7), contracts/ (5), hooks.json,
+├── .agents/                   # README, protocol, rules-index, skills/ (8), contracts/ (5), hooks.json,
 │                              #   plugins/ateam/ (Antigravity); this repo also has hosts/, review-policy.json
 ├── .claude/ .codex/ .gemini/  # Hook, MCP, and compaction settings and thin skill adapters
 ├── .mcp.json                  # Claude Code MCP registration
