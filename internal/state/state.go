@@ -753,14 +753,15 @@ func isCallerActiveWriterLease(lease *WriterLease, callerSessionID string) bool 
 		return true
 	}
 	if lease.PID > 0 {
-		return lease.PID == ResolveClientPID() || lease.PID == os.Getpid()
+		// A PID names the caller only in the host and PID namespace that recorded it (#470), as classifyWriterLease reads it.
+		return leaseElsewhere(lease) == "" && (lease.PID == ResolveClientPID() || lease.PID == os.Getpid())
 	}
 	return leaseSession == ""
 }
 
 // ownsWriterLease reports whether a handoff by callerSessionID may release lease (#265). The lease must be the
 // caller's live lease and name the caller positively: an equal non-empty session, or, without a caller session,
-// the caller's terminal (isCallerTerminal) or the client/own PID. A lease carrying no identity is never the caller's to release.
+// the caller's terminal (isCallerTerminal) or the client/own PID recorded here (leaseElsewhere). A lease carrying no identity is never the caller's to release.
 func ownsWriterLease(lease *WriterLease, callerSessionID string) bool {
 	if !isCallerActiveWriterLease(lease, callerSessionID) {
 		return false
