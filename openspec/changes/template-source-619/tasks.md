@@ -23,6 +23,8 @@
   - Go source total 141,381 -> 69,335.
 
   Test lines: −47 copy-equality lines, +78 for the two new tests. Generated checks: not used. The input is a fixed list of twelve files, covered by the literal path list and a byte-for-byte init diff under both record policies.
+- [x] 2.5 Merge `main` after #670 (cleanup skill). Accept: init output stays byte-identical, and `cleanup` joins the embed if its shipped copy equals the repository file (`design.md` Risks).
+  Evidence at `33c9ebe`: `cleanup` shipped byte-identical to `.agents/skills/cleanup/SKILL.md` at `origin/main` a626311 (the base binary's init output compared with the repository file), so it is embedded, making 13 files. `cleanup_test.go`'s shipped==repo comparison was removed (−8 lines) and its instruction assertions kept. `ateam init` from a base binary built at `origin/main` and from the head binary: `diff -r` over 101 files, default and `review_record: aip` policies, shows no difference. `task verify` exit 0; `ateam doctor --check` exit 0. Go source vs the new base: 146,590 -> 69,796 bytes.
 
 ## 3. Close
 
