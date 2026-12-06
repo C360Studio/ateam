@@ -282,7 +282,7 @@ agy also asks once per directory it starts in whether you trust it: the reposito
 
 ## Tips: a quieter, less blocked interactive agy
 
-ATeam does not write agy's own settings: they are per user, in `~/.gemini/antigravity-cli/settings.json`, and they decide what a session may run (see *What the host governs*). These are settings you can choose for an interactive session. They were checked against agy 1.5.23 and draw on [this post](https://wezzard.com/post/2026/11/making-antigravity-cli-usable-7276/), written for 1.5.10. Back up the file first, and keep any keys you already have, such as `model` and `trustedWorkspaces`:
+ATeam does not write agy's own settings: they are per user, in `~/.gemini/antigravity-cli/settings.json`, and they decide what a session may run (see [What the host governs](#what-the-host-governs)). These are settings you can choose for an interactive session. They were checked against agy 1.5.23 and draw on [this post](https://wezzard.com/post/2026/11/making-antigravity-cli-usable-7276/), written for 1.5.10. Back up the file first, and keep any keys you already have, such as `model` and `trustedWorkspaces`:
 
 ```json
 {

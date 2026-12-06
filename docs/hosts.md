@@ -1,6 +1,6 @@
 # Host guide
 
-How ateam runs under the herdr app and CLI, T3 Code, Enjoy and a plain terminal. The opt-in for unattended agy runs is in [the adoption guide](adoption.md#unattended-agy-runs-started-by-a-coordinator-opt-in).
+How ateam runs under the herdr app and CLI, T3 Code, Enjoy and a plain terminal. The opt-in for unattended agy runs, and tips for a quieter interactive agy session, are in the adoption guide: [Unattended agy runs](adoption.md#unattended-agy-runs-started-by-a-coordinator-opt-in) and [Tips](adoption.md#tips-a-quieter-less-blocked-interactive-agy).
 
 ## Optional herdr adapter
 
