@@ -53,7 +53,7 @@ Drafted by claude (opus, medium), following the read-only design skill, from #60
 
 Release note line: "The approval digest now covers a change's `specs/*/spec.md`; approvals on in-flight changes with spec deltas turn stale and need the owner's line again at the digest `spec-queue` prints."
 
-This change carries a spec delta, so the approval given at today's two-file digest turns stale at task 2.1's commit; task 2.8 asks the owner for the line again at the digest `spec-queue` then prints, before ready-for-review.
+This change carries a spec delta, so the approval given at today's two-file digest turns stale at task 2.1's commit; task 2.7 asks the owner for the line again at the digest `spec-queue` then prints, before ready-for-review.
 
 ## Open Questions
 
