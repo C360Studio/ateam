@@ -145,7 +145,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 
 | Command | What it does |
 | --- | --- |
-| `ateam init [--force] [--github\|--gitea]` | Create missing harness files; `--force` backs up replaced documents first |
+| `ateam init [--force] [--github\|--gitea]` | Create missing harness files; `--force` backs up each differing file it replaces first |
 | `ateam doctor [--check]` | Check file parity, the under-300-token MCP schema, hook latency, and a `verify` target in `Taskfile.yml` |
 | `ateam version [--json]` | Release and build commit; `--json` adds a capabilities list |
 | `ateam state pickup [--agent A --session S]` | Reconcile live git, worktrees, forge, and holds with the last handoff; prints `next=`, `queue=`, `since-review=` |

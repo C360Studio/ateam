@@ -45,16 +45,6 @@ type InitResult struct {
 	BackedUp []string
 }
 
-// Adopters write these by hand, so --force keeps a copy before replacing them.
-func isHarnessDocument(rel string) bool {
-	switch rel {
-	case "AGENTS.md", "CLAUDE.md", ".agents/protocol.md", ".agents/rules-index.md":
-		return true
-	default:
-		return false
-	}
-}
-
 // InitRepo idempotently scaffolds universal skills, hooks, MCP configs, and OpenSpec into root.
 func InitRepo(ctx context.Context, root string, opts Options) (InitResult, error) {
 	res := InitResult{BackedUp: []string{}}
@@ -68,13 +58,15 @@ func InitRepo(ctx context.Context, root string, opts Options) (InitResult, error
 		return res, err
 	}
 	if opts.Force {
-		// Back up every harness document before writing any file, so nothing is
-		// truncated unless every backup succeeded.
+		// Back up every file --force will replace before writing any, so nothing
+		// is truncated unless every backup succeeded. Adopters edit contracts,
+		// skills and openspec/config.yaml as well as AGENTS.md (#615); client
+		// configs are never replaced, so they need no copy.
 		for rel, content := range files {
-			if !isHarnessDocument(rel) {
+			if isClientConfig(rel) {
 				continue
 			}
-			backup, err := backupHarnessDocument(filepath.Join(root, filepath.FromSlash(rel)), rel, content, stamp)
+			backup, err := backupReplacedFile(filepath.Join(root, filepath.FromSlash(rel)), rel, content, stamp)
 			if backup != "" {
 				res.BackedUp = append(res.BackedUp, backup)
 			}
@@ -144,13 +136,13 @@ func InitRepo(ctx context.Context, root string, opts Options) (InitResult, error
 	return res, nil
 }
 
-// backupHarnessDocument copies abs to <rel>.ateam-backup-<stamp> when it exists
+// backupReplacedFile copies abs to <rel>.ateam-backup-<stamp> when it exists
 // and differs from the template, returning the backup's relative path. The copy
 // and its directory entry are synced before the caller truncates abs. O_EXCL
 // refuses to clobber an earlier backup: a collision fails init rather than
 // picking another name. A partly written backup is removed; a complete backup
 // whose directory sync fails is still returned with the error.
-func backupHarnessDocument(abs, rel, template, stamp string) (string, error) {
+func backupReplacedFile(abs, rel, template, stamp string) (string, error) {
 	existing, err := os.ReadFile(abs)
 	if os.IsNotExist(err) {
 		return "", nil
@@ -206,11 +198,20 @@ func syncDir(dir string) error {
 
 func ensureGitignore(root string) error {
 	p := filepath.Join(root, ".gitignore")
-	existing, _ := os.ReadFile(p)
+	existing, err := os.ReadFile(p)
+	if err != nil && !os.IsNotExist(err) {
+		// Writing after a failed read would replace the adopter's file with only our entries.
+		return fmt.Errorf("read .gitignore: %w", err)
+	}
 	text := string(existing)
+	present := map[string]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		present[strings.TrimSpace(line)] = true
+	}
 	var add []string
 	for _, entry := range []string{".ateam/", ".worktrees/", ".enjoy-logs/"} {
-		if !strings.Contains(text, entry) {
+		// Whole lines only: a comment or longer path naming the entry does not ignore it.
+		if !present[entry] {
 			add = append(add, entry)
 		}
 	}
