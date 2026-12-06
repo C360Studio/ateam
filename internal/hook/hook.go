@@ -50,8 +50,7 @@ type Output struct {
 	SystemMessage   string `json:"systemMessage,omitempty"`
 	EmitEmptyObject bool   `json:"-"`
 	// NestedContextOnly encodes the context only inside hookSpecificOutput.
-	// The Go value keeps AdditionalContext, which in-process readers such as
-	// the bench fixtures use.
+	// The Go value keeps AdditionalContext for in-process readers such as tests.
 	NestedContextOnly bool `json:"-"`
 }
 
