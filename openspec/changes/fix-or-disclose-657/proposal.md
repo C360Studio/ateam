@@ -1,5 +1,6 @@
 # Proposal: fix-or-disclose-657
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:6d5f991ade69
 
 ## Track
 
