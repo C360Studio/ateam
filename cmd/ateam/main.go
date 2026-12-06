@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -784,17 +785,13 @@ func runServe(repoRoot string, args []string) int {
 		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
 		return 1
 	}
-	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
+		return 1
 	}
-	listenURL := *addr
-	if strings.HasPrefix(listenURL, ":") {
-		listenURL = "127.0.0.1" + listenURL
-	}
-	fmt.Printf("ATeam PM Board listening on http://%s\n", listenURL)
-	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	announceListen(os.Stdout, os.Stderr, ln.Addr())
+	if err := newBoardHTTPServer(srv.Handler()).Serve(ln); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
 		return 1
 	}

@@ -362,8 +362,7 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req repoRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid repo JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "repo") {
 		return
 	}
 
@@ -451,8 +450,7 @@ func (s *Server) handleForges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req forgeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid forge JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "forge") {
 		return
 	}
 
@@ -509,8 +507,7 @@ func (s *Server) handleCards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var card state.BoardCard
-	if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid card JSON: "+err.Error())
+	if !decodeBody(w, r, &card, "card") {
 		return
 	}
 
@@ -553,8 +550,7 @@ func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req moveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid move JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "move") {
 		return
 	}
 
@@ -591,8 +587,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ho state.Handoff
-	if err := json.NewDecoder(r.Body).Decode(&ho); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid handoff JSON: "+err.Error())
+	if !decodeBody(w, r, &ho, "handoff") {
 		return
 	}
 	if strings.TrimSpace(ho.Goal) == "" {
@@ -656,8 +651,7 @@ func (s *Server) handleMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req modeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid mode JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "mode") {
 		return
 	}
 	mode, ok := state.NormalizeMode(req.Mode)
@@ -779,8 +773,7 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req approveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid approve JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "approve") {
 		return
 	}
 	req.Branch = strings.TrimSpace(req.Branch)
@@ -890,8 +883,7 @@ func (s *Server) handleSyncForge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req syncRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid sync JSON: "+err.Error())
+	if !decodeBody(w, r, &req, "sync") {
 		return
 	}
 

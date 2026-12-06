@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -106,9 +105,8 @@ func (s *Server) handleWebhook(forge string) http.HandlerFunc {
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "failed to read webhook body")
+		body, ok := readBody(w, r)
+		if !ok {
 			return
 		}
 
