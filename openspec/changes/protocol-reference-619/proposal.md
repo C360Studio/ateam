@@ -10,9 +10,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   - the adoption-scope detail goes to the adoption guide's language boundaries;
   - the test-to-spec syntax, scanner rules and language limits go to a new `docs/test-attribution.md`;
   - the gate-files check's CI history goes to the adoption guide's merge-gate section;
-  - the dormant configured-route explanation goes to `docs/model-review.md`.
+  - the dormant configured-route explanation (evidence binding, exceptions, trusted policy and attestation limits) goes to `docs/model-review.md`. The protocol keeps the route duties: validate the route before implementation, revalidate against every actual implementation model after an escalation, follow the model-review procedure, and require an outranking reviewer and an owner exception at the ceiling.
 
-  The protocol still says to run and keep test attribution, that attribution does not prove semantic coverage, and that the reference must be read when adding or moving tests. It also keeps the live gate, the owner's gate-file approval and the configured route's existence for adopters. Section headings stay, so the developer, reviewer and preflight read instructions still resolve. The other option moves only the test-to-spec passage.
+  The protocol still says to run and keep test attribution, that attribution does not prove semantic coverage, and that the reference must be read when adding or moving tests. It also keeps the live gate and the owner's gate-file approval. Section headings stay, so the developer, reviewer and preflight read instructions still resolve. The other option moves only the test-to-spec passage.
 - **D3. The check that the `__pycache__` scanner note stays quoted follows the sentence into the adoption guide** (recommended). The check keeps reading it in the shipped protocol too. The other option keeps that one sentence in the protocol.
 
 ## Why
