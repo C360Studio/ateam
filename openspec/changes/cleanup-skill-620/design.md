@@ -1,6 +1,6 @@
 # Design: cleanup-skill-620
 
-Drafted by claude (opus, medium) as the developer run on #620, following the read-only `design` skill; revised after two judge rulings on PR #670 (No: unbounded removal, prefix-wide `--force`, unproven "ended"; then No: `--force` must not pass a `past ttl` lease). The owner rules.
+Drafted by claude (opus, medium) as the developer run on #620, following the read-only `design` skill; revised after two judge rulings on PR #670 (No: unbounded removal, prefix-wide `--force`, unproven "ended"; then No: `--force` must not pass a `past ttl` lease; then No: the lease check must cover ordinary candidates too). The owner then ruled D6. The owner rules.
 
 ## Context
 
@@ -30,13 +30,21 @@ Given by #620 and kept by the judge: the skill reuses prune, ships with adapters
 
 - **A (recommended): `--only <name>@<head>` in prune, repeatable.** With it, `Prune` considers only listed worktrees (name as prune prints it: branch, or directory for a detached checkout) and keeps every other as `not in the approved preview`; a listed worktree whose cached head is not `<head>` is kept as `moved since preview`; a listed one still goes through `PruneVerdict` and the live-head check, so removal is the intersection of the preview and the current verdict. A dry run ends with `approve: ateam state prune --agent <a> [--force] --only <name>@<full sha> ...` naming exactly its `would remove` lines. The skill shows the preview, and on one yes runs that line verbatim; the host-refusal fallback prints the same line for `!`. Cost: one flag, ~30 lines in `prune.go`/`main.go`, tests.
 - **B: owner accepts an unbound approval** (the yes authorises prune's own re-check). No code, but the judge's case stands: a worktree the owner saw kept can go.
-- *Adopter seam:* plain `ateam state prune` without `--only` behaves as today (save D3); only the dry-run gains its trailing `approve:` line.
+- *Adopter seam:* plain `ateam state prune` without `--only` behaves as today save D3 and D6; only the dry-run gains its trailing `approve:` line.
 
 ### D3. `--force` and one preview
 
-- **A (recommended): `--force` removes only past a proven-exited or missing lease, everywhere.** `force` only adds candidates: a worktree plain prune removes is removed unforced. For a worktree only `force` would add, `PruneVerdict` reads its lease with the existing `classifyWriterLease` state/reason pair and allows the forced removal only when there is no lease (today's missing-lease behaviour) or the state is `stale` with reason `pid exited` (same host and PID namespace, PID gone). Every other lease keeps it as `kept <name>: lease <state> (<reason>); session unverified`: `stale`/`past ttl` (other host, other PID namespace or no recorded host), `live`, `unknown`, and an unreadable lease or cache. The same rule applies to detached review checkouts, branch worktrees and `<agent>/coordinator`. So `force` overrides only the coordinator rule, the 30-minute handoff window and the TTL occupancy of a proven-exited lease. Forced lines read `would remove (forced) <name>: <why it needed force>`. The skill previews once with `--dry-run --force`, normal and forced candidates in one list, and asks its yes naming the forced lines. Covers ended coordinator sessions only when their PID is proven exited here. Cost: changes `--force` for every caller; the spec scenario "removed as if neither rule applied" is rewritten. No new liveness mechanism.
+- **A (recommended): one combined preview; `--force` lifts only three keep rules, everywhere.** Under the D6 lease check (which every candidate passes, with or without `--force`), `force` may override only the coordinator rule, the 30-minute handoff window and the TTL occupancy of a proven-exited lease; all other keep rules remain. It applies to detached review, ordinary branch and coordinator worktrees. A permitted candidate is marked `would remove (forced)` only when it needed one of those overrides. The skill previews once with `--dry-run --force` and asks its yes naming the forced lines. Ended coordinator sessions are covered only when their PID is proven exited here. Cost: changes `--force` for every caller; the spec scenario "removed as if neither rule applied" is rewritten.
 - **B: new rule only with `--only`.** Old `--force` stays prefix-wide for direct users, which is the hazard the judge named.
-- *Adopter seam:* an adopter who relied on `--force` over a live lease now gets `kept <name>: session <id> lease live`; protocol already says never clear another session's lease.
+- *Adopter seam:* an adopter who relied on `--force` over another session's lease now gets `kept <name>: lease <state> (<reason>); session unverified`; protocol already says never clear another session's lease.
+
+### D6. Lease check for every removal (owner's decision)
+
+Ruled by the owner ("620 - yes", 2026-12-06, via the coordinator), choosing the coordinator's recommended option; the third judge traced the gap it closes: `occupiedBy` (`:109-162`) checks only a recent `LastSeen` or a local `IsProcessAlive` (`:127`), so plain prune removes a worktree whose expired lease came from another host, PID namespace or no recorded host.
+
+- **Chosen: classifier gate on every candidate.** A lease file from a session other than the caller's permits removal only when `classifyWriterLease` returns `stale` with reason `pid exited`. `stale`/`past ttl`, `live`, `unknown` and an unreadable lease keep the worktree as `lease <state> (<reason>); session unverified`; an unreadable handoff cache keeps it too. No lease file keeps today's behaviour, and the caller's own lease does not count. Without `--force`, a proven-exited lease still within the TTL and a handoff under 30 minutes keep it as today. Reuses the existing state/reason pair; no new liveness mechanism.
+- *Not chosen:* gate only `--force` candidates, leaving the plain-prune path the judge traced.
+- *Adopter seam:* a worktree whose session ended on another machine is never auto-removed; its lease must expire into `pid exited` on its own host, or a person removes it.
 
 ### D4. Session evidence
 
@@ -51,13 +59,14 @@ Given by #620 and kept by the judge: the skill reuses prune, ships with adapters
 ## Risks / Trade-offs
 
 - Safety rests on prune, not the model's reading; the skill forbids `git worktree remove`, `git branch -D` and `git push --delete`.
-- `occupiedBy`'s `IsProcessAlive` ignores the lease host (`:127`), so an unrelated local PID can keep a worktree; that errs toward keeping and is left as is.
+- D6 strands worktrees whose session ran on another machine; they are listed unverified for a person to judge.
+- Pickup's prune-candidate hint calls the same verdict, so the classifier's host and namespace lookup runs per finished worktree at session start; task 2.2 checks the hook budget.
 - `--only` matching by cached head trusts the refresh; the existing live-head re-check still guards removal.
 
 ## Migration Plan
 
-None beyond D3's `--force` change, named in the release notes. Adopters get the skill on their next `ateam init`.
+None beyond the D3 and D6 prune changes, named in the release notes. Adopters get the skill on their next `ateam init`.
 
 ## Open Questions
 
-None that change specs or tasks beyond D1-D5 (recommended: A for all). Choosing D2 B drops tasks 2.1-2.2; D5 B adds coordinator tasks.
+None that change specs or tasks beyond D1-D5 (recommended: A for each; D6 already ruled). Choosing D2 B drops tasks 2.1-2.2; D5 B adds coordinator tasks.

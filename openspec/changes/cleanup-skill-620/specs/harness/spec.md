@@ -18,7 +18,7 @@
 
 ### Requirement: Prune finished worktrees the caller owns
 
-`ateam state prune [--dry-run] [--agent <name>] [--force] [--only <name>@<head>]...` SHALL remove a linked worktree and its branches only when the caller's agent owns it, it is clean and labelled finished, no other session occupies it (with `--force`, no live or unknown lease), and any `--only` names it at its head. It SHALL list every other linked worktree with its keep reason, warn when forge sync fell back to the cache, and mark prune candidates in pickup.
+`ateam state prune [--dry-run] [--agent <name>] [--force] [--only <name>@<head>]...` SHALL remove a linked worktree and its branches only when the caller's agent owns it, it is clean and labelled finished, any other session's lease reads `stale` with reason `pid exited`, no other session occupies it, and any `--only` names it at its head. It SHALL list every other linked worktree with its keep reason, warn when forge sync fell back to the cache, and mark prune candidates in pickup.
 
 #### Scenario: A finished, clean, owned worktree is removed
 
@@ -38,7 +38,7 @@
 - **WHEN** a detached linked worktree's directory is named `<agent>-review-pr-<n>[-<suffix>]` for the caller's agent, no cached PR `<n>` on any forge is open, and its head equals the head of a closed or merged cached PR `<n>`
 - **THEN** the checkout is pinned to a temporary branch, removed, and the pin deleted only while it still points at that head, so a commit landing during removal stays on the pin
 - **AND** if any cached PR `<n>` is open, or no closed PR `<n>` has that head, the worktree is kept
-- **AND** without `--force`, a checkout another session occupies is kept under the same lease and handoff rules as a finished branch worktree
+- **AND** with or without `--force`, a checkout is kept under the same lease and handoff rules as a finished branch worktree
 
 #### Scenario: Dry run and pickup hint
 
@@ -49,12 +49,12 @@
 
 #### Scenario: A finished worktree another session occupies is kept
 
-- **WHEN** a finished, clean, owned branch worktree's own `.ateam/writer.json` names a session other than the caller's whose pid is alive or whose `last_seen` is within the writer-lease TTL, or its own `.ateam/state.json` holds a handoff for its branch from a session other than the caller's written less than 30 minutes ago
-- **THEN** it is kept as `session <id> holds the lease (<age> ago)` or `session <id> handed off <age> ago; prune after 30m or pass --force`, and pickup does not mark it a prune candidate
-- **AND** a lease or handoff from the caller's own session does not keep it, while with no resolvable caller session every lease and handoff does
-- **AND** a writer lease or `.ateam/state.json` that exists but cannot be read or parsed keeps it as `writer lease unreadable: <err>` or `handoff cache unreadable: <err>`, while a missing one keeps nothing
-- **AND WHEN** `--force` is passed, a handoff within 30 minutes no longer keeps it, nor does a lease whose `ateam state writer` state is `stale` with reason `pid exited` (with `--dry-run`, listed as `would remove (forced)`), and every other keep reason still holds
-- **AND** under `--force` any other lease still keeps it with its state and reason and `session unverified`: `stale` with reason `past ttl` (other host, other PID namespace or no recorded host), `live`, `unknown`, or an unreadable lease or cache, for detached review checkouts, branch worktrees and coordinator worktrees alike; a worktree with no lease file keeps today's behaviour
+- **WHEN** a finished, clean, owned worktree (a branch, coordinator or detached review checkout) has a `.ateam/writer.json` from a session other than the caller's
+- **THEN** with or without `--force` it is removable only when `ateam state writer` classifies that lease `stale` with reason `pid exited`, and any other lease keeps it as `lease <state> (<reason>); session unverified`: `stale` with reason `past ttl` (other host, other PID namespace or no recorded host), `live` or `unknown`
+- **AND** an unreadable lease or `.ateam/state.json` keeps it as `writer lease unreadable: <err>` or `handoff cache unreadable: <err>`, with or without `--force`, while a missing lease file or cache keeps nothing
+- **AND** without `--force`, a `pid exited` lease seen within the writer-lease TTL, or a handoff for its branch from another session written less than 30 minutes ago, keeps it as `session <id> holds the lease (<age> ago)` or `session <id> handed off <age> ago; prune after 30m or pass --force`, and pickup does not mark it a prune candidate
+- **AND** a lease or handoff from the caller's own session does not keep it, while with no resolvable caller session none counts as the caller's own
+- **AND WHEN** `--force` is passed, only that TTL, that handoff window and the coordinator rule are lifted; a removal that needed one of them is listed as `would remove (forced)` with `--dry-run`, and every other keep reason still holds
 
 #### Scenario: Pickup names the owner of a host-created branch
 
@@ -65,7 +65,7 @@
 
 - **WHEN** a clean linked worktree on the caller's `<agent>/coordinator` branch is labelled `merged (ancestor of main)` or `merged via #<n>`
 - **THEN** without `--force` it is listed as `kept <agent>/coordinator: coordinator worktree; pass --force once the run has ended`, and pickup does not mark it a prune candidate
-- **AND WHEN** `--force` is passed, it is removed under the same checks as any forced finished worktree, so a live or unknown lease still keeps it (with `--dry-run`, listed as `would remove (forced)`)
+- **AND WHEN** `--force` is passed, it is removed under the same checks as any forced finished worktree, so any lease other than a proven-exited one still keeps it (with `--dry-run`, listed as `would remove (forced)`)
 
 #### Scenario: An Antigravity tool shell resolves the caller as agy
 
