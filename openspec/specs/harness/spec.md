@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks across Claude Code, Codex CLI, and Gemini CLI, the 2-tool low-tax MCP server (`ateam_state`, `ateam_task`), OpenSpec queue and `Hold:` validation (`spec:queue` and `spec:check`), dual-forge state synchronization (**GitHub** and **Gitea**), `// shortcut:` debt scanning, and the agentic benchmark suite (`ateam bench`).
+Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks across Claude Code, Codex CLI, and Gemini CLI, the 2-tool low-tax MCP server (`ateam_state`, `ateam_task`), OpenSpec queue and `Hold:` validation (`spec:queue` and `spec:check`), dual-forge state synchronization (**GitHub** and **Gitea**), and `// shortcut:` debt scanning.
 
 ## Requirements
 
@@ -188,7 +188,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Constant-time forge webhook verification and rate limiting
 
-`ateam serve` SHALL default to loopback, enforce same-origin and JSON content type on browser mutations, and authenticate GitHub/Gitea webhook requests with constant-time HMAC-SHA256 verification and per-IP fixed-window rate limiting. Authentication SHALL fail closed unless unsigned webhooks are explicitly enabled.
+`ateam serve` SHALL default to loopback, enforce same-origin and JSON content type on browser mutations, and authenticate GitHub/Gitea webhook requests with constant-time HMAC-SHA256 verification and per-IP fixed-window rate limiting. Authentication SHALL fail closed unless unsigned webhooks are explicitly enabled, and then SHALL accept only loopback, non-cross-site requests. Only known issue and pull request events SHALL change the board, and only in the fields they carry.
 
 #### Scenario: Webhook defaults and explicit override
 
@@ -199,8 +199,28 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 #### Scenario: Valid signed Gitea webhook payload
 
-- **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET`
+- **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET` for a supported event and action (an `issues` or `pull_request` event whose action has a board meaning)
 - **THEN** the matching `BoardCard` column and labels update atomically in `.ateam/state.json` under `.ateam/state.lock` and the response reports `merge_allowed` based on fail-closed OpenSpec `Hold:` scanning: `false` while any hold is active or the Hold scan has failed, when the response also carries the scan error in `hold_scan_error`
+
+#### Scenario: A webhook keeps the queue fields a sync wrote
+
+- **WHEN** a webhook arrives for a card the last sync wrote with a milestone, its description, depends-on issues, claimed issues and review records
+- **THEN** the card takes the payload's title, column, labels, branch, head commit, merged flag and link, and keeps each of those synced fields unchanged
+
+#### Scenario: Only issue and pull request events change the board
+
+- **WHEN** a webhook's `X-GitHub-Event` or `X-Gitea-Event` is not `issues` or `pull_request`, its action has no board meaning (such as `deleted`), or its `issue` object carries `pull_request`
+- **THEN** the server answers 200 with no card and changes no card
+
+#### Scenario: Unsigned webhooks only from this machine
+
+- **WHEN** `ATEAM_ALLOW_UNSIGNED_WEBHOOKS=1`, no secret is set, and a webhook request comes from a non-loopback peer, names a non-loopback `Host` or `Origin`, or carries `Sec-Fetch-Site: cross-site`
+- **THEN** the server answers 403 and changes no card
+
+#### Scenario: Board reads refuse cross-site requests
+
+- **WHEN** a board read carries `Sec-Fetch-Site: cross-site`
+- **THEN** the server answers 403
 
 ### Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
 
@@ -403,9 +423,9 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **THEN** the response lists that change once with its branch, its worktree, its `proposal.md` text and its approval state read from that worktree's files
 - **AND** the OpenSpec tab sorts changes holding on `OPEN-Q` first and links each to its branch's pull request when the synced cards hold one
 
-### Requirement: Accurate lab positioning and adoption boundaries
+### Requirement: Accurate positioning and adoption boundaries
 
-The README and adoption documentation SHALL identify ATeam as an opinionated lab primarily grounded in Go development. They SHALL distinguish language-independent coordination mechanisms from Go-specific tooling, project-owned verification tasks, and unvalidated language support. Relevant generated instructions SHALL reflect the same limitations.
+The README and adoption documentation SHALL identify ATeam as an opinionated harness primarily grounded in Go development, and SHALL NOT present it as an experimentation lab that measures harness effects. They SHALL distinguish language-independent coordination mechanisms from Go-specific tooling, project-owned verification tasks, and unvalidated language support. Relevant generated instructions SHALL reflect the same limitations.
 
 #### Scenario: Adopting in a non-Go repository
 
@@ -417,10 +437,15 @@ The README and adoption documentation SHALL identify ATeam as an opinionated lab
 - **WHEN** a reader adopts ATeam in a Cargo repository
 - **THEN** the adoption guide names what works unchanged, the Rust debt-scan and test-attribution support, `cargo-mutants` as the mutation recipe with its outcome mapping, the excluded-crate worktree fix, and a `task verify` example, and generated instructions label Go-only tools as examples
 
-#### Scenario: Interpreting benchmark and discipline claims
+#### Scenario: Interpreting discipline claims
 
-- **WHEN** a reader evaluates Ponytail modes and benchmark results
-- **THEN** the documentation distinguishes injected agent guidance from enforced behavior and describes reference-fixture self-tests without presenting them as proof of improved agent performance
+- **WHEN** a reader evaluates Ponytail modes
+- **THEN** the documentation distinguishes injected agent guidance from enforced behavior, and names use across adopting repositories, not a built-in measurement, as the evidence for what works
+
+#### Scenario: No benchmark gate in generated instructions
+
+- **WHEN** `ateam init` writes `AGENTS.md`, `.agents/rules-index.md` and `.agents/protocol.md`
+- **THEN** no Definition of Done step, rule row or command names `ateam bench`, and `ateam init` adds no `benchmarks/runs/` line to `.gitignore`
 
 ### Requirement: Deterministic test-to-spec attribution
 
@@ -1425,7 +1450,7 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 ### Requirement: Shared computed next issue
 
-`ateam state next` SHALL name the first issue in the earliest open milestone's `Order:` line that is open, has no open `Depends on:` issue, carries neither `status:needs-decision` nor `status:blocked`, and is not claimed by an open PR, printing why each earlier issue was skipped. It SHALL name nothing, with a reason, when that milestone or the dependencies cannot be determined, and never an issue no `Order:` line places. Pickup SHALL show `next=` from the cache.
+`ateam state next` SHALL name the first issue in the earliest open milestone's `Order:` line that is open, has no open `Depends on:` issue, carries neither `status:needs-decision` nor `status:blocked`, and is not claimed by an open PR, printing why each earlier issue was skipped. It SHALL name nothing, with a reason, when that milestone, a milestone it waits on, or the dependencies cannot be determined, and never an issue no `Order:` line places. Pickup SHALL show `next=` from the cache.
 
 #### Scenario: Claimed and dependent issues are skipped
 
@@ -1446,6 +1471,21 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 - **WHEN** an open issue has no milestone, or is in a milestone but absent from its `Order:` line
 - **THEN** `ateam state next` lists it as unplaced and never names it next
+
+#### Scenario: Emphasised Order line
+
+- **WHEN** milestone A's description reads `**Order:** #1 -> #2` and milestone B's reads `After: A` and `Order: #3`
+- **THEN** `ateam state next` names #1 from A
+
+#### Scenario: A lossy Order line is refused
+
+- **WHEN** a milestone's description reads `Order: #1 > #2` or `Order: #1, #2 and #3`
+- **THEN** the milestone is listed under `no order:` and none of its issues is named next
+
+#### Scenario: A milestone waited on has no order
+
+- **WHEN** milestone A has open issues and no readable `Order:` line, and milestone B's description reads `After: A` and `Order: #3`
+- **THEN** `ateam state next` names nothing, with the reason `milestone has no order` and milestone A
 
 ### Requirement: Queue health checks
 
