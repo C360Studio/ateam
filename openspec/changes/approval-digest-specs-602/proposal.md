@@ -1,6 +1,6 @@
 # Proposal: approval-digest-specs-602
 Approved-by:
-Judged-by: codex (gpt-6-astra, medium) sha256:e4c816460e9d
+Judged-by: codex (gpt-6-astra, medium) sha256:1aa931fd2c9a
 
 ## Track
 
