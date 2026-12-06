@@ -260,16 +260,22 @@ func TestInitFailureReportsBackups(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("# Mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".agents"), 0o755); err != nil {
+	// A read-only skills directory needs no backups but fails init's mkdir after
+	// the AGENTS.md backup.
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	skills := filepath.Join(root, ".agents", "skills")
+	if err := os.MkdirAll(skills, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A regular file where a skill directory belongs fails init after the backup.
-	if err := os.WriteFile(filepath.Join(root, ".agents", "skills"), []byte("x\n"), 0o644); err != nil {
+	if err := os.Chmod(skills, 0o555); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
 	code, stderr := captureStderr(t, func() int { return runInit(root, []string{"-dir", root, "-force"}) })
 	if code == 0 {
-		t.Fatal("runInit succeeded although .agents/skills is a file")
+		t.Fatal("runInit succeeded although .agents/skills is read-only")
 	}
 	backups, err := filepath.Glob(filepath.Join(root, "AGENTS.md.ateam-backup-*"))
 	if err != nil || len(backups) != 1 {
