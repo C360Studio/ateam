@@ -36,6 +36,9 @@ type ForgeFiles interface {
 	Head(ctx context.Context, branch string) (string, error)
 	// Read returns path at commit ref.
 	Read(ctx context.Context, ref, path string) (ForgeFile, error)
+	// Dirs returns the names of the directories directly under dir at commit ref, nil when ref has no dir. The
+	// approve handler lists a change's spec deltas with it (#602 D3 A).
+	Dirs(ctx context.Context, ref, dir string) ([]string, error)
 	// Write commits files on branch in one commit and returns ErrForgeConflict, writing nothing, when the
 	// approved revision moved after it was read at base: on GitHub when the branch is no longer at base, on
 	// Gitea when any of files or unchanged no longer has its read blob sha (#181 review, OQ2 revised).
@@ -95,6 +98,26 @@ func decodeContents(path string, data []byte) (ForgeFile, error) {
 		return ForgeFile{}, fmt.Errorf("%s: undecodable content", path)
 	}
 	return ForgeFile{Path: path, Content: content, SHA: c.SHA}, nil
+}
+
+// decodeDirs reads the contents API answer for a directory on both forges, an array of entries, and returns the
+// names of those that are directories. An object answer means dir is a file, which is refused rather than read as
+// an empty directory.
+func decodeDirs(dir string, data []byte) ([]string, error) {
+	var entries []struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("%s: not a directory listing", dir)
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type == "dir" && e.Name != "" {
+			names = append(names, e.Name)
+		}
+	}
+	return names, nil
 }
 
 // escapePath escapes each segment of a repository path for a URL, keeping the slashes.
@@ -157,6 +180,20 @@ func (g ghFiles) Head(ctx context.Context, branch string) (string, error) {
 		return "", fmt.Errorf("branch %s: unreadable ref", branch)
 	}
 	return ref.Object.SHA, nil
+}
+
+func (g ghFiles) Dirs(ctx context.Context, ref, dir string) ([]string, error) {
+	out, code, err := g.api(ctx, ReadToken(), nil, "repos/"+g.repo+"/contents/"+escapePath(dir)+"?ref="+url.QueryEscape(ref))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if code == http.StatusNotFound {
+		return nil, nil
+	}
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("%s: HTTP %d", dir, code)
+	}
+	return decodeDirs(dir, out)
 }
 
 func (g ghFiles) Read(ctx context.Context, ref, path string) (ForgeFile, error) {
@@ -323,6 +360,20 @@ func (g giteaFiles) Head(ctx context.Context, branch string) (string, error) {
 		return "", fmt.Errorf("branch %s: unreadable branch", branch)
 	}
 	return b.Commit.ID, nil
+}
+
+func (g giteaFiles) Dirs(ctx context.Context, ref, dir string) ([]string, error) {
+	data, code, err := g.do(ctx, http.MethodGet, g.repo+"/contents/"+escapePath(dir)+"?ref="+url.QueryEscape(ref), giteaToken(ReadToken()), nil)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if code == http.StatusNotFound {
+		return nil, nil
+	}
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("%s: HTTP %d", dir, code)
+	}
+	return decodeDirs(dir, data)
 }
 
 func (g giteaFiles) Read(ctx context.Context, ref, path string) (ForgeFile, error) {
