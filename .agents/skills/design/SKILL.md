@@ -27,4 +27,4 @@ Stay under 120 lines; `task spec:check` warns past the limit.
 
 ## 3. Tie Tasks to Premises
 
-Give each task in `tasks.md` its `file:line` premise and its acceptance check. Leave the first task's `Hold: OPEN-Q proposal awaits owner approval` in place: one owner edit approves `proposal.md` and `design.md` together. Stop there and hand off.
+Give each task in `tasks.md` its `file:line` premise and its acceptance check. Leave the first task's `Hold: OPEN-Q proposal awaits owner approval` in place: one approval covers `proposal.md` and `design.md`. Stop there and hand off.
