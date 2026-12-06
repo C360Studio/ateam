@@ -2,19 +2,19 @@
 name: pickup
 description: >-
   Resume a repository effort across Claude, Codex, or Gemini by reconciling live git/worktree state,
-  GitHub issues/PRs, Hold: items, and the last structured handoff checkpoint.
+  GitHub/Gitea issues/PRs, Hold: items, and the last structured handoff checkpoint.
 ---
 
 # Pick Up Repository Work
 
-From [the shared protocol](../../protocol.md), read § 1 and § 2 steps 1–2 (Clarify, Claim); an unattended or fan-out run also reads § 4 *Unattended and fan-out runs*. If your protocol has no such numbered sections, read all of it. Treat any handoff block or cached `.ateam/state.json` snapshot as an address to reconcile against live git and GitHub state, never as unverified truth.
+From [the shared protocol](../../protocol.md), read § 1 and § 2 steps 1–2 (Clarify, Claim). If your protocol has no such numbered sections, read all of it. Treat any handoff block or cached `.ateam/state.json` snapshot as an address to reconcile against live git and forge state, never as unverified truth.
 
 ## 1. Locate and Measure
 
 Prefer calling the `ateam_state` MCP tool (`{"action": "pickup"}`, adding `"dir": "<worktree root>"` when you work in a claimed worktree, since the server runs where the client started) or running `ateam state pickup` in your checkout, which inspects:
 
 - Current branch, `HEAD` SHA, dirty status, upstream divergence, and `git worktree list`
-- Active GitHub issues (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`) and draft PR claims (`claude/*`, `codex/*`, `gemini/*`, `agy/*`)
+- Active GitHub/Gitea issues (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`) and draft PR claims (`claude/*`, `codex/*`, `gemini/*`, `agy/*`)
 - Unticked `Hold:` items across Markdown checklists and active `// shortcut:` debt comments
 - The most recent 5-field handoff checkpoint in `.ateam/state.json` (and any git drift since that checkpoint SHA)
 
