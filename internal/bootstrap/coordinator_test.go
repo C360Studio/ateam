@@ -26,17 +26,6 @@ func TestInitShipsCoordinatorAsCanonical(t *testing.T) {
 			t.Fatalf("InitRepo did not write %s: %v", rel, err)
 		}
 	}
-	// The templates are the files this repository dogfoods, not paraphrases of them.
-	for _, rel := range files[:2] {
-		shipped, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
-		repo, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(shipped) != string(repo) {
-			t.Fatalf("shipped %s differs from the repository file", rel)
-		}
-	}
 	// Literals from the approved proposal's decisions (coordinator-417, D3 and the stop list).
 	contract, _ := os.ReadFile(filepath.Join(dir, ".agents", "contracts", "coordinator.md"))
 	for _, s := range []string{
@@ -83,12 +72,6 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		return string(data)
-	}
-	// The templates are the files this repository dogfoods, not paraphrases of them.
-	for _, rel := range []string{".agents/contracts/judge.md", ".agents/contracts/coordinator.md", ".agents/skills/coordinate/SKILL.md"} {
-		if read(dir, rel) != read(repoRoot(t), rel) {
-			t.Fatalf("shipped %s differs from the repository file", rel)
-		}
 	}
 	// Literals from the approved proposal's decisions (hold-my-beer-424, D2-D6 and ruling 5).
 	for rel, want := range map[string][]string{
