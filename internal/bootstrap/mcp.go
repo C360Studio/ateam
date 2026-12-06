@@ -132,8 +132,8 @@ func CheckRelativeCommandPaths(root string) []string {
 // so comments, quoted keys and unrelated tables cannot impersonate registration.
 func checkMCPConfigs(root string) []string {
 	var out []string
-	for _, rel := range []string{".codex/config.toml", ".mcp.json", ".gemini/settings.json"} {
-		data, err := os.ReadFile(filepath.Join(root, rel))
+	for _, rel := range []string{".codex/config.toml", ".mcp.json", ".gemini/settings.json", ".agents/plugins/ateam/mcp_config.json"} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			out = append(out, fmt.Sprintf("%s: cannot read MCP registration: %v; merge the registration from https://github.com/C360Studio/ateam/blob/main/docs/mcp.md", rel, err))
 			continue

@@ -92,10 +92,11 @@ func TestForceInitSkipsBackupOfUnmodifiedTemplate(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
 func TestForceInitFailedBackupKeepsOriginal(t *testing.T) {
-	for _, failing := range harnessDocs {
+	docs := append(slices.Clone(harnessDocs), ".agents/contracts/reviewer.md", "openspec/config.yaml")
+	for _, failing := range docs {
 		t.Run(failing, func(t *testing.T) {
 			root := t.TempDir()
-			for _, rel := range harnessDocs {
+			for _, rel := range docs {
 				writeRel(t, root, rel, "# hand-written "+rel+"\n")
 			}
 			earlier := "an earlier backup\n"
@@ -106,7 +107,7 @@ func TestForceInitFailedBackupKeepsOriginal(t *testing.T) {
 			if err == nil {
 				t.Fatal("InitRepo succeeded although the backup path already existed")
 			}
-			for _, rel := range harnessDocs {
+			for _, rel := range docs {
 				if got := readRel(t, root, rel); got != "# hand-written "+rel+"\n" {
 					t.Fatalf("%s replaced although a backup failed (%s): %q", rel, failing, got)
 				}
@@ -134,12 +135,23 @@ func TestForceInitFailureAfterBackupReportsBackups(t *testing.T) {
 	root := t.TempDir()
 	hand := "# Mine\n"
 	writeRel(t, root, "AGENTS.md", hand)
-	// A regular file where a skill directory belongs makes a later mkdir fail.
-	writeRel(t, root, ".agents/skills", "not a directory\n")
+	// A read-only skills directory reads as empty (no backups needed) but makes
+	// the write loop's mkdir fail after the AGENTS.md backup is made.
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	skills := filepath.Join(root, ".agents", "skills")
+	if err := os.MkdirAll(skills, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(skills, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
 
 	res, err := InitRepo(context.Background(), root, Options{Force: true, now: fixedClock()})
 	if err == nil {
-		t.Fatal("InitRepo succeeded although .agents/skills is a file")
+		t.Fatal("InitRepo succeeded although .agents/skills is read-only")
 	}
 	backup := "AGENTS.md.ateam-backup-20261024-130509"
 	if !slices.Equal(res.BackedUp, []string{backup}) {
@@ -151,32 +163,62 @@ func TestForceInitFailureAfterBackupReportsBackups(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
-func TestForceInitSkipsBackupOfNonHarnessFiles(t *testing.T) {
+func TestForceInitBacksUpEveryEditedFileItReplaces(t *testing.T) {
+	// #615: after init, an adopter appended to a contract, a skill, the OpenSpec
+	// config and AGENTS.md; --force backed up only AGENTS.md and lost the rest.
 	root := t.TempDir()
 	if _, err := InitRepo(context.Background(), root, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{".agents/skills/ponytail/SKILL.md", ".agents/README.md", "openspec/config.yaml"} {
-		writeRel(t, root, rel, "# locally edited\n")
+	edited := []string{".agents/contracts/reviewer.md", ".agents/skills/preflight/SKILL.md", "AGENTS.md", "openspec/config.yaml"}
+	for _, rel := range edited {
+		writeRel(t, root, rel, readRel(t, root, rel)+"\nOur own rule for "+rel+".\n")
+	}
+	want := map[string]string{}
+	for _, rel := range edited {
+		want[rel+".ateam-backup-20261024-130509"] = readRel(t, root, rel)
 	}
 	res, err := InitRepo(context.Background(), root, Options{Force: true, now: fixedClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.BackedUp) != 0 {
-		t.Fatalf("BackedUp = %v, want none for non-harness files", res.BackedUp)
+	wantList := []string{
+		".agents/contracts/reviewer.md.ateam-backup-20261024-130509",
+		".agents/skills/preflight/SKILL.md.ateam-backup-20261024-130509",
+		"AGENTS.md.ateam-backup-20261024-130509",
+		"openspec/config.yaml.ateam-backup-20261024-130509",
 	}
+	if !slices.Equal(res.BackedUp, wantList) {
+		t.Fatalf("BackedUp = %v, want %v: every edited file --force replaces needs a backup, untouched ones none", res.BackedUp, wantList)
+	}
+	for backup, bytes := range want {
+		if got := readRel(t, root, backup); got != bytes {
+			t.Fatalf("%s = %q, want the edited bytes %q", backup, got, bytes)
+		}
+	}
+	templates := defaultTemplateFiles()
+	for _, rel := range edited {
+		if got := readRel(t, root, rel); got != templates[rel] {
+			t.Fatalf("%s was not replaced by the template", rel)
+		}
+	}
+	var found []string
 	err = filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if strings.Contains(path, ".ateam-backup-") {
-			t.Errorf("unexpected backup %s", path)
+			rel, _ := filepath.Rel(root, path)
+			found = append(found, filepath.ToSlash(rel))
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	slices.Sort(found)
+	if !slices.Equal(found, wantList) {
+		t.Fatalf("backup files on disk = %v, want %v", found, wantList)
 	}
 }
 
