@@ -46,8 +46,8 @@ func TestPreflightNamesQueueCheck(t *testing.T) {
 // spec: harness / Adopter skills and adapter aliases
 // spec: harness / Durable shared state and five-field handoff
 func TestInitShipsHandoffPickupAndAgentsGates(t *testing.T) {
-	// The handoff and pickup skills ship as this repository's files, so the worktree "dir" instruction (#548) reaches
-	// adopters (#614). Richer here on purpose, so not compared: AGENTS.md, .agents/README.md, .agents/rules-index.md,
+	// The handoff and pickup skills ship as this repository's files, embedded from them (#619), so the worktree "dir"
+	// instruction (#548) reaches adopters (#614). Richer here on purpose, so not embedded: AGENTS.md, .agents/README.md, .agents/rules-index.md,
 	// .agents/protocol.md and the ponytail and preflight skills, which carry this repository's Go/Svelte gates,
 	// commands and enforcement paths.
 	dir := t.TempDir()
@@ -64,9 +64,6 @@ func TestInitShipsHandoffPickupAndAgentsGates(t *testing.T) {
 	}
 	for _, rel := range []string{".agents/skills/handoff/SKILL.md", ".agents/skills/pickup/SKILL.md"} {
 		shipped := read(dir, rel)
-		if shipped != read(repoRoot(t), rel) {
-			t.Errorf("shipped %s differs from the repository file", rel)
-		}
 		if !strings.Contains(shipped, "\"dir\": \"<worktree root>\"") {
 			t.Errorf("shipped %s lacks the worktree dir instruction", rel)
 		}
