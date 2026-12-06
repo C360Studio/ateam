@@ -551,7 +551,8 @@ func (s *Server) handleCards(w http.ResponseWriter, r *http.Request) {
 type moveRequest struct {
 	ID     string `json:"id"`
 	Column string `json:"column"`
-	Agent  string `json:"agent,omitempty"`
+	// Agent is a pointer so an omitted field keeps the assignee and "" clears it (#473).
+	Agent *string `json:"agent,omitempty"`
 }
 
 func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {

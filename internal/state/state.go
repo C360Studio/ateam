@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -660,7 +661,7 @@ type State struct {
 	MCPStaleTarget     string                      `json:"-"`
 	Git                GitStatus                   `json:"git"`
 	Cards              []BoardCard                 `json:"cards"`
-	BoardSyncedAt      time.Time                   `json:"board_synced_at,omitempty"`
+	BoardSyncedAt      time.Time                   `json:"board_synced_at,omitzero"`
 	ForgeSyncedAt      map[ForgeProvider]time.Time `json:"forge_synced_at,omitempty"`
 	ForgeSyncTarget    map[ForgeProvider]string    `json:"forge_sync_target,omitempty"`
 	BoardSyncError     string                      `json:"board_sync_error,omitempty"`
@@ -1835,6 +1836,9 @@ func (st *State) UpsertCard(card BoardCard) (BoardCard, error) {
 	if strings.TrimSpace(card.Forge) == "" {
 		card.Forge = "local"
 	}
+	if err := checkCardURL(card.URL); err != nil {
+		return BoardCard{}, err
+	}
 	card.UpdatedAt = time.Now().UTC()
 	for i := range st.Cards {
 		if st.Cards[i].ID == card.ID {
@@ -2654,8 +2658,22 @@ func (st *State) BoardView(q BoardQuery) (BoardSnapshot, error) {
 	return snap, nil
 }
 
-// MoveCard moves an existing card by ID to a new column and optional agent assignee.
-func (st *State) MoveCard(id, column, agent string) (BoardCard, error) {
+// checkCardURL refuses a non-empty card URL that is not http(s) with a host, so a javascript: or data: link
+// sent to the board API or a webhook is never stored and served as a clickable href (#473).
+func checkCardURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("card url must be an http or https URL with a host: %q", raw)
+	}
+	return nil
+}
+
+// MoveCard moves an existing card by ID to a new column. A nil agent keeps the assignee, an empty one clears it
+// and any other value sets it (#473: the board's Unassigned option sends "").
+func (st *State) MoveCard(id, column string, agent *string) (BoardCard, error) {
 	id = strings.TrimSpace(id)
 	column = strings.TrimSpace(column)
 	if id == "" || column == "" {
@@ -2664,8 +2682,8 @@ func (st *State) MoveCard(id, column, agent string) (BoardCard, error) {
 	for i := range st.Cards {
 		if st.Cards[i].ID == id {
 			st.Cards[i].Column = column
-			if strings.TrimSpace(agent) != "" {
-				st.Cards[i].Agent = strings.TrimSpace(agent)
+			if agent != nil {
+				st.Cards[i].Agent = strings.TrimSpace(*agent)
 			}
 			st.Cards[i].UpdatedAt = time.Now().UTC()
 			return st.Cards[i], nil
