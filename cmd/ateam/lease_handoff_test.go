@@ -67,7 +67,7 @@ func TestStateHandoffKeepsAnotherSessionsWriterLease(t *testing.T) {
 		t.Run("lease agent "+leaseAgent, func(t *testing.T) {
 			dir := t.TempDir()
 			want := writeLiveLease(t, dir, leaseAgent, "A")
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return runStateHandoff(dir, []string{"--agent", "claude", "--session", "B", "--goal", "goal B", "--no-post"})
 			})
 			if code != 0 || stderr != "" {
@@ -105,7 +105,7 @@ func TestStateHandoffReportsUnreleasedLease(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return runStateHandoff(dir, []string{"--agent", "claude", "--session", "B", "--goal", "goal B", "--no-post"})
 	})
 	if code != 1 || !strings.Contains(stderr, "ateam state handoff: handoff saved; writer lease not released: ") {
@@ -136,7 +136,7 @@ func TestStateHandoffRecordsClaudeCodeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "cc-sess")
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return runStateHandoff(dir, []string{"--agent", "claude", "--goal", "goal", "--no-post"})
 	})
 	if code != 0 || strings.Contains(stderr, "session") {

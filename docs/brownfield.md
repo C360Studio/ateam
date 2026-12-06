@@ -40,7 +40,7 @@ ateam init
 
 Init adds only what is missing: the `.agents/` tree (protocol, rules index, eight skills, five contracts), the
 `.claude/skills` and `.gemini/commands` adapters, `openspec/`, and any of `.mcp.json`, `.codex/` and `.gemini/settings.json` you do not
-have. It appends four lines to `.gitignore` (`.ateam/`, `.worktrees/`, `.enjoy-logs/`, `benchmarks/runs/`). Your
+have. It appends three lines to `.gitignore` (`.ateam/`, `.worktrees/`, `.enjoy-logs/`). Your
 `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` and `Taskfile.yml` stay byte-for-byte unchanged, and `backed_up` in
 the JSON output is empty. Init does not create a Taskfile.
 
