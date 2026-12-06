@@ -158,9 +158,11 @@ func Run(ctx context.Context, root, target string, extraArgs []string) (string, 
 	}
 	cmd := exec.CommandContext(cctx, "task", args...)
 	cmd.Dir = root
+	configureTaskProcess(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return string(out), fmt.Errorf("task %s failed: %w\n%s", target, err, string(out))
+		// The output is returned beside the error, not inside it: callers print it once (#469).
+		return string(out), fmt.Errorf("task %s failed: %w", target, err)
 	}
 	return string(out), nil
 }
