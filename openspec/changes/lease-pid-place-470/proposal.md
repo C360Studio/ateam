@@ -1,5 +1,6 @@
 # Proposal: lease-pid-place-470
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:21fff5698d59
 
 ## Track
 
