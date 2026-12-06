@@ -1764,6 +1764,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 - **WHEN** the root `Taskfile.yml` defines `verify`, or includes a file that defines it in a way the Task executable lists as `verify`
 - **THEN** doctor adds no verify-target violation
 
+#### Scenario: Generated instructions name no other task target
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
+
 ### Requirement: Recorded decision lines
 
 An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. `ateam state queue-check` and the session-start summary SHALL read it.
