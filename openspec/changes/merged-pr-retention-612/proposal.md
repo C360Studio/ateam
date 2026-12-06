@@ -1,5 +1,6 @@
 # Proposal: merged-pr-retention-612
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:d1d9bb5003e5
 
 ## Track
 
