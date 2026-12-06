@@ -18,4 +18,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: apply the spec deltas (delete both benchmark capabilities from `openspec/specs/`, update `harness` Purpose and replace the positioning Requirement, apply the `test-attribution` delta), archive this change in a document-only commit, then on the coordinator's message merge `main`, ask the owner for the gate approval last, and arm auto-merge when told.
+- [x] 3.1 After the approving review record: apply the spec deltas (delete both benchmark capabilities from `openspec/specs/`, update `harness` Purpose and replace the positioning Requirement, apply the `test-attribution` delta), archive this change in a document-only commit, then on the coordinator's message merge `main`, ask the owner for the gate approval last, and arm auto-merge when told.
