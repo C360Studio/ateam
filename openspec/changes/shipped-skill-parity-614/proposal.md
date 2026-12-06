@@ -1,5 +1,5 @@
 # Proposal: shipped-skill-parity-614
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-06) sha256:bb607e385eb3
 
 ## Track
 
