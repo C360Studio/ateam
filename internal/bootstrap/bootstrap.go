@@ -209,7 +209,7 @@ func ensureGitignore(root string) error {
 	existing, _ := os.ReadFile(p)
 	text := string(existing)
 	var add []string
-	for _, entry := range []string{".ateam/", ".worktrees/", ".enjoy-logs/", "benchmarks/runs/"} {
+	for _, entry := range []string{".ateam/", ".worktrees/", ".enjoy-logs/"} {
 		if !strings.Contains(text, entry) {
 			add = append(add, entry)
 		}
