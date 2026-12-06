@@ -185,6 +185,10 @@ func (s *Server) validateReadRequest(w http.ResponseWriter, r *http.Request) boo
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
+	if isCrossSite(r) {
+		writeError(w, http.StatusForbidden, "cross-site read rejected")
+		return false
+	}
 	return s.authorizeAPIRequest(w, r, "remote read requires ATEAM_API_TOKEN")
 }
 
@@ -193,7 +197,7 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+	if isCrossSite(r) {
 		writeError(w, http.StatusForbidden, "cross-origin mutation rejected")
 		return false
 	}
@@ -210,6 +214,11 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	return s.authorizeAPIRequest(w, r, "remote mutation requires ATEAM_API_TOKEN")
+}
+
+// isCrossSite reports whether the browser marked r as sent from another site.
+func isCrossSite(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site")
 }
 
 func isLoopbackRequest(remoteAddr string) bool {
