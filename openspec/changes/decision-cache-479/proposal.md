@@ -1,6 +1,6 @@
 # Proposal: decision-cache-479
 Approved-by:
-Judged-by: codex (gpt-6-astra, medium) sha256:94a0fcfaeb41
+Judged-by: codex (gpt-6-astra, medium) sha256:759fe0579d1f
 
 ## Track
 
