@@ -403,12 +403,17 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 			"From its release until it merges it stays first: release no other, a PR approved after its release included.",
 			"compare `ateam state next` and the milestone's `Order:` line with your last handoff, and name any change in that message",
 			"then the merge order as `Merge order: #<a> -> #<b>`",
+			// coordinate-idle-developer-638 (D2): check idle developer runs before reporting nothing waiting.
+			"Before you tell the owner nothing is waiting while units are in flight, check your own developer runs: under herdr, `hc ls --label role=developer` lists them",
+			"one message to finish what it was doing and hand off",
 		},
 		".agents/contracts/developer.md": {
 			"When a coordinator started you, arm auto-merge only when its message tells you to.",
 			"hand off with the reason `holding` and wait.",
 			"merge `main` into your branch if it is behind, never by rebase",
 			"if that merge touched one of your pull request's files, the review record no longer counts, so hand off `ready` for a new review instead.",
+			// coordinate-idle-developer-638 (D1): wait on CI in the foreground.
+			"never end your turn on a background watcher, since nothing wakes you when it finishes.",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
