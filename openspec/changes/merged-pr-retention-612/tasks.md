@@ -17,6 +17,7 @@
 - Generated checks: not used. The predicate reads three inputs (done or open; branch referenced by a worktree, a handoff slot or nothing; returned or absent) and the history reaches each combination and each outcome-changing order; `TestPropMergeForgeCardsHistory` still covers random histories of unreferenced cards.
 - Mutation (`task mutate:check`, all `detection`): retention disabled (`keepDonePR := false && …`); the `done` condition dropped (open #9 kept); the handoff-slot match dropped (#7 lost).
 - Gates: `task verify` exit 0 on a clean tree (after `npm ci` in `ui/`); `ateam doctor --check` exit 0; `ateam bench --selftest` exit 0. `spec:check` warns on three scenario lengths, all copied unchanged from the live spec.
+- After merging `main` at 0072737 (with #611's `MergeForgeCards` change for returned cards; this change's retention for absent cards kept beside it) in 978d6e1: `task verify` exit 0 on a clean tree; `ateam doctor --check` exit 0; the retention mutant again `detection`. `ateam bench --selftest` no longer exists (`unknown command "bench"`: the suite was removed on `main` by #565), so that gate is not run. The spec delta's copied Requirement text still matches the live `harness` spec.
 
 ## 3. Close
 
