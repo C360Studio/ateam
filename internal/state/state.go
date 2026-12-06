@@ -589,8 +589,9 @@ type BoardCard struct {
 	Spec      string   `json:"spec,omitempty"`
 	Milestone string   `json:"milestone,omitempty"`
 	// MilestoneDescription carries the milestone's Order: and After: lines; DependsOn is an open issue's
-	// Depends on: issues and Claims the issues an open PR closes or addresses; CommentsUnread means the sync read no
-	// comments for the issue, so DependsOn may be short (#418).
+	// Depends on: issues and Claims the issues an open PR closes or addresses; CommentsUnread means the sync did not
+	// read the item's comments in full, so an issue's DependsOn may be short (#418) and a PR keeps its cached review
+	// fields (#611).
 	MilestoneDescription string `json:"milestone_description,omitempty"`
 	DependsOn            []int  `json:"depends_on,omitempty"`
 	Claims               []int  `json:"claims,omitempty"`
@@ -752,14 +753,15 @@ func isCallerActiveWriterLease(lease *WriterLease, callerSessionID string) bool 
 		return true
 	}
 	if lease.PID > 0 {
-		return lease.PID == ResolveClientPID() || lease.PID == os.Getpid()
+		// A PID names the caller only in the host and PID namespace that recorded it (#470), as classifyWriterLease reads it.
+		return leaseElsewhere(lease) == "" && (lease.PID == ResolveClientPID() || lease.PID == os.Getpid())
 	}
 	return leaseSession == ""
 }
 
 // ownsWriterLease reports whether a handoff by callerSessionID may release lease (#265). The lease must be the
 // caller's live lease and name the caller positively: an equal non-empty session, or, without a caller session,
-// the caller's terminal (isCallerTerminal) or the client/own PID. A lease carrying no identity is never the caller's to release.
+// the caller's terminal (isCallerTerminal) or the client/own PID recorded here (leaseElsewhere). A lease carrying no identity is never the caller's to release.
 func ownsWriterLease(lease *WriterLease, callerSessionID string) bool {
 	if !isCallerActiveWriterLease(lease, callerSessionID) {
 		return false
@@ -2023,6 +2025,24 @@ func mergedDecision(existing, updated BoardCard) string {
 	return ""
 }
 
+// branchReferenced reports whether branch is checked out in a listed worktree or names a handoff slot.
+func (st *State) branchReferenced(branch string) bool {
+	if branch == "" {
+		return false
+	}
+	for _, wt := range st.Git.Worktrees {
+		if wt.Branch == branch {
+			return true
+		}
+	}
+	for _, h := range st.Handoffs {
+		if h != nil && h.Branch == branch {
+			return true
+		}
+	}
+	return false
+}
+
 // MergeForgeCards reconciles newly fetched remote cards for provider into the board,
 // pruning legacy demo cards and stale remote cards belonging to provider while preserving
 // legitimate local dashboard cards, cards from the other forge, and local hold/decision fields.
@@ -2042,13 +2062,22 @@ func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 				updated.HoldReason = existing.HoldReason
 			}
 			updated.Decision = mergedDecision(existing, updated)
+			// A failed or short comments read would drop REQUEST CHANGES records and let the three-round stop pass,
+			// so the last full read's review fields stand together until a full read replaces them (#611).
+			if updated.CommentsUnread {
+				updated.Review, updated.ReviewURL, updated.HandoffURL = existing.Review, existing.ReviewURL, existing.HandoffURL
+				updated.Rejections, updated.RoundsContinue = existing.Rejections, existing.RoundsContinue
+			}
 			merged = append(merged, updated)
 			seen[existing.ID] = true
 			continue
 		}
 		isLocalTask := strings.HasPrefix(existing.ID, "ATEAM-") || existing.Forge == "" || existing.Forge == string(ForgeLocal)
 		isOtherForge := provider != "" && existing.Forge != string(provider)
-		if isLocalTask || isOtherForge {
+		// A merged or closed PR leaves the sync once 50 newer items close; its worktree would then read "no PR",
+		// prune could not remove it and a handoff about it would read fresh again, so keep it while referenced (#612).
+		keepDonePR := isPRCard(existing) && existing.Column == "done" && st.branchReferenced(existing.Branch)
+		if isLocalTask || isOtherForge || keepDonePR {
 			merged = append(merged, existing)
 			seen[existing.ID] = true
 		}

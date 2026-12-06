@@ -2,7 +2,6 @@
 .ateam/
 .worktrees/
 .enjoy-logs/
-benchmarks/runs/
 coverage/
 bin/
 /ateam

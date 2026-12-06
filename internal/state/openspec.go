@@ -465,7 +465,12 @@ func ScanOpenSpecQueue(root string) ([]OpenSpecChange, error) {
 		ch.hasProposal, ch.hasDesign = hasProposal, design != nil
 		ch.proposal = prop
 		if hasProposal {
-			ch.Approval = approvalOf(prop, design, func() bool { // design is nil when design.md is absent
+			specsRel := filepath.ToSlash(filepath.Join("openspec", "changes", name, "specs"))
+			specs, err := readSpecDeltas(filepath.Join(root, "openspec", "changes", name))
+			if err != nil {
+				return nil, fmt.Errorf("queue unavailable: cannot read %s", specsRel)
+			}
+			ch.Approval = approvalOf(prop, design, specs, func() bool { // design is nil when design.md is absent
 				policy, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(reviewPolicyFile)))
 				return holdMyBeerOn(policy)
 			})

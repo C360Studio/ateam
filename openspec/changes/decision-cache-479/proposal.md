@@ -30,4 +30,4 @@ Approving accepts the recommended option of each decision unless you name anothe
 ## Definition of Done
 
 - The history test above, shown able to fail by `task mutate:check` (`detection`).
-- `task verify`, `ateam doctor --check`, `ateam bench --selftest` green; change archived per the Close rule.
+- `task verify` and `ateam doctor --check` green; change archived per the Close rule.

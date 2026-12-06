@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/c360studio/ateam/internal/bench"
 	"github.com/c360studio/ateam/internal/state"
 	"github.com/c360studio/ateam/internal/taskrunner"
 )
@@ -41,7 +40,6 @@ type DashboardPayload struct {
 	ModelRouting ModelRouting        `json:"model_routing"`
 	State        *state.State        `json:"state"`
 	PickupText   string              `json:"pickup_text"`
-	Benchmarks   *bench.SuiteReport  `json:"benchmarks,omitempty"`
 	Tasks        []taskrunner.Target `json:"tasks"`
 	Repos        []RepoEntry         `json:"repos"`
 	ActiveRepo   string              `json:"active_repo"`
@@ -103,7 +101,6 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("/api/openspec", s.handleOpenSpec)
 	s.mux.HandleFunc("/api/openspec/approve", s.handleOpenSpecApprove)
 	s.mux.HandleFunc("/api/shortcuts", s.handleShortcuts)
-	s.mux.HandleFunc("/api/benchmarks", s.handleBenchmarks)
 	s.mux.HandleFunc("/api/sync", s.handleSyncForge)
 	s.mux.HandleFunc("/api/webhooks/gitea", s.handleWebhook("gitea"))
 	s.mux.HandleFunc("/api/webhooks/github", s.handleWebhook("github"))
@@ -185,6 +182,10 @@ func (s *Server) validateReadRequest(w http.ResponseWriter, r *http.Request) boo
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
+	if isCrossSite(r) {
+		writeError(w, http.StatusForbidden, "cross-site read rejected")
+		return false
+	}
 	return s.authorizeAPIRequest(w, r, "remote read requires ATEAM_API_TOKEN")
 }
 
@@ -193,7 +194,7 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+	if isCrossSite(r) {
 		writeError(w, http.StatusForbidden, "cross-origin mutation rejected")
 		return false
 	}
@@ -210,6 +211,11 @@ func (s *Server) validateMutationRequest(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	return s.authorizeAPIRequest(w, r, "remote mutation requires ATEAM_API_TOKEN")
+}
+
+// isCrossSite reports whether the browser marked r as sent from another site.
+func isCrossSite(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site")
 }
 
 func isLoopbackRequest(remoteAddr string) bool {
@@ -723,18 +729,6 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (s *Server) handleBenchmarks(w http.ResponseWriter, r *http.Request) {
-	if !s.validateReadRequest(w, r) {
-		return
-	}
-	report, err := bench.RunSelfTest(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, report)
-}
-
 type approveRequest struct {
 	Change string `json:"change"`
 	Branch string `json:"branch"`
@@ -767,6 +761,34 @@ func validBranchName(name string) bool {
 	return !strings.ContainsFunc(name, func(r rune) bool {
 		return r < ' ' || r == 0x7f || strings.ContainsRune(" ~^:?*[\\#", r)
 	})
+}
+
+// forgeSpecDeltas reads the spec deltas of the change directory dir (with its trailing slash) at head, keyed as
+// state.ApprovalDigest takes them, and the files themselves for the write guard (#602 D3 A). A listing or read error
+// is returned, never taken for a change without deltas, which would approve an unread delta.
+func forgeSpecDeltas(ctx context.Context, files state.ForgeFiles, head, dir string) (map[string][]byte, []state.ForgeFile, error) {
+	capabilities, err := files.Dirs(ctx, head, dir+"specs")
+	if err != nil {
+		return nil, nil, err
+	}
+	var specs map[string][]byte
+	var read []state.ForgeFile
+	for _, capability := range capabilities {
+		rel := state.SpecDeltaPath(capability)
+		f, err := files.Read(ctx, head, dir+rel)
+		if err != nil {
+			return nil, nil, err
+		}
+		if f.Missing {
+			continue // a capability directory without spec.md holds no delta
+		}
+		if specs == nil {
+			specs = map[string][]byte{}
+		}
+		specs[rel] = f.Content
+		read = append(read, f)
+	}
+	return specs, read, nil
 }
 
 // handleOpenSpecApprove writes the owner approval edit (state.ApproveEdits) on a change's branch through the forge,
@@ -849,15 +871,20 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	if !read["design.md"].Missing {
 		design = append([]byte{}, read["design.md"].Content...)
 	}
+	specs, specFiles, err := forgeSpecDeltas(ctx, files, head, dir)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	// The board shows the worktree's files from disk; Refresh re-reads the disk, so only a push or pull brings the two
 	// together.
 	const retry = "; push or pull, refresh, then approve again"
-	if got := state.ApprovalDigest(read["proposal.md"].Content, design); got != req.Digest {
+	if got := state.ApprovalDigest(read["proposal.md"].Content, design, specs); got != req.Digest {
 		writeError(w, http.StatusConflict, fmt.Sprintf("%s on %s at %s has digest sha256:%s, not the sha256:%s shown%s",
 			req.Change, req.Branch, head, got, req.Digest, retry))
 		return
 	}
-	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, login, s.now())
+	proposal, tasks, err := state.ApproveEdits(read["proposal.md"].Content, design, read["tasks.md"].Content, specs, login, s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -866,8 +893,9 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		{Path: dir + "proposal.md", Content: proposal, SHA: read["proposal.md"].SHA},
 		{Path: dir + "tasks.md", Content: tasks, SHA: read["tasks.md"].SHA},
 	}
-	// The digest also covers design.md, so the write must fail if it moved too, though it is not rewritten.
-	unchanged := []state.ForgeFile{read["design.md"]}
+	// The digest also covers design.md and the spec deltas, so the write must fail if one moved, though none is
+	// rewritten.
+	unchanged := append([]state.ForgeFile{read["design.md"]}, specFiles...)
 	err = files.Write(ctx, req.Branch, head, "docs(openspec): approve "+req.Change+" via ateam serve", writes, unchanged)
 	log.Printf("openspec approve %s on %s as %s from %s: %v", req.Change, req.Branch, login, r.RemoteAddr, err)
 	if errors.Is(err, state.ErrForgeConflict) {

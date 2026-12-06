@@ -5,8 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +21,7 @@ import (
 // Approval states a change's proposal.md `Approved-by:` line can be in (#272 D3).
 const (
 	ApprovalUnapproved = "unapproved" // the line is empty or absent
-	ApprovalApproved   = "approved"   // filled, and its digest matches proposal.md and design.md
+	ApprovalApproved   = "approved"   // filled, and its digest matches proposal.md, design.md and the spec deltas
 	ApprovalStale      = "stale"      // filled with a digest that no longer matches
 	ApprovalUnbound    = "unbound"    // filled without a digest (D4 A: warns, never fails)
 	// ApprovalJudged is a `Judged-by:` line bound to the current digest, counted only while the review policy sets
@@ -29,7 +33,7 @@ const (
 type Approval struct {
 	Name    string `json:"name,omitempty"`    // approver and date, without the digest token
 	Digest  string `json:"digest,omitempty"`  // the 12 hex the line carries
-	Current string `json:"current,omitempty"` // the 12 hex of proposal.md and design.md now
+	Current string `json:"current,omitempty"` // the 12 hex of proposal.md, design.md and the spec deltas now
 	State   string `json:"state,omitempty"`
 	// File and At are set on stale only: the file that changed and the last commit touching it (sha7) or
 	// "uncommitted".
@@ -67,9 +71,11 @@ func headerLine(lines []string, prefix string) int {
 }
 
 // ApprovalDigest is the 12-hex sha256 an approval binds to: proposal.md without its `Approved-by:` and
-// `Judged-by:` lines (#424), then design.md when present (nil when absent), each LF-normalized and length-prefixed
-// (#272 D1 A). Filling either line never changes the digest the other binds to.
-func ApprovalDigest(proposal, design []byte) string {
+// `Judged-by:` lines (#424), then design.md when present (nil when absent), then each spec delta in path order
+// (#602 D1 A), each LF-normalized and length-prefixed (#272 D1 A). specs is keyed by the path under the change
+// directory (SpecDeltaPath); with none the digest is the two-file digest #272 defined. Filling either line never
+// changes the digest the other binds to.
+func ApprovalDigest(proposal, design []byte, specs map[string][]byte) string {
 	lines := strings.Split(strings.ReplaceAll(string(proposal), "\r\n", "\n"), "\n")
 	if i := approvalLine(lines); i >= 0 {
 		lines = append(lines[:i:i], lines[i+1:]...)
@@ -84,7 +90,47 @@ func ApprovalDigest(proposal, design []byte) string {
 		d := strings.ReplaceAll(string(design), "\r\n", "\n")
 		fmt.Fprintf(h, "design.md %d\n%s", len(d), d)
 	}
+	for _, name := range slices.Sorted(maps.Keys(specs)) {
+		s := strings.ReplaceAll(string(specs[name]), "\r\n", "\n")
+		fmt.Fprintf(h, "%s %d\n%s", name, len(s), s)
+	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// SpecDeltaPath is where OpenSpec keeps a change's delta for capability, relative to the change directory; it is
+// the only delta layout `openspec validate` reads, so it is the one the approval digest covers (#602 D1 A).
+func SpecDeltaPath(capability string) string { return "specs/" + capability + "/spec.md" }
+
+// readSpecDeltas reads every SpecDeltaPath under the change directory dir, nil when it has none. A capability
+// directory without spec.md holds no delta. Any other read error is returned: a delta that cannot be read must not
+// be digested as absent, which would turn its edit into an unchanged approval.
+func readSpecDeltas(dir string) (map[string][]byte, error) {
+	entries, err := os.ReadDir(filepath.Join(dir, "specs"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out map[string][]byte
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		rel := SpecDeltaPath(e.Name())
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = map[string][]byte{}
+		}
+		out[rel] = b
+	}
+	return out, nil
 }
 
 // parseApproval splits a trailing `sha256:<hex>` token off an `Approved-by:` value (D2 A).
@@ -97,12 +143,12 @@ func parseApproval(value string) (name, digest string) {
 	return value, ""
 }
 
-// approvalOf classifies a change's approval from its proposal.md and design.md (nil when absent). A filled
+// approvalOf classifies a change's approval from its proposal.md, design.md (nil when absent) and spec deltas. A filled
 // `Approved-by:` wins; otherwise a filled `Judged-by:` counts only when holdMyBeer reports the opt-in on, and it is
 // called only then, so a proposal without a judge's line never reads the policy.
-func approvalOf(proposal, design []byte, holdMyBeer func() bool) Approval {
+func approvalOf(proposal, design []byte, specs map[string][]byte, holdMyBeer func() bool) Approval {
 	value, _ := ParseProposal(proposal)
-	a := Approval{Current: ApprovalDigest(proposal, design), JudgedBy: testspec.JudgedBy(string(proposal))}
+	a := Approval{Current: ApprovalDigest(proposal, design, specs), JudgedBy: testspec.JudgedBy(string(proposal))}
 	if value == "" && a.JudgedBy != "" && holdMyBeer() {
 		value, a.Judged = a.JudgedBy, true
 	}
@@ -129,34 +175,44 @@ func holdMyBeerOn(policy []byte) bool {
 	return err == nil && p.HoldMyBeer
 }
 
-// staleSource names the file a stale approval's change touched and where: "uncommitted" when the working tree
-// differs from HEAD, else the sha7 of the last commit touching it. It runs git only on the stale path (D3).
-// design.md is always inspected: a deleted design makes the approval stale too, and git reports an absent path.
+// staleSource names the file a stale approval's change touched, relative to the change directory, and where:
+// "uncommitted" when the working tree differs from HEAD, else the sha7 of the last commit touching it. It runs git
+// only on the stale path (D3). design.md and the specs directory are always inspected: deleting either makes the
+// approval stale too, and git reports an absent path (#602).
 func staleSource(ctx context.Context, root, dir string) (file, at string) {
-	files := []string{"proposal.md", "design.md"}
-	for _, f := range files {
-		out, ok := gitOutput(ctx, root, "status", "--porcelain", "--", path.Join(dir, f))
+	const unknown = "proposal.md, design.md or specs/"
+	pathspecs := []string{"proposal.md", "design.md", "specs"}
+	for _, f := range pathspecs {
+		// -uall names an untracked spec delta itself, not its collapsed directory.
+		out, ok := gitOutput(ctx, root, "status", "--porcelain", "--untracked-files=all", "--", path.Join(dir, f))
 		if !ok {
-			return strings.Join(files, " or "), "uncommitted" // not a git checkout: nothing is committed
+			return unknown, "uncommitted" // not a git checkout: nothing is committed
 		}
-		if strings.TrimSpace(string(out)) != "" {
-			return f, "uncommitted"
+		first, _, _ := strings.Cut(string(out), "\n")
+		if len(first) > 3 {
+			p := first[3:] // porcelain v1: two status letters and a space, then the root-relative path
+			if _, renamed, ok := strings.Cut(p, " -> "); ok {
+				p = renamed
+			}
+			return strings.TrimPrefix(p, dir+"/"), "uncommitted"
 		}
 	}
 	args := []string{"log", "-1", "--format=%H", "--name-only", "--"}
-	for _, f := range files {
+	for _, f := range pathspecs {
 		args = append(args, path.Join(dir, f))
 	}
 	out, ok := gitOutput(ctx, root, args...)
 	fields := strings.Fields(string(out))
 	if !ok || len(fields) < 2 {
-		return strings.Join(files, " or "), "uncommitted"
+		return unknown, "uncommitted"
 	}
-	// The newest commit can touch both; design.md is named only when proposal.md is not among them.
-	file = path.Base(fields[len(fields)-1])
+	// The newest commit can touch several; proposal.md is named first, then design.md, then the first spec delta.
 	for _, f := range fields[1:] {
-		if path.Base(f) == "proposal.md" {
-			file = "proposal.md"
+		switch f = strings.TrimPrefix(f, dir+"/"); {
+		case f == "proposal.md":
+			return f, sha7(fields[0])
+		case f == "design.md", file == "":
+			file = f
 		}
 	}
 	return file, sha7(fields[0])
@@ -168,9 +224,9 @@ const approvalHold = "Hold: OPEN-Q proposal awaits owner approval"
 // ApproveEdits fills proposal.md's first unfenced `Approved-by:` line in the bound form
 // `Approved-by: <name> (<YYYY-MM-DD>) sha256:<12 hex>` and removes the approval hold from tasks.md, the one
 // owner edit that approves a change. It is pure so #181's handler can apply it to blobs it fetched; design is nil
-// when the change has no design.md. It errors when either line is missing; other OPEN-Q holds are owner
+// when the change has no design.md, and specs holds its spec deltas as ApprovalDigest takes them. It errors when either line is missing; other OPEN-Q holds are owner
 // decisions and stay.
-func ApproveEdits(proposal, design, tasks []byte, name string, date time.Time) (newProposal, newTasks []byte, err error) {
+func ApproveEdits(proposal, design, tasks []byte, specs map[string][]byte, name string, date time.Time) (newProposal, newTasks []byte, err error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, nil, fmt.Errorf("approve: empty approver name")
@@ -201,7 +257,7 @@ func ApproveEdits(proposal, design, tasks []byte, name string, date time.Time) (
 	if strings.HasSuffix(line, "\r") {
 		cr = "\r"
 	}
-	pLines[i] = fmt.Sprintf("%sApproved-by: %s (%s) sha256:%s%s", indent, name, date.Format("2006-01-02"), ApprovalDigest(proposal, design), cr)
+	pLines[i] = fmt.Sprintf("%sApproved-by: %s (%s) sha256:%s%s", indent, name, date.Format("2006-01-02"), ApprovalDigest(proposal, design, specs), cr)
 
 	tLines := strings.Split(string(tasks), "\n")
 	raw := tLines[holdLine-1]

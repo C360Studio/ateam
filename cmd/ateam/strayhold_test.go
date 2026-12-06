@@ -25,7 +25,7 @@ func TestStateHandoffAndPickupSurviveStrayHold(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("## 1. Work\n\nNote for reviewers. Hold: see #12\n\n- [x] 1.1 Task\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return runStateHandoff(dir, []string{"--agent", "claude", "--session", "S", "--goal", "goal 460", "--no-post"})
 	})
 	if code != 0 {
@@ -56,7 +56,7 @@ func TestStateHandoffAndPickupSurviveStrayHold(t *testing.T) {
 	}
 
 	// Only the validators stay fail-closed.
-	if code, _ := captureBenchError(t, func() int { return runStateHolds(dir) }); code != 1 {
+	if code, _ := captureStderr(t, func() int { return runStateHolds(dir) }); code != 1 {
 		t.Fatalf("state holds with a stray Hold = %d, want 1", code)
 	}
 }
