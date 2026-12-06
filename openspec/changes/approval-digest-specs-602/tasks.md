@@ -13,7 +13,7 @@
 - [x] 2.5 Archive check (premise: design Risks). Accept: record whether `openspec archive` rewrites a moved delta file, and that the digest of an archived change equals its approved digest in a test or a quoted run.
 - [x] 2.6 Text (premise: `.agents/protocol.md:30`, `internal/bootstrap/templates.go:294`, `AGENTS.md:84`, `docs/adoption.md:24` and `:190`, `docs/daily-use.md:39` name only `proposal.md` and `design.md`). Accept: each says the digest also covers the change's spec deltas; parity and `AGENTS.md` size checks pass.
 - [x] 2.7 Re-approval (premise: this change has `specs/harness/spec.md`, so 2.1 changes its own digest). Accept: after 2.1, hand off `blocked` for the owner's `Approved-by:` at the digest `spec-queue` prints; `spec-check` green with it.
-- [ ] 2.8 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; PR body carries the D4 release-note line; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
+- [x] 2.8 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; PR body carries the D4 release-note line; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
 
 ## 3. Close
 
