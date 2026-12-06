@@ -203,7 +203,7 @@ func TestInitRepoAndParitySensitivity(t *testing.T) {
 		_, _ = InitRepo(context.Background(), sub, Options{})
 		p := filepath.Join(sub, ".agents", "plugins", "ateam", "mcp_config.json")
 		_ = os.WriteFile(p, []byte(`{"mcpServers":{}}`), 0o644)
-		requireViolation(t, CheckParity(sub), ".agents/plugins/ateam/mcp_config.json", "missing ateam mcp server entry")
+		requireViolation(t, CheckParity(sub), ".agents/plugins/ateam/mcp_config.json", "expected enabled ateam stdio registration")
 	})
 }
 
