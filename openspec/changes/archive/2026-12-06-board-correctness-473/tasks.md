@@ -24,4 +24,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, then arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record (record 7459186032, round 3, at 5524b98): archive this change in a document-only commit, then arm auto-merge when the coordinator says so.

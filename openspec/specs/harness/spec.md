@@ -411,7 +411,7 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 #### Scenario: Repository and dashboard behavior
 
 - **WHEN** a user manages repositories and operates the dashboard
-- **THEN** The board SHALL support persisted repository registration, a selected repository, explicit forge settings, canonical OpenSpec requirement details and Current Ops. Mutations SHALL refuse a stale repository selection; failed persistence SHALL not change registration in memory. Explicit forge removal SHALL survive refresh, while automatic detection SHALL follow origin changes. Sync SHALL address the configured target and SHALL not fall back to a different repository after failure. Current Ops SHALL distinguish the selected checkout's inspected dirty state from uninspected worktrees, and compatible checkpoint SHA abbreviations SHALL not imply drift. Dashboard loads SHALL discard superseded results and clear stale state on failure. Dialogs SHALL contain focus, support Escape, and expose submission feedback. Benchmarks SHALL run on demand.
+- **THEN** The board SHALL support persisted repository registration, a selected repository, explicit forge settings, canonical OpenSpec requirement details and Current Ops. Mutations SHALL refuse a stale repository selection; failed persistence SHALL not change registration in memory. Explicit forge removal SHALL survive refresh, while automatic detection SHALL follow origin changes. Sync SHALL address the configured target and SHALL not fall back to a different repository after failure. Current Ops SHALL distinguish the selected checkout's inspected dirty state from uninspected worktrees, and compatible checkpoint SHA abbreviations SHALL not imply drift. Dashboard loads SHALL discard superseded results and clear stale state on failure. Dialogs SHALL contain focus, support Escape, and expose submission feedback.
 
 #### Scenario: Repository selection history
 
@@ -441,6 +441,36 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **WHEN** a client reads `/api/openspec` while another worktree's branch holds an OpenSpec change on `Hold: OPEN-Q`
 - **THEN** the response lists that change once with its branch, its worktree, its `proposal.md` text and its approval state read from that worktree's files
 - **AND** the OpenSpec tab sorts changes holding on `OPEN-Q` first and links each to its branch's pull request when the synced cards hold one
+
+#### Scenario: Clearing a card's agent
+
+- **WHEN** a client moves a card with `"agent": ""`
+- **THEN** the stored card has no agent, while a move that omits `agent` keeps the stored one
+- **AND** when a move fails, the board's agent select shows the stored agent again
+
+#### Scenario: Card links accept only http(s)
+
+- **WHEN** a client creates or upserts a card whose non-empty URL lacks an `http` or `https` scheme and a host, such as `javascript:alert(1)`
+- **THEN** the write is refused (400 from `POST /api/cards`) and nothing is stored
+- **AND** the board renders a card URL as a link only when it is `http(s)`, whatever the cache already holds
+
+#### Scenario: Current Ops reads each worktree's handoff
+
+- **WHEN** the state carries per-session `handoffs` and Current Ops renders a worktree
+- **THEN** it shows the handoff keyed `<agent>@<branch>` for that worktree, else the newest one recorded on that branch
+- **AND** a worktree with no handoff shows `no handoff recorded`, never invented verification or constraints
+
+#### Scenario: Board errors read as errors
+
+- **WHEN** a sync, move, card creation, mode switch or state load answers non-2xx, or the state carries `board_sync_error`, `status_write_error` or `hold_scan_error`
+- **THEN** the board shows the server's error text as an error, or the field as a warning, not a transient notice
+- **AND** a second submit of the new-card form while the first is in flight creates no second card
+
+#### Scenario: Unsynced board and requirement links
+
+- **WHEN** the board has never synced a forge
+- **THEN** the state JSON omits `board_synced_at`, so a remote-configured worktree with no PR evidence shows `Forge merge status not synced`
+- **AND** a card links to a requirement by its ID only as a whole word, so `GH-1` does not match text naming `GH-12`
 
 ### Requirement: Accurate positioning and adoption boundaries
 
