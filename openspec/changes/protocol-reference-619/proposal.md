@@ -1,5 +1,6 @@
 # Proposal: protocol-reference-619
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:c2eef6c77fe0
 
 ## Decisions you are making by approving
 
