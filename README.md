@@ -2,7 +2,7 @@
 
 **A harness for coding agents: one shared setup, durable session state, and review gates across Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`).**
 
-`ateam` is a single static Go binary with lifecycle hooks, a two-tool MCP server, and a local web board. You write your instructions, skills, and workflow rules once, then run one agent or switch between several across git worktrees without losing state, context, or test discipline. It is an experimentation lab: its fixtures check the harness itself and do not show that it improves agent performance (see [adoption boundaries](docs/adoption.md)).
+`ateam` is a single static Go binary with lifecycle hooks, a two-tool MCP server, and a local web board. You write your instructions, skills, and workflow rules once, then run one agent or switch between several across git worktrees without losing state, context, or test discipline. It is opinionated and Go-first, and it measures nothing itself: use across the repositories that adopt it is the evidence for what works (see [adoption boundaries](docs/adoption.md)).
 
 ## Languages today
 
@@ -10,9 +10,9 @@ Go is the primary target. Other languages get the language-neutral layer plus wh
 
 | Language | Supported | Not supported |
 | --- | --- | --- |
-| Go | Every command: `ateam mutate`, `ateam test-spec`, `ateam state debt`, `ateam bench` tasks | None; see the limits in the adoption guide |
-| Rust | `state debt` scans `.rs` and skips `target/`; `test-spec` gates `#[test]`-style attributes with no Rust toolchain (macro-generated tests fail closed) | `ateam mutate` is Go only: run `cargo-mutants` by hand ([recipe](docs/adoption.md#rust-repositories)); no Rust developer or reviewer contract; no Rust `bench` tasks |
-| Python | `state debt` scans `.py` | `test-spec`, mutation checks, `bench` tasks |
+| Go | Every command: `ateam mutate`, `ateam test-spec`, `ateam state debt` | None; see the limits in the adoption guide |
+| Rust | `state debt` scans `.rs` and skips `target/`; `test-spec` gates `#[test]`-style attributes with no Rust toolchain (macro-generated tests fail closed) | `ateam mutate` is Go only: run `cargo-mutants` by hand ([recipe](docs/adoption.md#rust-repositories)); no Rust developer or reviewer contract |
+| Python | `state debt` scans `.py` | `test-spec`, mutation checks |
 | Any | Hooks, MCP, pickup and handoff, forge state, OpenSpec tracks, the merge gate, and `ateam doctor` read repository and session metadata, not a compiler | `ateam init` detects no language and writes no `Taskfile.yml`; you supply the `verify` target |
 
 Limits and scanner details: [feature and language boundaries](docs/adoption.md#feature-and-language-boundaries).
@@ -24,9 +24,8 @@ Limits and scanner details: [feature and language boundaries](docs/adoption.md#f
 - **Right-sized planning.** [OpenSpec](https://github.com/Fission-AI/OpenSpec) changes take a `quick` or `design` track, trivial edits skip them, and one owner `Approved-by:` checkpoint gates the code.
 - **Guardrails.** Ponytail, a "smallest complete change" decision ladder, as an `on` or `off` mode; non-destructive Go mutation checks (`ateam mutate`); test-to-spec attribution (`ateam test-spec`); and commit-bound review gates that need a reviewer not weaker than the implementer (`ateam review`).
 - **Optional coordinator.** The `/coordinate` skill (a slash command in your agent CLI, not an `ateam` subcommand) moves a milestone through developer and reviewer runs and asks you once for every owner decision. Hold-my-beer mode hands some of those decisions to a judge ([daily guide](docs/daily-use.md#7-coordinate-a-milestone-optional)).
-- **Benchmarks.** `ateam bench` tests whether harness changes alter outcomes on reproducible Go tasks ([benchmarks/README.md](benchmarks/README.md)).
 
-Ponytail modes change injected guidance, not model settings or agent compliance. Native skill and hook activation evidence and same-model cross-runtime comparisons are [roadmap work](https://github.com/C360Studio/ateam/issues/16).
+Ponytail modes change injected guidance, not model settings or agent compliance. ateam measures nothing itself: use across the repositories that adopt it is the evidence for what works.
 
 ## Prerequisites and Installation
 
@@ -125,7 +124,6 @@ Run these in the repository you want agents to work in. A repository that alread
 | [docs/mcp.md](docs/mcp.md) | Registering and checking the two MCP tools |
 | [docs/model-review.md](docs/model-review.md) | Model routing, review records, `design_paths`, hold-my-beer, `review_record` |
 | [docs/adr/](docs/adr/0001-review-gate-scope.md) | Why: review gate scope (0001), tiers and bands (0002), role catalog (0003) |
-| [benchmarks/README.md](benchmarks/README.md) | Paired benchmark runs, native adapters, instruction bundles |
 
 ## Using the Web Board (`ateam serve`)
 
@@ -162,7 +160,6 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam review request\|notify\|whole` | Start a reviewer and send its result back; record a whole-repository review as a tag |
 | `ateam test-spec [--base REF]` | Check test citations against OpenSpec requirement headings (Go, Vitest, Rust); `--base` gates only changed tests |
 | `ateam mutate -pkg P -test T -file F -mutant M` | Non-destructive `go test -overlay` mutation check (Go only) |
-| `ateam bench [--selftest]`, `ateam bench run\|compare\|rescore\|export` | Offline self-tests; paired benchmark experiments |
 | `ateam hook --event <event> [--agent A]` | Lifecycle hook: `session-start`, `before-prompt`, `pre-compact`, `turn-end` |
 | `ateam mcp`, `ateam serve`, `ateam task [list\|<target>]` | Two-tool stdio MCP server; local web board; list or run `Taskfile.yml` targets |
 
@@ -178,8 +175,7 @@ Targets you will use most: `task verify` (all gates on a clean tree), `task buil
 ├── .mcp.json                  # Claude Code MCP registration
 ├── openspec/                  # specs/ (current truth) and changes/ (in flight, archived)
 ├── docs/                      # Guides and docs/adr/ decision records
-├── benchmarks/                # Experiment configs, bundles, and reports
-├── cmd/ateam/, internal/      # CLI entrypoint; bench, bootstrap, hook, mcpserver, mutate, review, state,
+├── cmd/ateam/, internal/      # CLI entrypoint; bootstrap, hook, mcpserver, mutate, review, state,
 │                              #   taskrunner, testspec, web
 ├── ui/                        # Svelte 5 + SvelteKit source for the board
 ├── scripts/, .github/, .gitea/  # merge-check and gate-files scripts; CI workflows
@@ -188,4 +184,4 @@ Targets you will use most: `task verify` (all gates on a clean tree), `task buil
 
 ## Origins
 
-Ponytail supplied the decision ladder and discipline ideas adapted into Go here. SemEngine informed shared-state handoff and pickup. [OpenSpec](https://github.com/Fission-AI/OpenSpec) supplies the spec and change workflow. [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) prompted the opt-in `design` track and the human approval checkpoint; ateam keeps a declared planning depth and a fixed-shape architecture artifact and omits personas, phases, and mandatory PRDs. The lab combines these ideas to explore harness configuration, without claiming that their effectiveness has already been measured.
+Ponytail supplied the decision ladder and discipline ideas adapted into Go here. SemEngine informed shared-state handoff and pickup. [OpenSpec](https://github.com/Fission-AI/OpenSpec) supplies the spec and change workflow. [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) prompted the opt-in `design` track and the human approval checkpoint; ateam keeps a declared planning depth and a fixed-shape architecture artifact and omits personas, phases, and mandatory PRDs. ateam combines these ideas without claiming that their effectiveness has been measured.
