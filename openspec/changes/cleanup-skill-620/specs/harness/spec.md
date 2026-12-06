@@ -53,8 +53,8 @@
 - **THEN** it is kept as `session <id> holds the lease (<age> ago)` or `session <id> handed off <age> ago; prune after 30m or pass --force`, and pickup does not mark it a prune candidate
 - **AND** a lease or handoff from the caller's own session does not keep it, while with no resolvable caller session every lease and handoff does
 - **AND** a writer lease or `.ateam/state.json` that exists but cannot be read or parsed keeps it as `writer lease unreadable: <err>` or `handoff cache unreadable: <err>`, while a missing one keeps nothing
-- **AND WHEN** `--force` is passed, a handoff within 30 minutes or a lease whose `ateam state writer` state is `stale` no longer keeps it (with `--dry-run`, listed as `would remove (forced)`), and every other keep reason still holds
-- **AND** under `--force` a lease whose state is `live` or `unknown`, or an unreadable lease or cache, still keeps it, for detached review checkouts and branch worktrees alike
+- **AND WHEN** `--force` is passed, a handoff within 30 minutes no longer keeps it, nor does a lease whose `ateam state writer` state is `stale` with reason `pid exited` (with `--dry-run`, listed as `would remove (forced)`), and every other keep reason still holds
+- **AND** under `--force` any other lease still keeps it with its state and reason and `session unverified`: `stale` with reason `past ttl` (other host, other PID namespace or no recorded host), `live`, `unknown`, or an unreadable lease or cache, for detached review checkouts, branch worktrees and coordinator worktrees alike; a worktree with no lease file keeps today's behaviour
 
 #### Scenario: Pickup names the owner of a host-created branch
 
