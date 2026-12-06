@@ -44,6 +44,11 @@ var fakeTree = map[string]struct{ content, sha string }{
 	"openspec/changes/alpha/design.md":   {"# Design\n", "blob-design"},
 }
 
+// fakeDirs are the contents API answers for directories, both forges' array shape (#602).
+var fakeDirs = map[string]string{
+	"openspec/changes/alpha/specs": `[{"name":"harness","path":"openspec/changes/alpha/specs/harness","type":"dir"},{"name":"README.md","path":"openspec/changes/alpha/specs/README.md","type":"file"},{"name":"model-review","type":"dir"}]`,
+}
+
 // githubBackend fakes gh: it answers from fakeTree and logs each call as JSON lines, PUT bodies included.
 func githubBackend(t *testing.T) forgeBackend {
 	dir := t.TempDir()
@@ -53,8 +58,13 @@ func githubBackend(t *testing.T) forgeBackend {
 		answer, _ := json.Marshal(map[string]string{"content": base64.StdEncoding.EncodeToString([]byte(f.content)), "encoding": "base64", "sha": f.sha})
 		writeRepoFile(t, tree, p, string(answer))
 	}
+	dirs := filepath.Join(dir, "dirs")
+	for p, answer := range fakeDirs {
+		writeRepoFile(t, dirs, p, answer)
+	}
 	t.Setenv("FORGE_CALL_LOG", log)
 	t.Setenv("FAKE_TREE", tree)
+	t.Setenv("FAKE_DIRS", dirs)
 	t.Setenv("FAKE_MOVED", "")
 	t.Setenv("GH_TOKEN", "")
 	writeFake(t, filepath.Join(dir, "gh"), `
@@ -64,7 +74,7 @@ case "$*" in
 "api repos/o/r/contents/"*"?ref="*)
   rest=${2#repos/o/r/contents/}; p=${rest%%\?ref=*}; ref=${rest#*\?ref=}
   echo "read|$p|$ref" >> "$FORGE_CALL_LOG"
-  if [ -f "$FAKE_TREE/$p" ]; then cat "$FAKE_TREE/$p"; else echo '{"message":"Not Found","status":"404"}'; exit 1; fi;;
+  if [ -f "$FAKE_DIRS/$p" ]; then cat "$FAKE_DIRS/$p"; elif [ -f "$FAKE_TREE/$p" ]; then cat "$FAKE_TREE/$p"; else echo '{"message":"Not Found","status":"404"}'; exit 1; fi;;
 "api repos/o/r/git/commits/"*) echo "base|${2#repos/o/r/git/commits/}" >> "$FORGE_CALL_LOG"; echo '{"tree":{"sha":"tree-base"}}';;
 "api -X POST repos/o/r/git/trees --input -") printf '%s|%s\n' tree "$(cat)" >> "$FORGE_CALL_LOG"; echo '{"sha":"tree-new"}';;
 "api -X POST repos/o/r/git/commits --input -") printf '%s|%s\n' commit "$(cat)" >> "$FORGE_CALL_LOG"; echo '{"sha":"commit-new"}';;
@@ -157,6 +167,10 @@ func giteaBackend(t *testing.T) forgeBackend {
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, repo+"/contents/"):
 			p := strings.TrimPrefix(r.URL.Path, repo+"/contents/")
 			calls = append(calls, forgeCall{Op: "read", Path: p, Ref: r.URL.Query().Get("ref")})
+			if answer, ok := fakeDirs[p]; ok {
+				_, _ = io.WriteString(w, answer)
+				return
+			}
 			f, ok := fakeTree[p]
 			if !ok {
 				http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
@@ -375,6 +389,32 @@ func TestGiteaHeadEscapesTheBranchPerSegment(t *testing.T) {
 			}
 			if gotPath != prefix+tc.branch || gotQuery != "" {
 				t.Errorf("server read path %q and query %q, want path %q and no query", gotPath, gotQuery, prefix+tc.branch)
+			}
+		})
+	}
+}
+
+// spec: harness / Approval digest covers the change's spec deltas
+func TestForgeFilesDirs(t *testing.T) {
+	for name, backend := range forgeBackends {
+		t.Run(name, func(t *testing.T) {
+			b := backend(t)
+			ctx := context.Background()
+			got, err := b.files.Dirs(ctx, fakeHead, "openspec/changes/alpha/specs")
+			if err != nil || strings.Join(got, ",") != "harness,model-review" {
+				t.Fatalf("Dirs(specs) = %q, %v; want the two directories and not the file", got, err)
+			}
+			if got, err := b.files.Dirs(ctx, fakeHead, "openspec/changes/beta/specs"); err != nil || got != nil {
+				t.Fatalf("Dirs(absent) = %q, %v; want nil, nil", got, err)
+			}
+			// A file answers with an object; reading it as an empty directory would digest a delta as absent.
+			if got, err := b.files.Dirs(ctx, fakeHead, "openspec/changes/alpha/proposal.md"); err == nil {
+				t.Fatalf("Dirs(file) = %q, want an error", got)
+			}
+			for _, c := range b.calls() {
+				if c.Op == "read" && c.Ref != fakeHead {
+					t.Errorf("listed %s at %q, want the head commit", c.Path, c.Ref)
+				}
 			}
 		})
 	}

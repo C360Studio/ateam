@@ -123,6 +123,33 @@ func nextCases() []struct {
 			want:  NextResult{Milestone: "A", Number: 2, Title: "issue 2", Skipped: []NextSkip{{Number: 1, Reason: "closed"}}, Unplaced: []int{7, 8}},
 		},
 		{
+			// #610: the review's reproduction, B came first with NoOrder [A].
+			name:  "an emphasised Order: line orders its milestone",
+			cards: []BoardCard{issue(1, "A", "**Order:** #1 -> #2"), issue(2, "A", "**Order:** #1 -> #2"), issue(3, "B", "After: A\nOrder: #3")},
+			want:  NextResult{Milestone: "A", Number: 1, Title: "issue 1"},
+		},
+		{
+			name:  "a milestone waited on with no order stops next",
+			cards: []BoardCard{issue(1, "A", "notes only"), issue(3, "B", "**After:** a\nOrder: #3")},
+			want:  NextResult{Milestone: "A", None: NextNoOrder, NoOrder: []string{"A"}},
+		},
+		{
+			name:  "a lossy Order: line waited on stops next",
+			cards: []BoardCard{issue(1, "A", "Order: #1 > #2"), issue(2, "A", "Order: #1 > #2"), issue(3, "B", "After: A\nOrder: #3")},
+			want:  NextResult{Milestone: "A", None: NextNoOrder, NoOrder: []string{"A"}},
+		},
+		{
+			name:  "an unordered milestone nobody waits on does not stop next",
+			cards: []BoardCard{issue(1, "A", "notes only"), issue(3, "B", "Order: #3")},
+			want:  NextResult{Milestone: "B", Number: 3, Title: "issue 3", NoOrder: []string{"A"}},
+		},
+		{
+			name: "the first waited-on milestone by title is named whatever the card order",
+			cards: []BoardCard{issue(5, "D", "After: C\nOrder: #5"), issue(4, "C", "notes"), issue(3, "B", "After: A\nOrder: #3"),
+				issue(1, "A", "notes")},
+			want: NextResult{Milestone: "A", None: NextNoOrder, NoOrder: []string{"A", "C"}},
+		},
+		{
 			name:  "other forges are ignored",
 			cards: []BoardCard{issue(1, "A", descA, otherForge), issue(2, "A", descA)},
 			want:  NextResult{Milestone: "A", Number: 2, Title: "issue 2", Skipped: []NextSkip{{Number: 1, Reason: "closed"}}},
@@ -275,6 +302,50 @@ func TestNextParsers(t *testing.T) {
 	}
 	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5"); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
 		t.Errorf("claims = %v, want [418 2 3 4]", got)
+	}
+}
+
+// TestOrderLineSpellings: every Order: spelling #610 names, with the issue list a reader of the line would write down
+// by hand, or no order when the line would lose an issue (D2). The label leniency is shared with After: and
+// Depends on: (D1), checked in TestLabelLeniencyIsShared.
+//
+// spec: harness / Shared computed next issue
+func TestOrderLineSpellings(t *testing.T) {
+	for _, tc := range []struct {
+		desc string
+		want []int
+		ok   bool
+	}{
+		{"Order: #1 -> #2", []int{1, 2}, true},
+		{"**Order:** #1 -> #2", []int{1, 2}, true},
+		{"_Order:_ #1 -> #2", []int{1, 2}, true},
+		{"- __Order:__ #1 → #2, #3", []int{1, 2, 3}, true},
+		{"Prose first. order: #7", []int{7}, true},
+		{"Order: #1 -> #2.\n#3 is deferred, see #4", []int{1, 2}, true},
+		{"Order: #1 -> #2 then the rest", []int{1, 2}, true},
+		{"Order: #1 > #2", nil, false},
+		{"Order: #1, #2 and #3", nil, false},
+		{"Order: #1 -> #2 (see #99)", nil, false},
+		{"Order: [#1](https://example.test/1) -> #2", nil, false},
+		{"Border: #1", nil, false},
+		{"in order: the first two", nil, false},
+	} {
+		got, ok := parseOrder(tc.desc)
+		if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("parseOrder(%q) = %v, %v; want %v, %v", tc.desc, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// spec: harness / Shared computed next issue
+func TestLabelLeniencyIsShared(t *testing.T) {
+	for _, emph := range []string{"", "**", "_", "__"} {
+		order, ok := parseOrder(emph + "Order:" + emph + " #1 -> #2")
+		after := parseAfter(emph + "After:" + emph + " v1 Title")
+		depends := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
+		if !ok || !reflect.DeepEqual(order, []int{1, 2}) || after != "v1 Title" || !reflect.DeepEqual(depends, []int{5, 6}) {
+			t.Errorf("emphasis %q: Order %v %v, After %q, Depends on %v", emph, order, ok, after, depends)
+		}
 	}
 }
 
