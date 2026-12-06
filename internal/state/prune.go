@@ -200,19 +200,7 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 		fmt.Fprintf(w, "WARNING: Forge board sync failed (serving cached board, synced=%s): %s\n", syncedDisplay, strings.TrimSpace(st.BoardSyncError))
 	}
 	var approve []string
-	defer func() {
-		if len(approve) == 0 {
-			return
-		}
-		line := "approve: ateam state prune --agent " + agent
-		if force {
-			line += " --force"
-		}
-		for _, item := range approve {
-			line += " --only " + item
-		}
-		fmt.Fprintln(w, line)
-	}()
+	defer func() { writeApproveLine(w, agent, force, approve) }()
 	for _, wt := range st.Git.Worktrees {
 		branch := strings.TrimSpace(wt.Branch)
 		name := branch
@@ -220,25 +208,17 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 			branch, name = "", filepath.Base(wt.Path)
 		}
 		remove, forced, reason := st.pruneVerdict(wt, agent, root, force)
-		if remove && only != nil {
-			if _, listed := only[name]; !listed {
-				remove, reason = false, "not in the approved preview"
+		approved, keep := "", reason
+		if remove {
+			var err error
+			if approved, keep, err = approvedHead(ctx, root, wt, name, only); err != nil {
+				fmt.Fprintf(w, "failed %s: cannot resolve head %s\n", name, wt.Head)
+				failed = true
+				continue
 			}
 		}
-		if !remove {
-			fmt.Fprintf(w, "kept %s: %s\n", name, reason)
-			continue
-		}
-		// The cache keeps an abbreviated head; the approve line and --only name the full commit, so a prefix
-		// shared with a later commit cannot pass as the previewed one.
-		approved, err := gitCombined(ctx, root, "rev-parse", "--verify", "--quiet", wt.Head+"^{commit}")
-		if err != nil {
-			fmt.Fprintf(w, "failed %s: cannot resolve head %s\n", name, wt.Head)
-			failed = true
-			continue
-		}
-		if head, listed := only[name]; listed && !strings.EqualFold(strings.TrimSpace(head), approved) {
-			fmt.Fprintf(w, "kept %s: moved since preview\n", name)
+		if !remove || keep != "" {
+			fmt.Fprintf(w, "kept %s: %s\n", name, keep)
 			continue
 		}
 		verb := "remove"
@@ -323,6 +303,40 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 		}
 	}
 	return failed
+}
+
+// approvedHead resolves wt's abbreviated cached head to the full commit the approve line and --only name, so a
+// prefix shared with a later commit cannot pass as the previewed one. With only set, it returns a keep reason for a
+// worktree the approved preview did not name or showed at another commit (#620).
+func approvedHead(ctx context.Context, root string, wt Worktree, name string, only map[string]string) (head, keep string, err error) {
+	if only != nil {
+		if _, listed := only[name]; !listed {
+			return "", "not in the approved preview", nil
+		}
+	}
+	head, err = gitCombined(ctx, root, "rev-parse", "--verify", "--quiet", wt.Head+"^{commit}")
+	if err != nil {
+		return "", "", err
+	}
+	if want, listed := only[name]; listed && !strings.EqualFold(strings.TrimSpace(want), head) {
+		return "", "moved since preview", nil
+	}
+	return head, "", nil
+}
+
+// writeApproveLine prints the command that removes exactly the worktrees a dry run listed, at their full heads.
+func writeApproveLine(w io.Writer, agent string, force bool, items []string) {
+	if len(items) == 0 {
+		return
+	}
+	line := "approve: ateam state prune --agent " + agent
+	if force {
+		line += " --force"
+	}
+	for _, item := range items {
+		line += " --only " + item
+	}
+	fmt.Fprintln(w, line)
 }
 
 func gitCombined(ctx context.Context, dir string, args ...string) (string, error) {
