@@ -1,5 +1,6 @@
 # Proposal: docs-drift-617
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:f0c2e9fb864f
 
 ## Track
 

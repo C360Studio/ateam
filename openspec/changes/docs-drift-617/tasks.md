@@ -3,7 +3,6 @@
 ## 1. Approval
 
 - [ ] 1.1 Owner approves the proposal (D1, D2) at the digest `task spec:queue` prints.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
