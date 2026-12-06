@@ -20,7 +20,7 @@ Read the task and the code it touches. List every place your change must reach: 
 
 Take the first option that fully works:
 
-1. **Does it need to exist?** Skip features, options, and flexibility nobody asked for, and name them in one line. Name the caller or spec scenario that needs it today; if there is none, do not build it.
+1. **Does it need to exist?** Skip features, options, and flexibility nobody asked for, and name them in one line. Name the caller or spec scenario that needs it today; if there is none, do not build it. This cuts mechanism, not capability: an input or use your users already have is a need with or without a spec scenario, and declaring it unsupported is the owner's scope cut, raised as OPEN-Q with the fix's cost.
 2. **Already in this codebase?** Use existing helpers, components, and patterns the way surrounding code does.
 3. **Standard library or platform feature?** Use Go stdlib or native browser capabilities before writing custom widgets.
 4. **An installed dependency?** Use it; never add a dependency for a few lines.
