@@ -13,7 +13,7 @@
 
 #### Scenario: Valid signed Gitea webhook payload
 
-- **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET`
+- **WHEN** `POST /api/webhooks/gitea` receives a payload signed with `ATEAM_WEBHOOK_SECRET` for a supported event and action (an `issues` or `pull_request` event whose action has a board meaning)
 - **THEN** the matching `BoardCard` column and labels update atomically in `.ateam/state.json` under `.ateam/state.lock` and the response reports `merge_allowed` based on fail-closed OpenSpec `Hold:` scanning: `false` while any hold is active or the Hold scan has failed, when the response also carries the scan error in `hold_scan_error`
 
 #### Scenario: A webhook keeps the queue fields a sync wrote

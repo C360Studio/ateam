@@ -3,14 +3,14 @@ Approved-by:
 
 ## Track
 
-`quick`: it modifies one existing `harness` Requirement (the webhook one) and adds none, touches one capability, adds no exported surface, and touches no boot path, durability/ack behaviour, gate file or `design_paths` glob (the policy declares none).
+`design`: D2 changes which webhook deliveries are acknowledged with 200 without updating the board. The change remains within the existing harness webhook Requirement and touches no gate files. See `design.md`.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
 - **A webhook updates only what it carries** (D1). When an event arrives for a card the last sync already wrote, the board changes only the title, column, labels, branch, head commit, merged flag and link; the milestone, its order, the issue's dependencies, the issues a pull request claims and its review records stay as the sync left them, so `next=` stays right between syncs. The other option skips any event for an existing card, which keeps those fields but leaves the column stale until the next sync.
-- **Only issue and pull request events change the board** (D2). Comments, pings, pushes and every other event, and issue or pull request actions the board has no column for (deleted, transferred, assigned and the like), are answered 200 and change nothing; a deleted issue leaves the board at the next sync. A comment on a pull request no longer creates a stray issue card. The other option deletes the card on a delete event, one more write path for a rare event the sync already handles.
+- **Only issue and pull request events change the board** (D2). Comments, pings, pushes and every other event, and issue or pull request actions the board has no column for (deleted, transferred, assigned and the like), are answered 200 and change nothing; a deleted issue leaves the board at the next sync. Such a delivery counts as received, so the forge does not send it again. A comment on a pull request no longer creates a stray issue card. The other option deletes the card on a delete event, one more write path for a rare event the sync already handles.
 - **Unsigned webhooks are taken only from this machine** (D3). With unsigned webhooks switched on and no secret, a request must come from a loopback address, name the server by a loopback host, carry no foreign `Origin`, and not be marked cross-site by the browser; anything else is refused 403. A web page you visit can no longer write the board. The other option removes unsigned mode, which breaks local testing without a secret.
 - **Board reads refuse cross-site browser requests** (D4). A read the browser marks cross-site is refused 403, as mutations already are; the board's own page is same-origin and unaffected.
 
