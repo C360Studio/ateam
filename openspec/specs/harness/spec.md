@@ -337,6 +337,12 @@ Task execution SHALL discover top-level targets in the project Taskfile and reje
 - **WHEN** a caller requests a target absent from the Taskfile
 - **THEN** execution returns an unknown-target error
 
+#### Scenario: A task run that overruns its deadline or is cancelled
+
+- **WHEN** a task run through `ateam task` or the MCP `ateam_task` call reaches its deadline or its context is cancelled while the task or a process it started is still running
+- **THEN** on Unix the whole process group of the `task` process SHALL be killed and the call SHALL return within about one second of the deadline, without waiting for a descendant that holds its output open
+- **AND** a failed run's error SHALL name the target and the failure without repeating the output, which is returned beside it: `ateam task` prints it once and the MCP `ateam_task` result carries the output followed by the error
+
 ### Requirement: Agent initialization and configuration parity
 
 Initialization SHALL write usable canonical instructions, skill adapters, hook settings, and OpenSpec scaffolding. Parity checks SHALL reject missing AGENTS imports, instruction size overflow, mismatched rule row counts, copied adapter checklists, missing native hook configuration, placeholder workflow content, and documented hook event drift.
@@ -1997,3 +2003,27 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** a pull request changes the forge detection or read-token code `ateam review gate` calls
 - **THEN** the change is under `internal/review/` and `Gate files` waits for the owner
+
+### Requirement: Approval digest covers the change's spec deltas
+
+The approval digest SHALL cover each `specs/<capability>/spec.md` under the change directory, in path order, after `proposal.md` and `design.md`, and SHALL equal the two-file digest when the change has none. `spec-check`, `spec-queue`, the `ateam/proposal` status and the board approve endpoint SHALL use it. `tasks.md` SHALL stay outside it, because the approving edit, task ticks and review rounds edit it after approval.
+
+#### Scenario: Spec delta edited after approval
+
+- **WHEN** an in-flight change's `specs/<capability>/spec.md` is edited, added or deleted after `Approved-by:` was filled with the digest
+- **THEN** `ateam state spec-check` exits 1 naming that file and the current digest, and `ateam state spec-queue` labels the change `stale approval`
+
+#### Scenario: Change without spec deltas
+
+- **WHEN** a change has no `specs/` directory
+- **THEN** its digest is the same as before this Requirement
+
+#### Scenario: Lifecycle edits after approval
+
+- **WHEN** after approval the hold is removed, tasks are ticked or appended in `tasks.md`, or the change is moved to `openspec/changes/archive/`
+- **THEN** the digest is unchanged
+
+#### Scenario: Board approval with a spec delta
+
+- **WHEN** the owner approves from the board a change with spec deltas and one of them differs at the branch head from what the board showed, or moves before the write
+- **THEN** the endpoint returns 409 and writes nothing

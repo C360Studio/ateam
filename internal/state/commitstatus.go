@@ -298,8 +298,12 @@ func touchedChanges(ctx context.Context, dir, baseRef, head string) []touchedCha
 		}
 		ch := touchedChange{ID: path.Base(d), Proposal: d + "/proposal.md"}
 		if hasProposal {
+			specs, ok := gitSpecDeltas(ctx, dir, head, d)
+			if !ok {
+				continue // an unreadable delta is not an absent one: post nothing rather than a wrong verdict
+			}
 			ch.ApprovedBy, _ = ParseProposal(proposal)
-			a := approvalOf(proposal, design, func() bool {
+			a := approvalOf(proposal, design, specs, func() bool {
 				policy, _ := gitOutput(ctx, dir, "show", head+":"+reviewPolicyFile)
 				return holdMyBeerOn(policy)
 			})
@@ -346,6 +350,32 @@ func changeDirs(files []string) []string {
 
 // gitOutput runs git in dir and reports whether it exited 0, unlike runGitOutput, which cannot tell an empty file
 // from a missing one.
+// gitSpecDeltas reads the spec deltas of change directory d at head, keyed as ApprovalDigest takes them (#602). It
+// reports false when git cannot list or read them.
+func gitSpecDeltas(ctx context.Context, dir, head, d string) (map[string][]byte, bool) {
+	names, ok := gitOutput(ctx, dir, "ls-tree", "-r", "--name-only", head, "--", d+"/specs/")
+	if !ok {
+		return nil, false
+	}
+	var out map[string][]byte
+	for _, name := range strings.Split(strings.TrimSpace(string(names)), "\n") {
+		rel := strings.TrimPrefix(name, d+"/")
+		parts := strings.Split(rel, "/")
+		if len(parts) != 3 || rel != SpecDeltaPath(parts[1]) {
+			continue // not OpenSpec's delta layout, so not covered (#602 D1 A)
+		}
+		b, ok := gitOutput(ctx, dir, "show", head+":"+name)
+		if !ok {
+			return nil, false
+		}
+		if out == nil {
+			out = map[string][]byte{}
+		}
+		out[rel] = b
+	}
+	return out, true
+}
+
 func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, bool) {
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

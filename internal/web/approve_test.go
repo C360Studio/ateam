@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 type fakeFiles struct {
 	tree      map[string]state.ForgeFile
 	writeErr  error
+	dirsErr   error
 	calls     int
 	writes    []state.ForgeFile
 	unchanged []state.ForgeFile
@@ -43,6 +45,26 @@ func (f *fakeFiles) Read(_ context.Context, ref, path string) (state.ForgeFile, 
 		return file, nil
 	}
 	return state.ForgeFile{Path: path, Missing: true}, nil
+}
+
+// Dirs lists the directories under dir that the tree's paths imply; dirsErr fails it.
+func (f *fakeFiles) Dirs(_ context.Context, ref, dir string) ([]string, error) {
+	f.calls++
+	if ref != "headsha" {
+		return nil, fmt.Errorf("list %s at %q, want the head commit", dir, ref)
+	}
+	if f.dirsErr != nil {
+		return nil, f.dirsErr
+	}
+	var names []string
+	for p := range f.tree {
+		rest, ok := strings.CutPrefix(p, dir+"/")
+		if name, _, nested := strings.Cut(rest, "/"); ok && nested && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 func (f *fakeFiles) Write(_ context.Context, branch, base, _ string, files, unchanged []state.ForgeFile) error {
@@ -222,5 +244,50 @@ func TestApproveRefusesTextOtherThanShown(t *testing.T) {
 	rec = postApprove(srv, h, approveBody, nil)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "push or pull, refresh, then approve again") {
 		t.Errorf("stale blob = %d %s, want 409 saying push or pull, refresh, then approve again", rec.Code, rec.Body.String())
+	}
+}
+
+// spec: harness / Approval digest covers the change's spec deltas
+func TestApproveCoversSpecDeltas(t *testing.T) {
+	const delta = "## ADDED Requirements\n"
+	// The fixture digest with the delta appended, computed outside Go:
+	//   printf 'proposal.md 27\n# Alpha\n\n\n## Why\n\nBecause.\ndesign.md 14\n# Design\n\nD1.\nspecs/harness/spec.md 22\n## ADDED Requirements\n' | shasum -a 256 | cut -c1-12
+	const withDelta = "dc7b60ecdea2"
+	tree := func() map[string]state.ForgeFile {
+		tr := approveTree(approveTasks)
+		tr["openspec/changes/alpha/specs/harness/spec.md"] = state.ForgeFile{Path: "openspec/changes/alpha/specs/harness/spec.md", Content: []byte(delta), SHA: "blob-s"}
+		// A capability directory without spec.md holds no delta.
+		tr["openspec/changes/alpha/specs/notes/README.md"] = state.ForgeFile{Path: "openspec/changes/alpha/specs/notes/README.md", Content: []byte("x\n"), SHA: "blob-n"}
+		return tr
+	}
+	body := `{"change":"alpha","branch":"claude/alpha","digest":"` + withDelta + `"}`
+
+	files := &fakeFiles{tree: tree()}
+	srv, h := approveServer(t, files)
+	if rec := postApprove(srv, h, body, nil); rec.Code != http.StatusOK {
+		t.Fatalf("approve = %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(string(files.writes[0].Content), "sha256:"+withDelta+"\n") {
+		t.Errorf("proposal = %q, want it bound to %s", files.writes[0].Content, withDelta)
+	}
+	var guarded []string
+	for _, f := range files.unchanged {
+		guarded = append(guarded, f.Path+"@"+f.SHA)
+	}
+	if want := "openspec/changes/alpha/design.md@blob-d,openspec/changes/alpha/specs/harness/spec.md@blob-s"; strings.Join(guarded, ",") != want {
+		t.Errorf("write guard = %v, want %s", guarded, want)
+	}
+
+	// The board showed the change without its delta, or the delta moved on the branch: 409, nothing written.
+	files = &fakeFiles{tree: tree()}
+	srv, h = approveServer(t, files)
+	if rec := postApprove(srv, h, approveBody, nil); rec.Code != http.StatusConflict || files.writes != nil {
+		t.Errorf("digest without the delta = %d, writes %+v; want 409 and none", rec.Code, files.writes)
+	}
+	// A failed listing is a forge error, never a change without deltas.
+	files = &fakeFiles{tree: approveTree(approveTasks), dirsErr: errors.New("HTTP 500")}
+	srv, h = approveServer(t, files)
+	if rec := postApprove(srv, h, approveBody, nil); rec.Code != http.StatusBadGateway || files.writes != nil {
+		t.Errorf("listing error = %d, writes %+v; want 502 and none", rec.Code, files.writes)
 	}
 }
