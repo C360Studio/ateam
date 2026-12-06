@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal (D1 foreground CI wait, D2 idle-run check before reporting idle, D3 no timer). Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves the proposal (D1 foreground CI wait, D2 idle-run check before reporting idle, D3 no timer).
 
 ## 2. Implementation
 
