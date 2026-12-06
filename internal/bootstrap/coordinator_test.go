@@ -285,7 +285,7 @@ func TestInitShipsDeveloperHandoffFields(t *testing.T) {
 			"A repository without scripts/gate-files.sh has no gate files: no Gate files check to wait on and no gate-change-approved to ask for, and a handoff states the script's absence and the commit it checked instead of quoting the script's line.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
-			"With each proposal, repeat the track its developer handoff names and, for `quick`, its reason, and list every action a developer handoff Goal names as owed by the owner.",
+			"In each proposal's reference block, repeat the track its developer handoff names and, for `quick`, its reason; list every action a developer handoff Goal names as owed by the owner under its How to answer.",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
@@ -312,14 +312,20 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 	for rel, want := range map[string][]string{
 		".agents/skills/coordinate/SKILL.md": {
 			"Before each owner message, run `ateam state sync` and, for every gate you would list, read its branch (`Approved-by:` filled, the hold gone) and the PR's comments since you last asked; drop a gate already answered",
-			"the developer run's conversation link when it has one (the one your launch tool returned; under herdr, its terminal name, as `hc attach <name>` and as the terminal to select in the herdr app), then the PR or issue,",
+			"head each gate with its issue and the developer run's conversation link when it has one (the one your launch tool returned; under herdr, its terminal name, as `hc attach <name>` and as the terminal to select in the herdr app), before the PR, which comes only in its reference block.",
 			"For a proposal, offer three ways to approve: answer you, and you pass the owner's words unchanged to that developer run; say it in the developer's conversation; or commit the `Approved-by:` edit themselves.",
-			"Leave out the first when that developer run handed off as `blocked` because its host refused the edit.",
+			"Leave out the first when that developer run handed off as `blocked` because its host refused the edit, and make the developer's conversation its How to answer line.",
 			"each PR that message newly asks about",
 			"a gate already asked and still unanswered adds nothing when you repeat it.",
+			// coordinate-owner-prompts-634 D1: action first, references last.
+			"Then lay the gate out in this order. **Status:** one sentence on what moved. **Decision needed:** in plain words, with no file paths, option letters or code identifiers, what each answer does. **How to answer:** one line the owner can copy, then one line naming the other ways to answer. **Reference:**",
+			"For a gate-file change, its How to answer line is the owner's yes, naming the PR and that sha, said in that developer run.",
+			// D2: unchanged queue-check findings outside the milestone shrink to a count.
+			"Show the full `ateam state queue-check` findings in your first owner message of the run and whenever they differ from your last owner message. Otherwise show in full only the findings that name the milestone you coordinate or its issues, and count the rest in one line,",
 		},
 		".agents/contracts/coordinator.md": {
 			"each pull request that message newly asks about, never for a gate repeated while still unanswered;",
+			"Show them in full in your first owner message of a run and whenever they change; otherwise show in full only those naming the milestone you coordinate or its issues, and count the rest in one line.",
 		},
 		".agents/contracts/developer.md": {
 			"Write `Approved-by:` only on the owner's own words, given in your conversation or passed on unchanged by the coordinator;",
@@ -342,6 +348,14 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 	contract, err := os.ReadFile(filepath.Join(dir, ".agents", "contracts", "coordinator.md"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The old wording repeated every queue-check finding unchanged (#634).
+	skill, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "coordinate", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(skill), "in step 4, unchanged.") {
+		t.Error("shipped coordinate skill still repeats every queue-check finding unchanged")
 	}
 	if strings.Contains(string(contract), "that message covers;") {
 		t.Error("shipped coordinator contract still counts every message that covers a pull request")
@@ -402,13 +416,18 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 			"Release a PR touching a gate file once it is the first approved PR in the order: message its developer run to merge `main` into its branch, hand off naming its live head, and arm once the owner's approval is posted and its required checks pass, and ask the owner for that approval only after that handoff.",
 			"From its release until it merges it stays first: release no other, a PR approved after its release included.",
 			"compare `ateam state next` and the milestone's `Order:` line with your last handoff, and name any change in that message",
-			"then the merge order as `Merge order: #<a> -> #<b>`",
+			"then the merge order by issue as `Merge order: #<issue> (PR #<pr>) -> #<issue> (PR #<pr>)`",
+			// coordinate-idle-developer-638 (D2): check idle developer runs before reporting nothing waiting.
+			"Before you tell the owner nothing is waiting while units are in flight, check your own developer runs: under herdr, `hc ls --label role=developer` lists them",
+			"one message to finish what it was doing and hand off",
 		},
 		".agents/contracts/developer.md": {
 			"When a coordinator started you, arm auto-merge only when its message tells you to.",
 			"hand off with the reason `holding` and wait.",
 			"merge `main` into your branch if it is behind, never by rebase",
 			"if that merge touched one of your pull request's code files, the review record no longer counts, so hand off `ready` for a new review instead.",
+			// coordinate-idle-developer-638 (D1): wait on CI in the foreground.
+			"never end your turn on a background watcher, since nothing wakes you when it finishes.",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
