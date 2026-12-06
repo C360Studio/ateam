@@ -41,5 +41,5 @@
 
 #### Scenario: A PID from another host or PID namespace proves nothing
 
-- **WHEN** no caller session id resolves and `writer.json` holds a live lease whose `pid` equals the caller's client PID but whose `host` or `pid_ns` differs from the caller's, or which records no `host`
-- **THEN** the handoff keeps `writer.json` byte-identical, as `ateam state writer` reports the lease `unknown`
+- **WHEN** no caller session ID resolves, no terminal identity matches under the existing herdr-pane rule, and a fresh lease's PID equals the caller's client/own PID, but its host or PID namespace differs or its host is absent
+- **THEN** the handoff keeps `writer.json` byte-identical and the lease remains the cached writer, as `ateam state writer` reports it `unknown`
