@@ -224,3 +224,55 @@ func TestApproveRefusesTextOtherThanShown(t *testing.T) {
 		t.Errorf("stale blob = %d %s, want 409 saying push or pull, refresh, then approve again", rec.Code, rec.Body.String())
 	}
 }
+
+// blockingLogin holds Login until released, standing in for a slow forge.
+type blockingLogin struct {
+	*fakeFiles
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingLogin) Login(ctx context.Context) (string, error) {
+	close(b.entered)
+	<-b.release
+	return b.fakeFiles.Login(ctx)
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
+func TestApproveDoesNotHoldBoardLockAcrossForgeCalls(t *testing.T) {
+	files := &blockingLogin{fakeFiles: &fakeFiles{tree: approveTree(approveTasks)}, entered: make(chan struct{}), release: make(chan struct{})}
+	srv, err := NewServer(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.forgeFiles = func(string, state.ForgeConfig) (state.ForgeFiles, error) { return files, nil }
+	srv.now = func() time.Time { return time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC) }
+	h := srv.Handler()
+
+	approved := make(chan *httptest.ResponseRecorder, 1)
+	go func() { approved <- postApprove(srv, h, approveBody, nil) }()
+	<-files.entered
+
+	read := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodGet, testBoardURL+"/api/state", nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		read <- rec.Code
+	}()
+	select {
+	case code := <-read:
+		if code != http.StatusOK {
+			t.Fatalf("GET /api/state during approval = %d, want 200", code)
+		}
+	case <-time.After(3 * time.Second):
+		close(files.release)
+		<-approved
+		t.Fatal("GET /api/state waited on an approval blocked in the forge")
+	}
+	close(files.release)
+	if rec := <-approved; rec.Code != http.StatusOK {
+		t.Fatalf("approve after release = %d: %s", rec.Code, rec.Body.String())
+	}
+}

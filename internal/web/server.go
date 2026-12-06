@@ -786,13 +786,16 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Hold mu only to bind the repository and read its state: the forge calls below can take up to 60 s, and the forge
+	// write's own conflict check, not mu, keeps two approvals of one change apart (#474).
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.validateRepoSelection(w, r) {
+		s.mu.Unlock()
 		return
 	}
 	root := s.currentRepo()
 	st, err := state.Load(root)
+	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
