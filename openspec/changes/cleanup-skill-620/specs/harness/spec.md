@@ -65,7 +65,7 @@
 
 - **WHEN** a clean linked worktree on the caller's `<agent>/coordinator` branch is labelled `merged (ancestor of main)` or `merged via #<n>`
 - **THEN** without `--force` it is listed as `kept <agent>/coordinator: coordinator worktree; pass --force once the run has ended`, and pickup does not mark it a prune candidate
-- **AND WHEN** `--force` is passed, it is removed under the same checks as any forced finished worktree, so any lease other than a proven-exited one still keeps it (with `--dry-run`, listed as `would remove (forced)`)
+- **AND WHEN** `--force` is passed, the coordinator rule is lifted and it is removed under every other check of this Requirement (with `--dry-run`, listed as `would remove (forced)`): no lease file or the caller's own lease imposes no lease-based keep, any other lease permits removal only when `ateam state writer` classifies it `stale` with reason `pid exited`, and the handoff window and a proven-exited lease's TTL are lifted as for any forced worktree
 
 #### Scenario: An Antigravity tool shell resolves the caller as agy
 
