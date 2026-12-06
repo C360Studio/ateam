@@ -1994,6 +1994,24 @@ func (st *State) SyncedAtFor(cfg ForgeConfig) time.Time {
 	return time.Time{}
 }
 
+// branchReferenced reports whether branch is checked out in a listed worktree or names a handoff slot.
+func (st *State) branchReferenced(branch string) bool {
+	if branch == "" {
+		return false
+	}
+	for _, wt := range st.Git.Worktrees {
+		if wt.Branch == branch {
+			return true
+		}
+	}
+	for _, h := range st.Handoffs {
+		if h != nil && h.Branch == branch {
+			return true
+		}
+	}
+	return false
+}
+
 // MergeForgeCards reconciles newly fetched remote cards for provider into the board,
 // pruning legacy demo cards and stale remote cards belonging to provider while preserving
 // legitimate local dashboard cards, cards from the other forge, and local hold/decision fields.
@@ -2030,7 +2048,10 @@ func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 		}
 		isLocalTask := strings.HasPrefix(existing.ID, "ATEAM-") || existing.Forge == "" || existing.Forge == string(ForgeLocal)
 		isOtherForge := provider != "" && existing.Forge != string(provider)
-		if isLocalTask || isOtherForge {
+		// A merged or closed PR leaves the sync once 50 newer items close; its worktree would then read "no PR",
+		// prune could not remove it and a handoff about it would read fresh again, so keep it while referenced (#612).
+		keepDonePR := isPRCard(existing) && existing.Column == "done" && st.branchReferenced(existing.Branch)
+		if isLocalTask || isOtherForge || keepDonePR {
 			merged = append(merged, existing)
 			seen[existing.ID] = true
 		}
