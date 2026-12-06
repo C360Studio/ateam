@@ -93,7 +93,7 @@ func TestStateWriterJSON(t *testing.T) {
 	})
 	for _, args := range [][]string{{"writer"}, {"writer", "--json", "extra"}, {"writer", "--nope"}} {
 		t.Run("usage "+strings.Join(args, " "), func(t *testing.T) {
-			code, _ := captureBenchError(t, func() int { return runState(t.TempDir(), args) })
+			code, _ := captureStderr(t, func() int { return runState(t.TempDir(), args) })
 			if code != 2 {
 				t.Fatalf("exit %d, want 2", code)
 			}

@@ -198,9 +198,9 @@ func checkQuotedCommand(cmd string, inv cliFlags) string {
 		name := strings.Join(toks[:k], " ")
 		if s, ok := inv.sets[name]; ok {
 			spec, path = s, k
-			// A set parsed from args[N:] sees args starting at the last path token (bench
-			// run/compare/export take args[0] = subcommand, args[1] = artifact), so N-1
-			// positionals come before its flags.
+			// A set parsed from args[N:] sees args starting at the last path token (a
+			// subcommand parsing args[2:] takes args[0] = subcommand, args[1] = operand), so
+			// N-1 positionals come before its flags.
 			if n := inv.parseFrom[name]; n > 0 {
 				lead = n - 1
 			}
@@ -300,16 +300,8 @@ func TestQuotedCommandsParse(t *testing.T) {
 func TestCheckQuotedCommand(t *testing.T) {
 	inv := flagSets(t, filepath.Join(repoRoot(t), "cmd", "ateam"), filepath.Join(repoRoot(t), "internal", "mutate"))
 	sets := inv.sets
-	run, compare := sets["bench run"], sets["bench compare"]
-	if !run["dry-run"] || run["output"] || len(run) != 2 {
-		t.Fatalf("bench run flags = %v, want exactly bool dry-run and value output", run)
-	}
-	if _, ok := compare["dry-run"]; ok || !compare["json"] {
-		t.Fatalf("bench compare flags = %v, want bool json and no dry-run", compare)
-	}
-	wantFrom := map[string]int{"bench run": 2, "bench compare": 2, "bench export": 2}
-	if fmt.Sprint(inv.parseFrom) != fmt.Sprint(wantFrom) {
-		t.Fatalf("parseFrom = %v, want %v: a new args[N:] parse needs its lead checked", inv.parseFrom, wantFrom)
+	if len(inv.parseFrom) != 0 {
+		t.Fatalf("parseFrom = %v, want none: a new args[N:] parse needs its lead checked", inv.parseFrom)
 	}
 	if spec := sets["review request"]; !spec["dry-run"] || spec["return-to"] {
 		t.Fatalf("review request flags = %v, want bool dry-run and value return-to", spec)
@@ -336,11 +328,6 @@ func TestCheckQuotedCommand(t *testing.T) {
 		{"ateam doctor --check", ""},
 		{"ateam state mode <on|off>", ""},
 		{"ateam --help", ""},
-		{"ateam bench compare <run.json> --json", ""},
-		{"ateam bench run <experiment.json> --dry-run --output <dir>", ""},
-		{"ateam bench export <run.json> --check <dir>", ""},
-		{"ateam bench compare <run.json> --dry-run", "flag --dry-run is not defined"},
-		{"ateam bench compare <run.json> extra --json", "flag --json after positional extra is never parsed"},
 	} {
 		if got := checkQuotedCommand(tc.cmd, inv); got != tc.want {
 			t.Errorf("checkQuotedCommand(%q) = %q, want %q", tc.cmd, got, tc.want)
