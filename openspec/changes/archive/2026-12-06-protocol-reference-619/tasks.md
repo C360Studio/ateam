@@ -52,4 +52,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit (stage the tick before committing), hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record (codex APPROVE at `f71ae69`, https://github.com/C360Studio/ateam/pull/675#issuecomment-7464568777): archive this change in a document-only commit (stage the tick before committing), hand off `holding`, and arm auto-merge when the coordinator says so.
