@@ -54,7 +54,7 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 #### Scenario: Current Ops reads each worktree's handoff
 
 - **WHEN** the state carries per-session `handoffs` and Current Ops renders a worktree
-- **THEN** it shows the handoff keyed `<agent>@<branch>` for that worktree, else one recorded on that branch
+- **THEN** it shows the handoff keyed `<agent>@<branch>` for that worktree, else the newest one recorded on that branch
 - **AND** a worktree with no handoff shows `no handoff recorded`, never invented verification or constraints
 
 #### Scenario: Board errors read as errors
