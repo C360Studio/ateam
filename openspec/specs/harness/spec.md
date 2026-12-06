@@ -448,6 +448,13 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `AGENTS.md`, `.agents/protocol.md`, a contract under `.agents/contracts/` or a skill under `.agents/skills/` quotes an inline `ateam` command
 - **THEN** `task verify` fails when ateam's own flag definitions would reject it: an unknown flag, a flag after the first positional argument, or a value flag missing its value before the next token; a span ending on a value flag is accepted as a reference to that flag
 
+#### Scenario: The rules index names only existing test files
+
+- **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
+- **THEN** the unit tests fail, naming the path and its row
+- **AND** they also fail when the index names no test file at all
+- **AND** `ateam doctor` and the index `ateam init` writes are unchanged
+
 ### Requirement: Board state and authenticated API access
 
 The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
@@ -1283,7 +1290,7 @@ When `ATEAM_ROLE=review` is set in its environment, `ateam hook` SHALL NOT write
 - **THEN** the three events write the lease as before
 
 ### Requirement: Committed team settings file
-`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
+`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`, `queue`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
 
 #### Scenario: Missing file
 - **WHEN** `.agents/ateam.json` does not exist
@@ -1756,6 +1763,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Verify task present
 - **WHEN** the root `Taskfile.yml` defines `verify`, or includes a file that defines it in a way the Task executable lists as `verify`
 - **THEN** doctor adds no verify-target violation
+
+#### Scenario: Generated instructions name no other task target
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
 
 ### Requirement: Recorded decision lines
 

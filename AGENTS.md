@@ -4,7 +4,7 @@ Guidance for coding agents. Codex and Gemini load this file as `AGENTS.md`; `CLA
 
 ## What this is for
 
-`ateam` is an opinionated, Go-first harness, CLI, MCP server, and project-management UI for Claude Code, Codex CLI, and Gemini CLI. It combines `semengine`'s shared-state handoff/pickup/preflight protocol, OpenSpec (`openspec/`) spec-driven change & `Hold:` queue discipline, dual-forge support (**GitHub** and **Gitea**), and `Taskfile.yml` standardization with Ponytail's senior-developer decision ladder, zero-dependency Go lifecycle hooks (`<10ms`), a low-tax 2-tool MCP server (`<300` tokens), and an embedded Svelte 5 + SvelteKit PM board (`ateam serve`).
+`ateam` is an opinionated, Go-first harness, CLI, MCP server, and project-management UI for Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`). It combines `semengine`'s shared-state handoff/pickup/preflight protocol, OpenSpec (`openspec/`) spec-driven change & `Hold:` queue discipline, dual-forge support (**GitHub** and **Gitea**), and `Taskfile.yml` standardization with Ponytail's senior-developer decision ladder, zero-dependency Go lifecycle hooks (`<10ms`), a low-tax 2-tool MCP server (`<300` tokens), and an embedded Svelte 5 + SvelteKit PM board (`ateam serve`).
 
 What works is judged by use across the repositories that adopt it; ateam measures nothing itself. See [adoption boundaries](docs/adoption.md) before using its generated instructions in another project.
 

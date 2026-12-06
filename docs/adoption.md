@@ -249,7 +249,7 @@ Before assigning a task, run `ateam state writer --json` in the checkout. It pri
 
 | `state` | Meaning |
 | --- | --- |
-| `none` | No lease file. |
+| `none` | No lease file. In the default-branch checkout this is not free: hooks write no lease there, so a live session in the main checkout also reads `none`. |
 | `live` | Same host and PID namespace, live PID, within the 10-minute TTL. |
 | `stale` | Same host and namespace with an exited PID, or a lease from elsewhere (or with no host) past the TTL. |
 | `unknown` | A lease from elsewhere within the TTL, a live PID past the TTL on the same host, or an unreadable or incomplete lease. An idle session left open reads this until it exits. |

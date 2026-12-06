@@ -287,6 +287,26 @@ func TestInitFailureReportsBackups(t *testing.T) {
 	}
 }
 
+// spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
+func TestInitNextStepsCodexTrustInMainCheckout(t *testing.T) {
+	// Codex keys a linked worktree's hook approval to its main checkout (#529), so init must not ask for one per worktree (#617).
+	root := t.TempDir()
+	code, stdout := captureStdout(t, func() int { return runInit(root, []string{"-dir", root}) })
+	if code != 0 {
+		t.Fatalf("runInit = %d, want 0", code)
+	}
+	var out struct {
+		NextSteps string `json:"next_steps"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("init output is not JSON: %v\n%s", err, stdout)
+	}
+	want := "Codex runs project hooks only after you run codex in the main checkout and approve them, which covers its worktrees; each separate clone needs its own approval"
+	if !strings.Contains(out.NextSteps, want) {
+		t.Fatalf("next_steps = %q, want it to contain %q", out.NextSteps, want)
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 func TestHookLatencyFindings(t *testing.T) {
 	tests := []struct {

@@ -79,7 +79,7 @@ func TestInitReviewRecordAIP(t *testing.T) {
 		if strings.HasSuffix(rel, "SKILL.md") {
 			continue
 		}
-		for _, want := range []string{"openspec/changes/archive/<date>-<id>/review-implementation.md", "`Verdict: PASS`", "`approval.md`", "never post a `reviewed-by:`", "`task merge:check`", "`--ff-only`"} {
+		for _, want := range []string{"openspec/changes/archive/<date>-<id>/review-implementation.md", "`Verdict: PASS`", "`approval.md`", "never post a `reviewed-by:`", "`ateam review gate`", "`--ff-only`"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s under aip lacks %q", rel, want)
 			}

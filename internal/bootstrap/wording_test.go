@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -35,14 +36,16 @@ var adopterWording = map[string][]string{
 		"A helper that mirrors the control flow of the code under test is not an oracle",
 		"Once the latest review record approves, move the change to `openspec/changes/archive/<date>-<id>/` in one commit touching only documents, which on GitHub needs no new record, and only then arm auto-merge.",
 		"On Gitea, where every commit after the record needs a new one, make that move before the PR is marked ready.",
-		"That commit ticks every task the change still lists, since `task spec:check` fails an open task in a change archived since the base.",
+		"That commit ticks every task the change still lists, since `ateam state spec-check` fails an open task in a change archived since the base.",
+		// #478: unquoted, Markdown renders __pycache__ as bold "pycache".
+		"target, .venv, and `__pycache__` directories",
 	},
 	".agents/contracts/architect.md": {
 		"Keep the repository read-only except the change's `design.md`, the premises in its `tasks.md` and the bullets under `## Decisions you are making by approving` in its `proposal.md`;",
 		"List each decision the design asks the owner to make in `proposal.md` under `## Decisions you are making by approving`",
 	},
 	".agents/skills/design/SKILL.md": {
-		"`task spec:check` fails a change with a `design.md` and no such bullet.",
+		"`ateam state spec-check` fails a change with a `design.md` and no such bullet.",
 	},
 	"openspec/config.yaml": {
 		"Open with a '## Decisions you are making by approving' section",
@@ -71,6 +74,45 @@ func TestAdopterWordingInGeneratedAndRepoFiles(t *testing.T) {
 					t.Errorf("%s %s lacks %q", label, rel, s)
 				}
 			}
+		}
+	}
+}
+
+// TestAgentsReadmeNamesEveryContract checks that both .agents/README.md copies name each contract
+// ateam init writes, so no role is reachable only through a skill (#478). The oracle is the set of
+// files the generated tree holds under .agents/contracts/, not the template text.
+// spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
+func TestAgentsReadmeNamesEveryContract(t *testing.T) {
+	generated := t.TempDir()
+	if _, err := InitRepo(context.Background(), generated, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(generated, ".agents", "contracts"))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("generated contracts: %v (%d files)", err, len(entries))
+	}
+	shipped, err := os.ReadFile(filepath.Join(generated, ".agents", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := os.ReadFile(filepath.Join("..", "..", ".agents", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	brace := regexp.MustCompile(`\.agents/contracts/\{([a-z,]+)\}\.md`).FindStringSubmatch(string(shipped))
+	if brace == nil {
+		t.Fatal("generated .agents/README.md lacks the .agents/contracts/{...}.md list")
+	}
+	listed := map[string]bool{}
+	for _, name := range strings.Split(brace[1], ",") {
+		listed[name+".md"] = true
+	}
+	for _, e := range entries {
+		if !listed[e.Name()] {
+			t.Errorf("generated .agents/README.md does not list %s", e.Name())
+		}
+		if link := "(contracts/" + e.Name() + ")"; !strings.Contains(string(repo), link) {
+			t.Errorf("repository .agents/README.md lacks the link %s", link)
 		}
 	}
 }
