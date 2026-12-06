@@ -1,9 +1,47 @@
-import type { DashboardPayload, WorktreeChange } from './board';
+import type { BoardCard, DashboardPayload, WorktreeChange } from './board';
 
 type LoadResult =
 	| { status: 'success'; payload: DashboardPayload }
 	| { status: 'failure'; error: string }
 	| { status: 'stale' };
+
+// responseError returns the server's {"error": ...} text for a non-2xx response, else `HTTP <status>`, so a
+// refused write shows why it was refused (#473).
+export async function responseError(response: Response): Promise<string> {
+	try {
+		const body = await response.json();
+		if (body && typeof body.error === 'string' && body.error.trim()) {
+			return `${body.error.trim()} (HTTP ${response.status})`;
+		}
+	} catch {
+		// not JSON: fall through to the status
+	}
+	return `HTTP ${response.status}`;
+}
+
+// createCardPoster sends one POST /api/cards at a time: a second submit while the first is in flight returns
+// 'busy' without a request, so a double click cannot mint two ATEAM-N cards (#473).
+export function createCardPoster(fetcher: typeof fetch = fetch) {
+	let inFlight = false;
+	return {
+		async create(
+			headers: Record<string, string>,
+			body: Partial<BoardCard>
+		): Promise<{ status: 'busy' } | { status: 'created'; card: BoardCard } | { status: 'failure'; error: string }> {
+			if (inFlight) return { status: 'busy' };
+			inFlight = true;
+			try {
+				const res = await fetcher('/api/cards', { method: 'POST', headers, body: JSON.stringify(body) });
+				if (!res.ok) return { status: 'failure', error: `Failed to create card: ${await responseError(res)}` };
+				return { status: 'created', card: await res.json() };
+			} catch (error) {
+				return { status: 'failure', error: error instanceof Error ? error.message : 'Failed to create card' };
+			} finally {
+				inFlight = false;
+			}
+		}
+	};
+}
 
 // A repository change invalidates responses already in flight, including failures.
 export function createDashboardLoader(fetcher: typeof fetch = fetch) {
@@ -14,7 +52,7 @@ export function createDashboardLoader(fetcher: typeof fetch = fetch) {
 			const request = ++generation;
 			try {
 				const response = await fetcher('/api/state', { headers });
-				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				if (!response.ok) throw new Error(await responseError(response));
 				const payload: DashboardPayload = await response.json();
 				return request === generation ? { status: 'success', payload } : { status: 'stale' };
 			} catch (error) {

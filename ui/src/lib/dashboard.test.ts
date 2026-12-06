@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { approveChange, createApprovals, emptyApprovals, type ApprovalState, createDashboardLoader, createSpecPanel, emptySpecPanel, type SpecPanelState } from './dashboard';
+import { approveChange, createApprovals, emptyApprovals, type ApprovalState, createDashboardLoader, createSpecPanel, emptySpecPanel, responseError, createCardPoster, type SpecPanelState } from './dashboard';
 
 function deferred() {
 	let resolve!: (response: Response) => void;
@@ -145,4 +145,36 @@ it.each(['success', 'failure'] as const)('drops an approval %s that completes af
 	else a.resolve(Response.json({ error: 'stale' }, { status: 409 }));
 	expect(await pending).toBe(false);
 	expect(current()).toEqual(emptyApprovals);
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('responseError and the state loader surface the server error text', async () => {
+	const json = (status: number, body: unknown) =>
+		new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+	expect(await responseError(json(400, { error: 'card url must be an http or https URL' }))).toBe(
+		'card url must be an http or https URL (HTTP 400)'
+	);
+	expect(await responseError(new Response('<html>bad gateway</html>', { status: 502 }))).toBe('HTTP 502');
+	expect(await responseError(json(500, { error: '  ' }))).toBe('HTTP 500');
+	const loader = createDashboardLoader(async () => json(500, { error: 'state.json is corrupt' }));
+	expect(await loader.load({})).toEqual({ status: 'failure', error: 'state.json is corrupt (HTTP 500)' });
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('a second card submit while the first is in flight sends no request', async () => {
+	let calls = 0;
+	let release: (r: Response) => void = () => {};
+	const poster = createCardPoster(async () => {
+		calls++;
+		return new Promise<Response>((resolve) => (release = resolve));
+	});
+	const first = poster.create({}, { title: 'once' });
+	expect(await poster.create({}, { title: 'once' })).toEqual({ status: 'busy' });
+	release(new Response(JSON.stringify({ id: 'ATEAM-1', title: 'once' }), { status: 200 }));
+	expect(await first).toEqual({ status: 'created', card: { id: 'ATEAM-1', title: 'once' } });
+	expect(calls).toBe(1);
+	// After the first settles, the next submit is sent again, and a refusal carries the server's text.
+	const refused = createCardPoster(async () => new Response(JSON.stringify({ error: 'card title is required' }), { status: 400 }));
+	expect(await refused.create({}, {})).toEqual({ status: 'failure', error: 'Failed to create card: card title is required (HTTP 400)' });
+	expect((await refused.create({}, {})).status).toBe('failure');
 });

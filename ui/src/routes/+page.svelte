@@ -2,14 +2,17 @@
 	import { onMount } from 'svelte';
 	import {
 		createApprovals,
+		createCardPoster,
 		createDashboardLoader,
 		createSpecPanel,
 		emptyApprovals,
 		emptySpecPanel,
+		responseError,
 		type ApprovalState,
 		type SpecPanelState
 	} from '$lib/dashboard';
 	const dashboardLoader = createDashboardLoader();
+	const cardPoster = createCardPoster();
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
 	import { openModal } from '$lib/modal';
 	import {
@@ -21,6 +24,7 @@
 		resolveCardRelations,
 		resolveConfiguredForges,
 		resolveRequirementCards,
+		safeHref,
 		specPanelRows,
 		type BoardCard,
 		type DashboardPayload,
@@ -31,6 +35,14 @@
 	let payload = $state<DashboardPayload | null>(null);
 	let loading = $state(true);
 	let errorMsg = $state('');
+	let creatingCard = $state(false);
+	const stateWarnings = $derived(
+		[
+			payload?.state.board_sync_error && `Forge board sync failed: ${payload.state.board_sync_error}`,
+			payload?.state.status_write_error && `Commit status write failed: ${payload.state.status_write_error}`,
+			payload?.state.hold_scan_error && `Hold scan failed, hold status unavailable: ${payload.state.hold_scan_error}`
+		].filter((w): w is string => Boolean(w))
+	);
 	let statusNotice = $state('');
 	let apiToken = $state('');
 
@@ -310,7 +322,7 @@
 			});
 			if (payload?.active_repo !== selectedRepo) return;
 			if (!res.ok) {
-				throw new Error(`HTTP ${res.status}`);
+				throw new Error(await responseError(res));
 			}
 			if (payload) {
 				payload.state.mode = mode;
@@ -324,7 +336,9 @@
 					: 'Failed to switch discipline mode';
 		}
 	}
-	async function moveCard(id: string, column: string, agent?: string) {
+	// agent undefined keeps the assignee and '' clears it (#473). select and stored restore the select's shown value
+	// when the move does not succeed, since the DOM keeps the user's choice otherwise.
+	async function moveCard(id: string, column: string, agent?: string, select?: HTMLSelectElement, stored?: string) {
 		const selectedRepo = payload?.active_repo;
 		if (!selectedRepo || loading) return;
 		try {
@@ -335,7 +349,7 @@
 			});
 			if (payload?.active_repo !== selectedRepo) return;
 			if (!res.ok) {
-				throw new Error(`Failed to move card (HTTP ${res.status})`);
+				throw new Error(`Failed to move card: ${await responseError(res)}`);
 			}
 			const updated: BoardCard = await res.json();
 			if (payload?.active_repo !== selectedRepo) return;
@@ -346,6 +360,7 @@
 		} catch (err) {
 			if (payload?.active_repo !== selectedRepo) return;
 			errorMsg = err instanceof Error ? err.message : 'Failed to move card';
+			if (select && stored !== undefined) select.value = stored;
 		}
 	}
 	async function createCard(e: SubmitEvent) {
@@ -357,38 +372,31 @@
 			.filter(Boolean);
 		const selectedRepo = payload?.active_repo;
 		if (!selectedRepo || loading) return;
-		try {
-			const res = await fetch('/api/cards', {
-				method: 'POST',
-				headers: authHeaders(true),
-				body: JSON.stringify({
-					title: newCardTitle.trim(),
-					column: newCardColumn,
-					type: newCardType,
-					agent: newCardAgent.trim(),
-					forge: newCardForge,
-					labels,
-					hold_reason: newCardHold.trim()
-				})
-			});
-			if (payload?.active_repo !== selectedRepo) return;
-			if (!res.ok) {
-				throw new Error(`Failed to create card (HTTP ${res.status})`);
-			}
-			const created: BoardCard = await res.json();
-			if (payload?.active_repo !== selectedRepo) return;
-			if (payload) {
-				payload.state.cards = [...payload.state.cards, created];
-			}
-			newCardTitle = '';
-			newCardLabels = '';
-			newCardHold = '';
-			showNewCardModal = false;
-			flashNotice(`Created card ${created.id}`);
-		} catch (err) {
-			if (payload?.active_repo !== selectedRepo) return;
-			errorMsg = err instanceof Error ? err.message : 'Failed to create card';
+		creatingCard = true;
+		const result = await cardPoster.create(authHeaders(true), {
+			title: newCardTitle.trim(),
+			column: newCardColumn,
+			type: newCardType,
+			agent: newCardAgent.trim(),
+			forge: newCardForge,
+			labels,
+			hold_reason: newCardHold.trim()
+		});
+		if (result.status === 'busy') return;
+		creatingCard = false;
+		if (payload?.active_repo !== selectedRepo) return;
+		if (result.status === 'failure') {
+			errorMsg = result.error;
+			return;
 		}
+		if (payload) {
+			payload.state.cards = [...payload.state.cards, result.card];
+		}
+		newCardTitle = '';
+		newCardLabels = '';
+		newCardHold = '';
+		showNewCardModal = false;
+		flashNotice(`Created card ${result.card.id}`);
 	}
 	async function syncForge(provider: string) {
 		const selectedRepo = payload?.active_repo;
@@ -400,17 +408,19 @@
 				body: JSON.stringify({ provider })
 			});
 			if (payload?.active_repo !== selectedRepo) return;
-			const data = await res.json();
-			if (payload?.active_repo !== selectedRepo) return;
 			if (!res.ok) {
-				flashNotice(`Forge sync note (${provider}): ${data.error || 'offline fallback active'}`);
+				const reason = await responseError(res);
+				if (payload?.active_repo !== selectedRepo) return;
+				errorMsg = `Forge sync failed (${provider}): ${reason}`;
 				return;
 			}
+			const data = await res.json();
+			if (payload?.active_repo !== selectedRepo) return;
 			if (!(await loadDashboard())) return;
 			flashNotice(`Synced ${data.synced ?? 0} items from ${provider}`);
-		} catch {
+		} catch (err) {
 			if (payload?.active_repo !== selectedRepo) return;
-			flashNotice('Using cached local board state (remote forge unreachable)');
+			errorMsg = `Forge sync failed (${provider}): ${err instanceof Error ? err.message : 'request failed'}; showing cached board state`;
 		}
 	}
 	function flashNotice(msg: string) {
@@ -489,6 +499,9 @@
 	{#if errorMsg && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
 		<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={loadDashboard} disabled={loading}>Reload state</button></div>
 	{/if}
+	{#each stateWarnings as warning (warning)}
+		<div class="banner warn" role="alert">{warning}</div>
+	{/each}
 
 	{#if payload}
 		<ModelRoutingPanel routing={payload.model_routing} />
@@ -581,8 +594,8 @@
 						<div class="context-field">
 							<dt>Linked PR / Addresses</dt>
 							<dd>
-								{#if selectedOps.prNumber && selectedOps.prUrl}
-									<a href={selectedOps.prUrl} target="_blank" rel="noreferrer" class="pr-link">
+								{#if selectedOps.prNumber && safeHref(selectedOps.prUrl)}
+									<a href={safeHref(selectedOps.prUrl)} target="_blank" rel="noreferrer" class="pr-link">
 										{selectedOps.prNumber} ↗
 									</a>
 									<span class="muted"> · {selectedOps.addresses}</span>
@@ -775,7 +788,7 @@
 										<select
 											aria-label="Column for {card.id}"
 											value={card.column}
-											onchange={(e) => moveCard(card.id, (e.currentTarget as HTMLSelectElement).value, card.agent)}
+											onchange={(e) => moveCard(card.id, e.currentTarget.value, undefined, e.currentTarget, card.column)}
 										>
 											{#each BOARD_COLUMNS as dest}
 												<option value={dest.id}>{dest.label}</option>
@@ -788,7 +801,7 @@
 										<select
 											aria-label="Agent for {card.id}"
 											value={card.agent || ''}
-											onchange={(e) => moveCard(card.id, card.column, (e.currentTarget as HTMLSelectElement).value)}
+											onchange={(e) => moveCard(card.id, card.column, e.currentTarget.value, e.currentTarget, card.agent || '')}
 										>
 											<option value="">Unassigned</option>
 											<option value="claude">claude</option>
@@ -850,7 +863,7 @@
 										</span>
 										<code>{row.change.branch}</code>
 										<span>{row.change.completed_tasks}/{row.change.total_tasks} tasks complete</span>
-										{#if row.prUrl}<a href={row.prUrl} target="_blank" rel="noopener noreferrer">pull request</a>{/if}
+										{#if safeHref(row.prUrl)}<a href={safeHref(row.prUrl)} target="_blank" rel="noopener noreferrer">pull request</a>{/if}
 									</summary>
 									<div role="status">
 										{#if row.openQ && approvals.done[`${row.change.branch}/${row.change.name}`]}
@@ -1115,7 +1128,7 @@
 				</label>
 				<div class="modal-actions">
 					<button type="button" class="btn secondary" onclick={() => (showNewCardModal = false)}>Cancel</button>
-					<button type="submit" class="btn primary">Create Card</button>
+					<button type="submit" class="btn primary" disabled={creatingCard}>Create Card</button>
 				</div>
 			</form>
 		</dialog>
@@ -1351,8 +1364,8 @@
 
 					<h2 class="drawer-title">{drawerCard.title}</h2>
 
-					{#if drawerCard.url}
-						<a href={drawerCard.url} target="_blank" rel="noreferrer" class="pr-link">
+					{#if safeHref(drawerCard.url)}
+						<a href={safeHref(drawerCard.url)} target="_blank" rel="noreferrer" class="pr-link">
 							Open on {drawerCard.forge || 'remote forge'} ({drawerCard.id}) ↗
 						</a>
 					{/if}
@@ -1370,7 +1383,7 @@
 									aria-label="Move {drawerCard.id} to column"
 									value={drawerCard.column}
 									onchange={(e) =>
-										moveCard(drawerCard.id, (e.currentTarget as HTMLSelectElement).value, drawerCard.agent)}
+										moveCard(drawerCard.id, e.currentTarget.value, undefined, e.currentTarget, drawerCard.column)}
 								>
 									{#each BOARD_COLUMNS as dest}
 										<option value={dest.id}>{dest.label}</option>
@@ -1383,7 +1396,7 @@
 									aria-label="Assign agent for {drawerCard.id}"
 									value={drawerCard.agent || ''}
 									onchange={(e) =>
-										moveCard(drawerCard.id, drawerCard.column, (e.currentTarget as HTMLSelectElement).value)}
+										moveCard(drawerCard.id, drawerCard.column, e.currentTarget.value, e.currentTarget, drawerCard.agent || '')}
 								>
 									<option value="">Unassigned</option>
 									<option value="claude">claude</option>
@@ -1849,6 +1862,10 @@
 	.banner.error {
 		background: #7f1d1d;
 		color: #fecaca;
+	}
+	.banner.warn {
+		background: #78350f;
+		color: #fde68a;
 	}
 	.strip {
 		display: grid;

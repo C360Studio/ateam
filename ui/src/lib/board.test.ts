@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	BOARD_COLUMNS,
 	buildOpsItems,
+	cardMatchesRequirement,
 	filterCards,
 	formatFiveFieldPrompt,
 	formatUserBadge,
@@ -9,6 +10,7 @@ import {
 	resolveCardRelations,
 	resolveConfiguredForges,
 	resolveRequirementCards,
+	safeHref,
 	specPanelRows,
 	type BoardCard,
 	type WorktreeChange
@@ -428,4 +430,78 @@ describe('specPanelRows', () => {
 		const rows = specPanelRows([approved, change('beta', 'claude/b', true)], []);
 		expect(rows.filter((r) => r.openQ).map((r) => r.change.name)).toEqual(['beta']);
 	});
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('safeHref links only http(s) URLs with a host', () => {
+	expect(safeHref('https://github.com/o/r/pull/1')).toBe('https://github.com/o/r/pull/1');
+	expect(safeHref('http://gitea.local:3000/o/r/issues/2')).toBe('http://gitea.local:3000/o/r/issues/2');
+	for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'vbscript:x', 'github.com/o/r', '//evil.example/x', 'https://', 'ftp://h/x', '', undefined]) {
+		expect(safeHref(bad), String(bad)).toBeUndefined();
+	}
+});
+
+const handoffBase = { addresses: '', constraints: '', checks_to_run: '', dirty: false, checkpoint_sha: '' };
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('Current Ops shows each worktree its own handoff and says when none is recorded', () => {
+	const items = buildOpsItems({
+		mode: 'on',
+		forge: { provider: 'local' } as never,
+		git: {
+			branch: 'main',
+			head_sha: 'aaa',
+			dirty: false,
+			worktrees: [
+				{ path: '/wt/a', branch: 'claude/a', head: 'a1' },
+				{ path: '/wt/b', branch: 'feature-b', head: 'b1' },
+				{ path: '/wt/c', branch: 'codex/c', head: 'c1' }
+			]
+		},
+		cards: [],
+		// last_handoff names another branch: it must not leak into any worktree once handoffs is present.
+		last_handoff: { ...handoffBase, branch: 'codex/c', goal: 'stale alias', done_when: 'alias done' },
+		handoffs: {
+			'codex@claude/a': { ...handoffBase, agent: 'codex', branch: 'claude/a', goal: 'wrong agent', done_when: 'codex done', updated_at: '2026-12-06T10:00:00Z' },
+			'claude@claude/a': { ...handoffBase, agent: 'claude', branch: 'claude/a', goal: 'exact slot', done_when: 'PR ready', checks_to_run: 'task ui:test', updated_at: '2026-12-01T00:00:00Z' },
+			'claude@feature-b': { ...handoffBase, agent: 'claude', branch: 'feature-b', goal: 'older b', done_when: 'old', updated_at: '2026-12-01T00:00:00Z' },
+			'gemini@feature-b': { ...handoffBase, agent: 'gemini', branch: 'feature-b', goal: 'newer b', done_when: 'new', updated_at: '2026-12-05T00:00:00Z' }
+		},
+		updated_at: '2026-12-06T12:00:00Z'
+	});
+	const byPath = Object.fromEntries(items.filter((i) => i.path).map((i) => [i.path, i]));
+	// Exact <agent>@<branch> slot wins over a newer handoff by another agent on the same branch.
+	expect(byPath['/wt/a'].goal).toBe('exact slot');
+	expect(byPath['/wt/a'].doneWhen).toBe('PR ready');
+	expect(byPath['/wt/a'].checksToRun).toBe('task ui:test');
+	// No agent inferable from the branch: the newest handoff on that branch.
+	expect(byPath['/wt/b'].goal).toBe('newer b');
+	// No handoff on this branch in the map: no invented verification, no last_handoff fallback.
+	expect(byPath['/wt/c'].doneWhen).toBe('no handoff recorded');
+	expect(byPath['/wt/c'].checksToRun).toBe('no handoff recorded');
+	expect(byPath['/wt/c'].constraints).toBe('no handoff recorded');
+	expect(byPath['/wt/c'].goal).not.toBe('stale alias');
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('Current Ops falls back to last_handoff only when the state has no handoffs map', () => {
+	const items = buildOpsItems({
+		mode: 'on',
+		forge: { provider: 'local' } as never,
+		git: { branch: 'main', head_sha: 'aaa', dirty: false, worktrees: [{ path: '/wt/c', branch: 'codex/c', head: 'c1' }] },
+		cards: [],
+		last_handoff: { ...handoffBase, branch: 'codex/c', goal: 'legacy', done_when: 'legacy done' },
+		updated_at: '2026-12-06T12:00:00Z'
+	});
+	expect(items[0].doneWhen).toBe('legacy done');
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('a card links to a requirement by its whole ID only', () => {
+	const req = { id: 'R-1', name: 'Board', spec: 'harness', statement: 'Tracked by GH-12 and ATEAM-7.' };
+	const card = (id: string): BoardCard => ({ id, title: 'unrelated words', column: 'backlog', type: 'issue' }) as BoardCard;
+	expect(cardMatchesRequirement(card('GH-1'), req)).toBe(false);
+	expect(cardMatchesRequirement(card('GH-12'), req)).toBe(true);
+	expect(cardMatchesRequirement(card('ATEAM-7'), req)).toBe(true);
+	expect(cardMatchesRequirement(card('EAM-7'), req)).toBe(false);
 });
