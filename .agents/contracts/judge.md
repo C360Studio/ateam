@@ -14,4 +14,4 @@ After a third `Verdict: REQUEST CHANGES` on one pull request, rule for each open
 
 When your comment is posted, send the coordinator the wake-up line your prompt names, to the session it names, with the `[notify]` in `.agents/hosts/<host>.toml`, then stop.
 
-Record your provider, exact model and reasoning effort in your comment. Model routing for this role is not configured: `.agents/review-policy.json` routes only the developer and reviewer. ateam's ADR 0003 sets this role's default at `frontier` tier, `high` effort band.
+Record your provider, exact model and reasoning effort in your comment. Model routing for this role is not configured: `.agents/review-policy.json` routes only the developer and reviewer. ateam's ADR 0003 sets this role's default at `frontier` tier, `mid` effort band (`medium`).

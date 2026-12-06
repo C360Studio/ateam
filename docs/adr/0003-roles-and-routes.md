@@ -1,6 +1,6 @@
 # ADR 0003: Role catalog and default routes
 
-- **Status:** Accepted (owner, 2026-10-27); amended 2026-11-26 to add the `coordinator` row (#417) and the hold-my-beer judge (#424); amended 2026-11-28 to record the judge's developer-question and status-label rulings (#432, #443) and the contracts `ateam init` ships
+- **Status:** Accepted (owner, 2026-10-27); amended 2026-11-26 to add the `coordinator` row (#417) and the hold-my-beer judge (#424); amended 2026-11-28 to record the judge's developer-question and status-label rulings (#432, #443) and the contracts `ateam init` ships; amended 2026-12-06 to move the `developer`, `coordinator` and `judge` default band from `high` to `mid` (#625, owner practice of `medium` effort; ruled under hold-my-beer on PR #660)
 - **Date:** 2026-10-27
 - **Deciders:** repository owner
 - **Builds on:** [ADR 0001](0001-review-gate-scope.md) (routes are attestations), [ADR 0002](0002-model-tiers-and-effort-bands.md) (tiers, bands, the not-weaker rule)
@@ -37,10 +37,10 @@ Routes name a tier and band from ADR 0002's tables, never a model, so a new mode
 | Role | Default | Allowed below the default |
 | --- | --- | --- |
 | `architect` | `frontier` / `high` | No |
-| `developer` | `frontier` / `high` | `workhorse` / `high`, only when all four hold (below) |
+| `developer` | `frontier` / `mid` | `workhorse` / `high`, only when all four hold (below) |
 | `reviewer` | Not weaker than every implementer run (ADR 0002 § 2); a different agent while `cross_provider` is `true` | No |
-| `coordinator` | `frontier` / `high` | No: it routes and never implements, so the `workhorse` conditions do not apply |
-| `judge` | `frontier` / `high`, one short session | No |
+| `coordinator` | `frontier` / `mid` | No: it routes and never implements, so the `workhorse` conditions do not apply |
+| `judge` | `frontier` / `mid`, one short session | No |
 
 A developer run may take `workhorse` only when:
 
