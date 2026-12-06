@@ -514,6 +514,17 @@ func handlePromptGet(root string, req rpcRequest) rpcResponse {
 		Name string `json:"name"`
 	}
 	_ = json.Unmarshal(req.Params, &p)
+	// The name becomes a path, so only a listed prompt is served (#474).
+	listed := false
+	for _, prompt := range listPrompts() {
+		if prompt["name"] == p.Name {
+			listed = true
+			break
+		}
+	}
+	if !listed {
+		return rpcErrorResp(req.ID, -32602, "unknown prompt: "+p.Name)
+	}
 	skillPath := filepath.Join(root, ".agents", "skills", p.Name, "SKILL.md")
 	data, err := os.ReadFile(skillPath)
 	if err != nil {
