@@ -125,6 +125,7 @@ Run these in the repository you want agents to work in. A repository that alread
 | [docs/brownfield.md](docs/brownfield.md) | The repository already has `AGENTS.md`, `CLAUDE.md`, hooks, or a `Taskfile.yml` |
 | [docs/daily-use.md](docs/daily-use.md) | Day to day: planning tracks, claim, handoff, review, merge, `/coordinate` |
 | [docs/hook-flow.md](docs/hook-flow.md) | What each lifecycle hook reads, writes, and returns |
+| [docs/test-attribution.md](docs/test-attribution.md) | Citing tests for `ateam test-spec`: `// spec:` and `//aip:verifies` syntax, scanned files, Rust and Vitest rules |
 | [docs/mcp.md](docs/mcp.md) | Registering and checking the two MCP tools |
 | [docs/model-review.md](docs/model-review.md) | Model routing, review records, `design_paths`, hold-my-beer, `review_record` |
 | [docs/adr/](docs/adr/0001-review-gate-scope.md) | Why: review gate scope (0001), tiers and bands (0002), role catalog (0003) |

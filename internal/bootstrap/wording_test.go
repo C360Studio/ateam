@@ -37,8 +37,6 @@ var adopterWording = map[string][]string{
 		"Once the latest review record approves, move the change to `openspec/changes/archive/<date>-<id>/` in one commit touching only documents, which on GitHub needs no new record, and only then arm auto-merge.",
 		"On Gitea, where every commit after the record needs a new one, make that move before the PR is marked ready.",
 		"That commit ticks every task the change still lists, since `ateam state spec-check` fails an open task in a change archived since the base.",
-		// #478: unquoted, Markdown renders __pycache__ as bold "pycache".
-		"target, .venv, and `__pycache__` directories",
 	},
 	".agents/contracts/architect.md": {
 		"Keep the repository read-only except the change's `design.md`, the premises in its `tasks.md` and the bullets under `## Decisions you are making by approving` in its `proposal.md`;",
@@ -74,6 +72,22 @@ func TestAdopterWordingInGeneratedAndRepoFiles(t *testing.T) {
 					t.Errorf("%s %s lacks %q", label, rel, s)
 				}
 			}
+		}
+	}
+	// #478: unquoted, Markdown renders __pycache__ as bold "pycache". The
+	// sentence is in the protocol init writes and, in this repository, in the
+	// adoption guide's language boundaries (#619 option 3).
+	const pycache = "target, .venv, and `__pycache__` directories"
+	for _, f := range []struct{ label, path string }{
+		{"generated .agents/protocol.md", filepath.Join(generated, ".agents", "protocol.md")},
+		{"repository docs/adoption.md", filepath.Join("..", "..", "docs", "adoption.md")},
+	} {
+		body, err := os.ReadFile(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), pycache) {
+			t.Errorf("%s lacks %q", f.label, pycache)
 		}
 	}
 }
