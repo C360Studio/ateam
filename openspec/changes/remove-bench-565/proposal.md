@@ -1,5 +1,5 @@
 # Proposal: remove-bench-565
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-06) sha256:1c758f50a330
 
 ## Track
 

@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves the proposal and design: approved 2026-12-06 at sha256:1c758f50a330, recommended options D1-D4 (a), relayed unchanged by the coordinator (t6s).
 
 ## 2. Implementation
 
