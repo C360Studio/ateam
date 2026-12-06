@@ -331,7 +331,7 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 			"Write `Approved-by:` only on the owner's own words, given in your conversation or passed on unchanged by the coordinator;",
 			"a summary of the answer, or an approval naming a digest other than the one `task spec:queue` prints, is not one, so ask again.",
 			"quote the owner's words and where they came from in the commit message.",
-			"When your host refuses the edit, do not retry it: hand off as `blocked` naming the refusal,",
+			"When your host refuses the edit, or any other action, do not retry it or work around it: hand off as `blocked` naming the refusal.",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
@@ -417,12 +417,17 @@ func TestInitShipsCoordinatorMergePlan(t *testing.T) {
 			"From its release until it merges it stays first: release no other, a PR approved after its release included.",
 			"compare `ateam state next` and the milestone's `Order:` line with your last handoff, and name any change in that message",
 			"then the merge order by issue as `Merge order: #<issue> (PR #<pr>) -> #<issue> (PR #<pr>)`",
+			// coordinate-idle-developer-638 (D2): check idle developer runs before reporting nothing waiting.
+			"Before you tell the owner nothing is waiting while units are in flight, check your own developer runs: under herdr, `hc ls --label role=developer` lists them",
+			"one message to finish what it was doing and hand off",
 		},
 		".agents/contracts/developer.md": {
 			"When a coordinator started you, arm auto-merge only when its message tells you to.",
 			"hand off with the reason `holding` and wait.",
 			"merge `main` into your branch if it is behind, never by rebase",
-			"if that merge touched one of your pull request's files, the review record no longer counts, so hand off `ready` for a new review instead.",
+			"if that merge touched one of your pull request's code files, the review record no longer counts, so hand off `ready` for a new review instead.",
+			// coordinate-idle-developer-638 (D1): wait on CI in the foreground.
+			"never end your turn on a background watcher, since nothing wakes you when it finishes.",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
@@ -503,8 +508,8 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"Never answer agy's folder-trust dialog",
 			"once with <wake-up>, where <reason> is",
 			"that command with your own session id for `{return_to}` and the message as its last argument (herdr: `hc send <your id> '<message>'`)",
-			"a wake-up your host refused is not resent, so when the host tells you a run you started blocked, errored or exited, read its terminal (`hc read <name>`), run `ateam state sync` and read every in-flight handoff newer than your last read.",
-			"Whenever the owner answers you, first run `ateam state sync` and read every in-flight handoff newer than your last read",
+			"a wake-up your host refused is not resent, so when the host tells you a run you started blocked, errored or exited, read its terminal (`hc read <name>`), run `ateam state sync` and read every in-flight handoff newer than your last read, whose Goal opens with its reason.",
+			"Whenever the owner answers you, first sync and read newer handoffs as in step 2",
 			"since you never post the approval and a yes relayed by you does not count",
 			"Pass an answer on only when the owner's own words name that proposal's digest, one per proposal when one answer covers several; never add a digest yourself",
 			"When a developer run hands off `blocked` because its host refused arming auto-merge, offer the owner two routes: confirm in that developer run, or arm it themselves.",
@@ -519,7 +524,7 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"Send each wake-up once. A send your host accepted (under herdr, `hc send` exiting 0) is accepted, not read: your handoff is the record.",
 			"do not resend it and never force it, which can answer the coordinator's dialog",
 			"when your host refuses the arm, do not retry it: hand off as `blocked` naming the refusal",
-			"Treat any other action your host refuses the same way: do not retry it or work around it; hand off as `blocked` naming it.",
+			"open the handoff Goal with your wake-up reason.",
 		},
 		".agents/skills/review-pr/SKILL.md": {
 			"with the forge CLI, never a connector or MCP tool, which an unattended run cannot approve",
