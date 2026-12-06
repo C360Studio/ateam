@@ -216,6 +216,58 @@ func sanitizeRefName(in string) string {
 	return "refs/heads/" + strings.Join(segs, "/")
 }
 
+// refDecision is the reference model of the decision a returned card b keeps over its cached copy prev, written from
+// the scenario "A decision removed from an issue leaves the cache" (#479); hits counts each rule it applies.
+func refDecision(prev, b BoardCard, branchHits map[string]int) string {
+	prevMarker := strings.HasPrefix(prev.Decision, "resolved -> ")
+	switch {
+	case b.Decision != "":
+		branchHits["read"]++
+		return b.Decision
+	case b.Column == "needs-decision" && prevMarker:
+		branchHits["marker cleared"]++
+		return ""
+	case b.Column != "needs-decision" && prev.Column == "needs-decision":
+		branchHits["marker written"]++
+		return "resolved -> " + b.Column
+	case prevMarker:
+		branchHits["marker kept"]++
+		return prev.Decision
+	case prev.Decision == "":
+		return ""
+	case b.Type == "pr":
+		branchHits["pr dropped"]++
+		return ""
+	case b.CommentsUnread || b.Column == "done":
+		branchHits["unread or closed kept"]++
+		return prev.Decision
+	default:
+		branchHits["read and dropped"]++
+		return ""
+	}
+}
+
+// genSyncCard generates the i-th card of a sync batch: any column, an optional decision line, read or unread comments,
+// and a PR in the third slot so PR and issue IDs never collide across steps.
+func genSyncCard(rng *rand.Rand, forgeName, prefix string, step, i int) BoardCard {
+	b := BoardCard{
+		ID:             fmt.Sprintf("%s-%d", prefix, i+1),
+		Type:           "issue",
+		Title:          fmt.Sprintf("%s step %d item %d", forgeName, step, i+1),
+		Column:         []string{"in-progress", "needs-decision", "done"}[rng.Intn(3)],
+		CommentsUnread: rng.Intn(2) == 1,
+		Forge:          forgeName,
+		HoldReason:     fmt.Sprintf("hold-%d", step%2),
+	}
+	if rng.Intn(3) == 0 {
+		b.Decision = fmt.Sprintf("Decision: step %d", step)
+	}
+	if i == 2 {
+		b.ID, b.Type = fmt.Sprintf("%s-PR-%d", prefix, i+1), "pr"
+	}
+	return b
+}
+
 // TestPropMergeForgeCardsHistory checks State.MergeForgeCards across generated histories of
 // demo/local card insertions and remote forge syncs against an independent reference model.
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
@@ -270,25 +322,7 @@ func TestPropMergeForgeCardsHistory(t *testing.T) {
 				var batch []BoardCard
 				batchByID := make(map[string]BoardCard, batchSize)
 				for i := 0; i < batchSize; i++ {
-					col := []string{"in-progress", "needs-decision", "done"}[rng.Intn(3)]
-					decision := ""
-					if rng.Intn(3) == 0 {
-						decision = fmt.Sprintf("Decision: step %d", step)
-					}
-					id, typ := fmt.Sprintf("%s-%d", prefix, i+1), "issue"
-					if i == 2 { // the third slot is a PR, so PR and issue IDs never collide across steps
-						id, typ = fmt.Sprintf("%s-PR-%d", prefix, i+1), "pr"
-					}
-					b := BoardCard{
-						ID:             id,
-						Type:           typ,
-						Title:          fmt.Sprintf("%s step %d item %d", forgeName, step, i+1),
-						Column:         col,
-						Decision:       decision,
-						CommentsUnread: rng.Intn(2) == 1,
-						Forge:          forgeName,
-						HoldReason:     fmt.Sprintf("hold-%d", step%2),
-					}
+					b := genSyncCard(rng, forgeName, prefix, step, i)
 					batch = append(batch, b)
 					batchByID[b.ID] = b
 				}
@@ -303,28 +337,7 @@ func TestPropMergeForgeCardsHistory(t *testing.T) {
 						if b.HoldReason == "" && prev.HoldReason != "" {
 							b.HoldReason = prev.HoldReason
 						}
-						// Reference model from the scenario "A decision removed from an issue leaves the cache" (#479).
-						prevMarker := strings.HasPrefix(prev.Decision, "resolved -> ")
-						switch {
-						case b.Decision != "":
-							branchHits["read"]++
-						case b.Column == "needs-decision" && prevMarker:
-							branchHits["marker cleared"]++
-						case b.Column != "needs-decision" && prev.Column == "needs-decision":
-							b.Decision = "resolved -> " + b.Column
-							branchHits["marker written"]++
-						case prevMarker:
-							b.Decision = prev.Decision
-							branchHits["marker kept"]++
-						case prev.Decision == "":
-						case b.Type == "pr":
-							branchHits["pr dropped"]++
-						case b.CommentsUnread || b.Column == "done":
-							b.Decision = prev.Decision
-							branchHits["unread or closed kept"]++
-						default:
-							branchHits["read and dropped"]++
-						}
+						b.Decision = refDecision(prev, b, branchHits)
 						nextRef = append(nextRef, b)
 						seenRef[prev.ID] = true
 						continue
