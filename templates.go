@@ -13,6 +13,7 @@ import "embed"
 //go:embed .agents/contracts/developer.md
 //go:embed .agents/contracts/judge.md
 //go:embed .agents/contracts/reviewer.md
+//go:embed .agents/skills/cleanup/SKILL.md
 //go:embed .agents/skills/coordinate/SKILL.md
 //go:embed .agents/skills/design/SKILL.md
 //go:embed .agents/skills/handoff/SKILL.md

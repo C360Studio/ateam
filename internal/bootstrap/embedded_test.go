@@ -12,7 +12,7 @@ import (
 	ateam "github.com/c360studio/ateam"
 )
 
-// The twelve instruction files init ships unchanged come from the root
+// The thirteen instruction files init ships unchanged come from the root
 // package's embed, and init writes every one of them (#619).
 // spec: harness / Agent initialization and configuration parity
 func TestEmbeddedTemplatesShip(t *testing.T) {
@@ -33,6 +33,7 @@ func TestEmbeddedTemplatesShip(t *testing.T) {
 		".agents/contracts/developer.md",
 		".agents/contracts/judge.md",
 		".agents/contracts/reviewer.md",
+		".agents/skills/cleanup/SKILL.md",
 		".agents/skills/coordinate/SKILL.md",
 		".agents/skills/design/SKILL.md",
 		".agents/skills/handoff/SKILL.md",
