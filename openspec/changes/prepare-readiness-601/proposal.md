@@ -1,5 +1,6 @@
 # Proposal: prepare-readiness-601
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:7af7bd135a7b
 
 ## Track
 
