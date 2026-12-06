@@ -550,11 +550,14 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
-		"A coordinator starts every hold-my-beer judge with the same variable",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
 		}
+	}
+	// The host guide says every hold-my-beer judge starts as a reviewer does.
+	if hosts := read(repoRoot(t), "docs/hosts.md"); !strings.Contains(hosts, "A coordinator starts every hold-my-beer judge with the same variable") {
+		t.Error("docs/hosts.md lacks the hold-my-beer judge's ATEAM_ROLE=review launch")
 	}
 }
 
