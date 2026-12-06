@@ -21,43 +21,50 @@ const pruneHandoffWindow = 30 * time.Minute
 // PruneVerdict reports whether `ateam state prune` run as agent would remove wt, and why (#229).
 // It reads only cached state and, for a finished branch worktree, that worktree's writer lease and state
 // cache, so pickup can call it inside the session-start budget. currentPath, when set, names the caller's
-// checkout, which is never removed. force skips only the occupancy check (#263).
+// checkout, which is never removed. force lifts only the coordinator rule, the 30-minute handoff window and
+// the TTL of a lease whose process is proven exited (#263, #620).
 func (st *State) PruneVerdict(wt Worktree, agent, currentPath string, force bool) (bool, string) {
+	remove, _, reason := st.pruneVerdict(wt, agent, currentPath, force)
+	return remove, reason
+}
+
+// pruneVerdict is PruneVerdict that also reports whether the removal needed one of force's overrides.
+func (st *State) pruneVerdict(wt Worktree, agent, currentPath string, force bool) (remove, forced bool, reason string) {
 	branch := strings.TrimSpace(wt.Branch)
 	detached := branch == "" || branch == "detached" || branch == "HEAD"
 	label := st.WorktreePRStatus(wt)
 	if st.isDefaultBranch(branch) {
-		return false, label
+		return false, false, label
 	}
 	if (currentPath != "" && samePath(wt.Path, currentPath)) ||
 		(!detached && branch == strings.TrimSpace(st.Git.Branch)) {
-		return false, "current checkout"
+		return false, false, "current checkout"
 	}
 	// git lists the main working tree first, and git worktree remove refuses it (#461).
 	if len(st.Git.Worktrees) > 0 && samePath(wt.Path, st.Git.Worktrees[0].Path) {
-		return false, "main working tree"
+		return false, false, "main working tree"
 	}
 	owner := inferAgentFromBranch(branch)
 	reviewPR := 0
 	if detached {
 		m := reviewCheckoutRe.FindStringSubmatch(filepath.Base(wt.Path))
 		if m == nil {
-			return false, label
+			return false, false, label
 		}
 		owner = m[1]
 		reviewPR, _ = strconv.Atoi(m[2])
 	}
 	if owner == "" {
-		return false, "no agent prefix (host-created branch)"
+		return false, false, "no agent prefix (host-created branch)"
 	}
 	if agent = strings.ToLower(strings.TrimSpace(agent)); owner != agent {
-		return false, "owned by " + owner
+		return false, false, "owned by " + owner
 	}
 	if wt.Dirty == nil {
-		return false, "dirty state unknown"
+		return false, false, "dirty state unknown"
 	}
 	if *wt.Dirty {
-		return false, "dirty"
+		return false, false, "dirty"
 	}
 	if detached {
 		// The number alone can name PRs on two forges, and a review may have checked out an older head of a
@@ -69,44 +76,46 @@ func (st *State) PruneVerdict(wt Worktree, agent, currentPath string, force bool
 				continue
 			}
 			if c.Column != "done" {
-				return false, fmt.Sprintf("review of open PR #%d", reviewPR)
+				return false, false, fmt.Sprintf("review of open PR #%d", reviewPR)
 			}
 			if c.HeadSHA != "" && SameCommitSHA(c.HeadSHA, wt.Head) {
 				headMatched = true
 			}
 		}
 		if !headMatched {
-			return false, fmt.Sprintf("head is not PR #%d's head in the forge cache", reviewPR)
+			return false, false, fmt.Sprintf("head is not PR #%d's head in the forge cache", reviewPR)
 		}
-		if !force {
-			if why := st.occupiedBy(wt); why != "" {
-				return false, why
-			}
+		why, forced := st.occupiedBy(wt, force)
+		if why != "" {
+			return false, false, why
 		}
-		return true, fmt.Sprintf("review of closed PR #%d", reviewPR)
+		return true, forced, fmt.Sprintf("review of closed PR #%d", reviewPR)
 	}
 	if strings.HasPrefix(label, "merged via ") || label == "merged (ancestor of main)" {
-		if !force {
-			// The coordinator contract's worktree has no PR and no commits of its own, so it reads merged as soon as
-			// main moves past its head, while its run may still wait hours on a developer or the owner (#445).
-			if strings.EqualFold(branch, owner+"/coordinator") {
-				return false, "coordinator worktree; pass --force once the run has ended"
-			}
-			if why := st.occupiedBy(wt); why != "" {
-				return false, why
-			}
+		// The coordinator contract's worktree has no PR and no commits of its own, so it reads merged as soon as
+		// main moves past its head, while its run may still wait hours on a developer or the owner (#445).
+		coordinator := strings.EqualFold(branch, owner+"/coordinator")
+		if coordinator && !force {
+			return false, false, "coordinator worktree; pass --force once the run has ended"
 		}
-		return true, label
+		why, forced := st.occupiedBy(wt, force)
+		if why != "" {
+			return false, false, why
+		}
+		return true, forced || coordinator, label
 	}
-	return false, label
+	return false, false, label
 }
 
-// occupiedBy names another session that may still be working in wt, or returns "" (#263). Every session of
-// one agent shares its branch prefix, so ownership alone cannot tell them apart. A writer lease counts while
-// its pid is alive or it was seen within writerLeaseTTL; a handoff for wt's branch in wt's own cache counts
-// for pruneHandoffWindow. The caller's own session never counts; when the caller's session is
-// unknown, every lease and handoff does.
-func (st *State) occupiedBy(wt Worktree) string {
+// occupiedBy names why another session's records keep wt, or returns "" (#263, #620). Every session of one
+// agent shares its branch prefix, so ownership alone cannot tell them apart. A writer lease from another session
+// lets wt go only when classifyWriterLease proves its process exited in this host and PID namespace; any other
+// lease (live, unknown, or stale past its TTL somewhere a PID check means nothing) keeps it, because removing a
+// running session's checkout loses its work. Without force, a proven-exited lease seen within writerLeaseTTL
+// and a handoff for wt's branch in wt's own cache under pruneHandoffWindow also keep it; force lifts those two
+// and reports that it did. An unreadable lease or cache keeps wt either way. The caller's own session never
+// counts; when the caller's session is unknown, every lease and handoff does.
+func (st *State) occupiedBy(wt Worktree, force bool) (why string, forced bool) {
 	caller := st.effectiveSessionID()
 	other := func(session string) bool {
 		session = strings.TrimSpace(session)
@@ -120,12 +129,21 @@ func (st *State) occupiedBy(wt Worktree) string {
 	}
 	lease, err := ReadWriterLease(wt.Path)
 	if err != nil {
-		return "writer lease unreadable: " + err.Error()
+		return "writer lease unreadable: " + err.Error(), false
 	}
 	if lease != nil && other(lease.SessionID) {
-		recent := !lease.LastSeen.IsZero() && time.Since(lease.LastSeen) < writerLeaseTTL
-		if recent || IsProcessAlive(lease.PID) {
-			return fmt.Sprintf("%s holds the lease (%s)", name(lease.SessionID), formatHandoffRelativeAge(lease.LastSeen))
+		state, reason := classifyWriterLease(lease)
+		if state != WriterStateStale || reason != "pid exited" {
+			if reason == "" {
+				reason = "pid alive within ttl"
+			}
+			return fmt.Sprintf("lease %s (%s); session unverified", state, reason), false
+		}
+		if time.Since(lease.LastSeen) < writerLeaseTTL {
+			if !force {
+				return fmt.Sprintf("%s holds the lease (%s)", name(lease.SessionID), formatHandoffRelativeAge(lease.LastSeen)), false
+			}
+			forced = true
 		}
 	}
 	var newest *Handoff
@@ -140,15 +158,18 @@ func (st *State) occupiedBy(wt Worktree) string {
 	// worktreeHandoffSlots skips slots this cache also holds, for display; an empty Handoffs map reads them all.
 	slots, err := readWorktreeHandoffSlots(&State{Git: st.Git}, wt)
 	if err != nil {
-		return "handoff cache unreadable: " + err.Error()
+		return "handoff cache unreadable: " + err.Error(), false
 	}
 	for _, h := range slots {
 		consider(h)
 	}
 	if newest != nil {
-		return fmt.Sprintf("%s handed off %s; prune after 30m or pass --force", name(newest.SessionID), formatHandoffRelativeAge(newest.UpdatedAt))
+		if !force {
+			return fmt.Sprintf("%s handed off %s; prune after 30m or pass --force", name(newest.SessionID), formatHandoffRelativeAge(newest.UpdatedAt)), false
+		}
+		forced = true
 	}
-	return ""
+	return "", forced
 }
 
 func samePath(a, b string) bool {
@@ -166,8 +187,11 @@ func samePath(a, b string) bool {
 
 // Prune removes each linked worktree PruneVerdict clears for agent, with its local branch and, when the
 // remote branch still points at the local head, its origin branch. Every other linked worktree is listed
-// with the reason it was kept. force overrides only the occupancy check. It reports whether any git step failed.
-func Prune(ctx context.Context, root string, st *State, agent string, dryRun, force bool, w io.Writer) (failed bool) {
+// with the reason it was kept. force lifts only PruneVerdict's three overrides. When only is non-nil, it maps
+// each worktree name an approved preview listed to the head it showed, and nothing else is removed, so a
+// worktree that became removable or moved since the preview waits for a new one (#620). A dry run ends with
+// the approve: line naming what it would remove. It reports whether any git step failed.
+func Prune(ctx context.Context, root string, st *State, agent string, dryRun, force bool, only map[string]string, w io.Writer) (failed bool) {
 	if st != nil && strings.TrimSpace(st.BoardSyncError) != "" {
 		syncedDisplay := "never"
 		if activeSync := st.SyncedAtFor(st.Forge); !activeSync.IsZero() {
@@ -175,25 +199,55 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 		}
 		fmt.Fprintf(w, "WARNING: Forge board sync failed (serving cached board, synced=%s): %s\n", syncedDisplay, strings.TrimSpace(st.BoardSyncError))
 	}
+	var approve []string
+	defer func() {
+		if len(approve) == 0 {
+			return
+		}
+		line := "approve: ateam state prune --agent " + agent
+		if force {
+			line += " --force"
+		}
+		for _, item := range approve {
+			line += " --only " + item
+		}
+		fmt.Fprintln(w, line)
+	}()
 	for _, wt := range st.Git.Worktrees {
 		branch := strings.TrimSpace(wt.Branch)
 		name := branch
 		if name == "" || name == "detached" || name == "HEAD" {
 			branch, name = "", filepath.Base(wt.Path)
 		}
-		remove, reason := st.PruneVerdict(wt, agent, root, force)
+		remove, forced, reason := st.pruneVerdict(wt, agent, root, force)
+		if remove && only != nil {
+			if _, listed := only[name]; !listed {
+				remove, reason = false, "not in the approved preview"
+			}
+		}
 		if !remove {
 			fmt.Fprintf(w, "kept %s: %s\n", name, reason)
 			continue
 		}
-		if dryRun {
-			fmt.Fprintf(w, "would remove %s: %s\n", name, reason)
-			continue
-		}
+		// The cache keeps an abbreviated head; the approve line and --only name the full commit, so a prefix
+		// shared with a later commit cannot pass as the previewed one.
 		approved, err := gitCombined(ctx, root, "rev-parse", "--verify", "--quiet", wt.Head+"^{commit}")
 		if err != nil {
 			fmt.Fprintf(w, "failed %s: cannot resolve head %s\n", name, wt.Head)
 			failed = true
+			continue
+		}
+		if head, listed := only[name]; listed && !strings.EqualFold(strings.TrimSpace(head), approved) {
+			fmt.Fprintf(w, "kept %s: moved since preview\n", name)
+			continue
+		}
+		verb := "remove"
+		if forced {
+			verb = "remove (forced)"
+		}
+		if dryRun {
+			fmt.Fprintf(w, "would %s %s: %s\n", verb, name, reason)
+			approve = append(approve, name+"@"+approved)
 			continue
 		}
 		// A detached checkout's commits are reachable only from its own HEAD, which removal discards. Pin it to

@@ -26,7 +26,7 @@ const (
 )
 
 var (
-	canonicalSkills = []string{"pickup", "handoff", "preflight", "ponytail", "review-pr", "design", "coordinate", "prepare"}
+	canonicalSkills = []string{"pickup", "handoff", "preflight", "ponytail", "review-pr", "design", "coordinate", "prepare", "cleanup"}
 	requiredHooks   = []string{"session-start", "before-prompt", "pre-compact", "turn-end"}
 )
 
@@ -437,6 +437,7 @@ func isNumberedTitle(title string) bool {
 }
 
 var requiredSkillMarkers = map[string][]string{
+	"cleanup":    {"## 1.", "ateam state prune --dry-run", "ateam state writer --json"},
 	"coordinate": {"## 1.", "ateam state next", "owner-prompts:"},
 	"design":     {"## 1.", "file:line", "adopter seam"},
 	"handoff":    {"## 1.", "ateam state handoff", "Goal:"},

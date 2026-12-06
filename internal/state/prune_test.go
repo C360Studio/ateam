@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -197,7 +198,7 @@ func TestPruneRemovesOnlyOwnedFinishedWorktrees(t *testing.T) {
 	remoteRefs := func() string { return git(root, "ls-remote", "origin") }
 	beforeWT, beforeRemote := worktrees(), remoteRefs()
 	var dry bytes.Buffer
-	if Prune(ctx, root, st, "claude", true, false, &dry) {
+	if Prune(ctx, root, st, "claude", true, false, nil, &dry) {
 		t.Fatalf("dry run reported a failure:\n%s", dry.String())
 	}
 	if worktrees() != beforeWT || remoteRefs() != beforeRemote {
@@ -208,7 +209,7 @@ func TestPruneRemovesOnlyOwnedFinishedWorktrees(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if Prune(ctx, root, st, "claude", false, false, &out) {
+	if Prune(ctx, root, st, "claude", false, false, nil, &out) {
 		t.Fatalf("prune reported a failure:\n%s", out.String())
 	}
 	for _, want := range []string{
@@ -362,7 +363,7 @@ func TestPrunePreservesWorkAddedAfterRefresh(t *testing.T) {
 			}
 
 			var out bytes.Buffer
-			failed := Prune(context.Background(), root, st, "claude", false, false, &out)
+			failed := Prune(context.Background(), root, st, "claude", false, false, nil, &out)
 			got := out.String()
 			switch scenario {
 			case "local commit after refresh", "detached commit past the PR head":
@@ -397,193 +398,250 @@ func TestPrunePreservesWorkAddedAfterRefresh(t *testing.T) {
 // spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
 func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 	// #263: every Claude session shares the claude/ prefix, so ownership alone lets one session remove the
-	// finished worktree another is still standing in.
+	// finished worktree another is still standing in. #321: the same holds for a closed PR's review checkout.
+	// #620: another session's lease lets a worktree go only when its process is proven exited in this host and
+	// PID namespace, with or without --force; --force lifts only the coordinator rule, the handoff window and a
+	// proven-exited lease's TTL.
 	clearAgentSessionEnv(t)
 	now := time.Now()
 	alive := os.Getpid()
+	exited := exitedPID(t)
+	here, hereNS := processPlace()
+	// The dry run resolves each removable head to its full sha for the approve line, so it needs a real commit.
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+		t.Setenv(k, v)
+	}
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "init"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	fullOut, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := strings.TrimSpace(string(fullOut))
+	short := full[:8]
 	type lease struct {
 		session  string
 		pid      int
 		lastSeen time.Duration
+		host, ns string
+		noAgent  bool
 	}
 	type handoff struct {
 		session string
 		age     time.Duration
 	}
-	const handoffReason = "session other handed off 5m ago; prune after 30m or pass --force"
+	at := func(session string, pid int, lastSeen time.Duration) *lease {
+		return &lease{session: session, pid: pid, lastSeen: lastSeen, host: here, ns: hereNS}
+	}
+	elsewhere := func(host, ns string) *lease {
+		return &lease{session: "other", pid: exited, lastSeen: 2 * time.Hour, host: host, ns: ns}
+	}
+	const (
+		handoffReason = "session other handed off 5m ago; prune after 30m or pass --force"
+		pastTTL       = "lease stale (past ttl); session unverified"
+		live          = "lease live (pid alive within ttl); session unverified"
+		removed       = "" // the worktree kind's finished label
+	)
 	cases := []struct {
 		name     string
 		caller   string
 		lease    *lease
+		badLease bool
 		handoff  *handoff
 		rootSlot bool   // the caller checkout's cache also holds the slot, with an older handoff
 		badCache string // "malformed" or "dir": the worktree's state.json cannot be read as JSON
 		prefix   bool   // reason ends in an error text that names a temp path, so match its start
 		force    bool
 		remove   bool
+		forced   bool
 		reason   string
 	}{
-		{name: "nothing recorded", caller: "me", remove: true, reason: "merged via #1"},
-		{name: "live pid lease from another session", caller: "me", lease: &lease{"other", alive, 2 * time.Hour}, reason: "session other holds the lease (2h ago)"},
-		{name: "recent lease with no live pid", caller: "me", lease: &lease{"other", 0, 3 * time.Minute}, reason: "session other holds the lease (3m ago)"},
-		{name: "expired lease with no live pid", caller: "me", lease: &lease{"other", 0, 2 * time.Hour}, remove: true, reason: "merged via #1"},
-		{name: "live lease without a session id", caller: "me", lease: &lease{"", alive, time.Minute}, reason: "an unknown session holds the lease (1m ago)"},
+		{name: "nothing recorded", caller: "me", remove: true, reason: removed},
+		{name: "live lease from another session", caller: "me", lease: at("other", alive, time.Minute), reason: live},
+		{name: "live pid past the ttl", caller: "me", lease: at("other", alive, 2*time.Hour), reason: "lease unknown (pid alive past ttl); session unverified"},
+		{name: "exited pid within the ttl", caller: "me", lease: at("other", exited, 3*time.Minute), reason: "session other holds the lease (3m ago)"},
+		{name: "exited pid past the ttl", caller: "me", lease: at("other", exited, 2*time.Hour), remove: true, reason: removed},
+		{name: "no pid recorded", caller: "me", lease: at("other", 0, 2*time.Hour), reason: "lease unknown (no pid recorded); session unverified"},
+		{name: "incomplete lease", caller: "me", lease: &lease{session: "other", pid: exited, lastSeen: 2 * time.Hour, host: here, ns: hereNS, noAgent: true}, reason: "lease unknown (lease incomplete); session unverified"},
+		// Each of these three is removed by the base: the PID is absent here and the lease expired.
+		{name: "expired lease from another host", caller: "me", lease: elsewhere("elsewhere", hereNS), reason: pastTTL},
+		{name: "expired lease from another pid namespace", caller: "me", lease: elsewhere(here, "pid:[4026531836]"), reason: pastTTL},
+		{name: "expired lease with no recorded host", caller: "me", lease: elsewhere("", ""), reason: pastTTL},
+		{name: "recent lease from another host", caller: "me", lease: &lease{session: "other", pid: exited, lastSeen: time.Minute, host: "elsewhere", ns: hereNS}, reason: "lease unknown (other host); session unverified"},
+		{name: "unreadable lease", caller: "me", badLease: true, reason: "writer lease unreadable: ", prefix: true},
 		{name: "fresh handoff from another session", caller: "me", handoff: &handoff{"other", 5 * time.Minute}, reason: handoffReason},
 		{name: "fresh handoff whose slot the caller's cache also holds", caller: "me", handoff: &handoff{"other", 5 * time.Minute}, rootSlot: true, reason: handoffReason},
-		{name: "old handoff from another session", caller: "me", handoff: &handoff{"other", 2 * time.Hour}, remove: true, reason: "merged via #1"},
-		{name: "caller's own live lease", caller: "me", lease: &lease{"me", alive, time.Minute}, remove: true, reason: "merged via #1"},
-		{name: "caller's own fresh handoff", caller: "me", handoff: &handoff{"me", 5 * time.Minute}, remove: true, reason: "merged via #1"},
-		{name: "unknown caller keeps a lease", lease: &lease{"me", alive, time.Minute}, reason: "session me holds the lease (1m ago)"},
+		{name: "old handoff from another session", caller: "me", handoff: &handoff{"other", 2 * time.Hour}, remove: true, reason: removed},
+		{name: "caller's own live lease", caller: "me", lease: at("me", alive, time.Minute), remove: true, reason: removed},
+		{name: "caller's own fresh handoff", caller: "me", handoff: &handoff{"me", 5 * time.Minute}, remove: true, reason: removed},
+		{name: "unknown caller keeps a lease", lease: at("me", alive, time.Minute), reason: live},
 		{name: "unknown caller keeps a handoff", handoff: &handoff{"me", 5 * time.Minute}, reason: "session me handed off 5m ago; prune after 30m or pass --force"},
-		{name: "force past a live lease", caller: "me", lease: &lease{"other", alive, 2 * time.Hour}, force: true, remove: true, reason: "merged via #1"},
-		{name: "force past a fresh handoff", caller: "me", handoff: &handoff{"other", 5 * time.Minute}, force: true, remove: true, reason: "merged via #1"},
 		// A deletion guard fails closed: a cache that may hold a fresh handoff but cannot be read keeps the worktree.
 		{name: "malformed handoff cache", caller: "me", badCache: "malformed", reason: "handoff cache unreadable: ", prefix: true},
 		{name: "unreadable handoff cache", caller: "me", badCache: "dir", reason: "handoff cache unreadable: ", prefix: true},
-		{name: "force past an unreadable handoff cache", caller: "me", badCache: "dir", force: true, remove: true, reason: "merged via #1"},
+
+		{name: "force with nothing recorded", caller: "me", force: true, remove: true, reason: removed},
+		{name: "force past an exited pid within the ttl", caller: "me", lease: at("other", exited, 3*time.Minute), force: true, remove: true, forced: true, reason: removed},
+		{name: "force past a fresh handoff", caller: "me", handoff: &handoff{"other", 5 * time.Minute}, force: true, remove: true, forced: true, reason: removed},
+		{name: "force with the caller's own live lease", caller: "me", lease: at("me", alive, time.Minute), force: true, remove: true, reason: removed},
+		{name: "force keeps a live lease", caller: "me", lease: at("other", alive, time.Minute), force: true, reason: live},
+		{name: "force keeps an unknown lease", caller: "me", lease: at("other", alive, 2*time.Hour), force: true, reason: "lease unknown (pid alive past ttl); session unverified"},
+		{name: "force keeps an expired lease from another host", caller: "me", lease: elsewhere("elsewhere", hereNS), force: true, reason: pastTTL},
+		{name: "force keeps an expired lease from another pid namespace", caller: "me", lease: elsewhere(here, "pid:[4026531836]"), force: true, reason: pastTTL},
+		{name: "force keeps an expired lease with no recorded host", caller: "me", lease: elsewhere("", ""), force: true, reason: pastTTL},
+		{name: "force keeps an unreadable lease", caller: "me", badLease: true, force: true, reason: "writer lease unreadable: ", prefix: true},
+		{name: "force keeps an unreadable handoff cache", caller: "me", badCache: "dir", force: true, reason: "handoff cache unreadable: ", prefix: true},
+	}
+	kinds := []struct {
+		name, dir, branch, slot, label string
+		merged                         bool
+		coordinator                    bool
+	}{
+		{name: "branch", dir: "claude-merged", branch: "claude/merged", slot: "claude/merged", label: "merged via #1"},
+		{name: "review checkout", dir: "claude-review-pr-6", branch: "", slot: "HEAD", label: "review of closed PR #6"},
+		{name: "coordinator", dir: "claude-coordinator", branch: "claude/coordinator", slot: "claude/coordinator", label: "merged (ancestor of main)", merged: true, coordinator: true},
 	}
 	clean, dirty := false, true
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(dir, ".ateam"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			write := func(path string, v any) {
-				t.Helper()
-				data, err := json.Marshal(v)
-				if err != nil {
+	for _, kind := range kinds {
+		for _, tc := range cases {
+			t.Run(kind.name+"/"+tc.name, func(t *testing.T) {
+				wantRemove, wantForced, wantReason := tc.remove, tc.forced, tc.reason
+				if wantReason == removed {
+					wantReason = kind.label
+				}
+				if kind.coordinator {
+					if !tc.force {
+						// Without --force the coordinator rule keeps it before any lease is read.
+						wantRemove, wantForced, wantReason = false, false, "coordinator worktree; pass --force once the run has ended"
+					} else if wantRemove {
+						wantForced = true
+					}
+				}
+				dir := filepath.Join(t.TempDir(), kind.dir)
+				if err := os.MkdirAll(filepath.Join(dir, ".ateam"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(path, data, 0o644); err != nil {
-					t.Fatal(err)
+				write := func(path string, v any) {
+					t.Helper()
+					data, err := json.Marshal(v)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, data, 0o644); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}
-			st := defaultState()
-			st.Git.Branch = "main"
-			st.CurrentAgent, st.CurrentSessionID = "claude", tc.caller
-			st.Cards = []BoardCard{{ID: "GH-PR-1", Number: 1, Type: "pr", Column: "done", Merged: true, Branch: "claude/merged", HeadSHA: "aaaaaaa"}}
-			if tc.lease != nil {
-				write(WriterLeasePath(dir), WriterLease{Agent: "claude", SessionID: tc.lease.session, PID: tc.lease.pid, LastSeen: now.Add(-tc.lease.lastSeen)})
-			}
-			if tc.handoff != nil {
-				h := &Handoff{Goal: "finish #1", Agent: "claude", SessionID: tc.handoff.session, Branch: "claude/merged", UpdatedAt: now.Add(-tc.handoff.age)}
-				write(CacheFilePath(dir), map[string]any{"handoffs": map[string]*Handoff{"claude@claude/merged": h}})
-				if tc.rootSlot {
-					old := *h
-					old.UpdatedAt = now.Add(-2 * time.Hour)
-					st.Handoffs = map[string]*Handoff{"claude@claude/merged": &old}
+				st := defaultState()
+				st.Git.Branch = "main"
+				st.CurrentAgent, st.CurrentSessionID = "claude", tc.caller
+				st.Cards = []BoardCard{
+					{ID: "GH-PR-1", Number: 1, Type: "pr", Column: "done", Merged: true, Branch: "claude/merged", HeadSHA: full},
+					{ID: "GH-PR-6", Number: 6, Type: "pr", Column: "done", Merged: true, Branch: "claude/x", HeadSHA: full},
 				}
-			}
-			switch tc.badCache {
-			case "malformed":
-				if err := os.WriteFile(CacheFilePath(dir), []byte(`{"handoffs": {"claude@claude/merged": `), 0o644); err != nil {
-					t.Fatal(err)
+				if tc.lease != nil {
+					agent := "claude"
+					if tc.lease.noAgent {
+						agent = ""
+					}
+					write(WriterLeasePath(dir), WriterLease{Agent: agent, SessionID: tc.lease.session, PID: tc.lease.pid, LastSeen: now.Add(-tc.lease.lastSeen), Host: tc.lease.host, PIDNamespace: tc.lease.ns})
 				}
-			case "dir":
-				if err := os.MkdirAll(CacheFilePath(dir), 0o755); err != nil {
-					t.Fatal(err)
+				if tc.badLease {
+					if err := os.WriteFile(WriterLeasePath(dir), []byte(`{"agent": `), 0o644); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}
-			matches := func(got string) bool {
-				if tc.prefix {
-					return strings.HasPrefix(got, tc.reason)
+				if tc.handoff != nil {
+					h := &Handoff{Goal: "finish #1", Agent: "claude", SessionID: tc.handoff.session, Branch: kind.slot, UpdatedAt: now.Add(-tc.handoff.age)}
+					write(CacheFilePath(dir), map[string]any{"handoffs": map[string]*Handoff{"claude@" + kind.slot: h}})
+					if tc.rootSlot {
+						old := *h
+						old.UpdatedAt = now.Add(-2 * time.Hour)
+						st.Handoffs = map[string]*Handoff{"claude@" + kind.slot: &old}
+					}
 				}
-				return got == tc.reason
-			}
-			wt := Worktree{Path: dir, Branch: "claude/merged", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}
-			remove, reason := st.PruneVerdict(wt, "claude", "/r/me", tc.force)
-			if remove != tc.remove || !matches(reason) {
-				t.Fatalf("PruneVerdict = (%v, %q), want (%v, %q)", remove, reason, tc.remove, tc.reason)
-			}
-			// Occupancy never overrides the dirty rule, with or without force.
-			dirtyWT := wt
-			dirtyWT.Dirty = &dirty
-			if remove, reason := st.PruneVerdict(dirtyWT, "claude", "/r/me", true); remove || reason != "dirty" {
-				t.Fatalf("forced dirty: PruneVerdict = (%v, %q), want (false, %q)", remove, reason, "dirty")
-			}
+				switch tc.badCache {
+				case "malformed":
+					if err := os.WriteFile(CacheFilePath(dir), []byte(`{"handoffs": {"claude@claude/merged": `), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				case "dir":
+					if err := os.MkdirAll(CacheFilePath(dir), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				matches := func(got string) bool {
+					if tc.prefix && !wantRemove {
+						return strings.HasPrefix(got, wantReason)
+					}
+					return got == wantReason
+				}
+				ahead := 1
+				if kind.merged {
+					ahead = 0
+				}
+				wt := Worktree{Path: dir, Branch: kind.branch, Head: short, Dirty: &clean, AheadCount: ahead, MergedIntoMain: kind.merged}
+				remove, forced, reason := st.pruneVerdict(wt, "claude", "/r/me", tc.force)
+				if remove != wantRemove || forced != wantForced || !matches(reason) {
+					t.Fatalf("pruneVerdict = (%v, forced %v, %q), want (%v, forced %v, %q)", remove, forced, reason, wantRemove, wantForced, wantReason)
+				}
+				// Occupancy never overrides the dirty rule, with or without force.
+				dirtyWT := wt
+				dirtyWT.Dirty = &dirty
+				if remove, reason := st.PruneVerdict(dirtyWT, "claude", "/r/me", true); remove || reason != "dirty" {
+					t.Fatalf("forced dirty: PruneVerdict = (%v, %q), want (false, %q)", remove, reason, "dirty")
+				}
 
-			// Prune's dry run and pickup's label apply the same verdict; dry run with force shows what force removes.
-			st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}, wt}
-			var out bytes.Buffer
-			if Prune(context.Background(), "/r/me", st, "claude", true, tc.force, &out) {
-				t.Fatalf("dry run reported a failure:\n%s", out.String())
-			}
-			wantLine := "kept main: default branch\nkept claude/merged: " + tc.reason + "\n"
-			if tc.remove {
-				wantLine = "kept main: default branch\nwould remove claude/merged: " + tc.reason + "\n"
-			}
-			if tc.prefix {
-				wantLine = strings.TrimSuffix(wantLine, "\n")
-			}
-			if (tc.prefix && !strings.HasPrefix(out.String(), wantLine)) || (!tc.prefix && out.String() != wantLine) {
-				t.Fatalf("dry run printed %q, want %q", out.String(), wantLine)
-			}
-			if !tc.force {
-				candidate := strings.Contains(BuildPickupSummary(st), "merged via #1, prune candidate)")
-				if candidate != tc.remove {
-					t.Fatalf("pickup prune candidate = %v, want %v", candidate, tc.remove)
+				// Prune's dry run and pickup's label apply the same verdict; dry run with force shows what force removes.
+				st.Git.Worktrees = []Worktree{{Path: "/r", Branch: "main", Head: "9999999", Dirty: &clean}, wt}
+				var out bytes.Buffer
+				if Prune(context.Background(), repo, st, "claude", true, tc.force, nil, &out) {
+					t.Fatalf("dry run reported a failure:\n%s", out.String())
 				}
-			}
-		})
+				name := kind.branch
+				if name == "" {
+					name = kind.dir
+				}
+				wantOut := "kept main: default branch\nkept " + name + ": " + wantReason + "\n"
+				if wantRemove {
+					verb, flag := "would remove ", ""
+					if wantForced {
+						verb = "would remove (forced) "
+					}
+					if tc.force {
+						flag = " --force"
+					}
+					wantOut = "kept main: default branch\n" + verb + name + ": " + wantReason + "\napprove: ateam state prune --agent claude" + flag + " --only " + name + "@" + full + "\n"
+				}
+				if (tc.prefix && !wantRemove && !strings.HasPrefix(out.String(), strings.TrimSuffix(wantOut, "\n"))) || (!(tc.prefix && !wantRemove) && out.String() != wantOut) {
+					t.Fatalf("dry run printed %q, want %q", out.String(), wantOut)
+				}
+				if !tc.force && kind.branch == "claude/merged" {
+					candidate := strings.Contains(BuildPickupSummary(st), "merged via #1, prune candidate)")
+					if candidate != wantRemove {
+						t.Fatalf("pickup prune candidate = %v, want %v", candidate, wantRemove)
+					}
+				}
+			})
+		}
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
-func TestPruneKeepsReviewCheckoutAnotherSessionOccupies(t *testing.T) {
-	// #321: a closed PR's review checkout skipped the occupancy check, so one Claude session's prune removed
-	// the review checkout another, idle session was still standing in.
-	clearAgentSessionEnv(t)
-	now := time.Now()
-	cases := []struct {
-		name    string
-		lease   string // session of a live writer lease in the checkout
-		handoff string // session of a 5m-old handoff recorded on HEAD in the checkout
-		force   bool
-		remove  bool
-		reason  string
-	}{
-		{name: "nothing recorded", remove: true, reason: "review of closed PR #6"},
-		{name: "another session's live lease", lease: "other", reason: "session other holds the lease (1m ago)"},
-		{name: "another session's fresh handoff", handoff: "other", reason: "session other handed off 5m ago; prune after 30m or pass --force"},
-		{name: "caller's own live lease", lease: "me", remove: true, reason: "review of closed PR #6"},
-		{name: "force past another session's lease", lease: "other", force: true, remove: true, reason: "review of closed PR #6"},
+// exitedPID returns the PID of a child that has exited and been reaped, so no process here holds it.
+func exitedPID(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
 	}
-	clean := false
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "claude-review-pr-6")
-			if err := os.MkdirAll(filepath.Join(dir, ".ateam"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			write := func(path string, v any) {
-				t.Helper()
-				data, err := json.Marshal(v)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, data, 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tc.lease != "" {
-				write(WriterLeasePath(dir), WriterLease{Agent: "claude", SessionID: tc.lease, PID: os.Getpid(), LastSeen: now.Add(-time.Minute)})
-			}
-			if tc.handoff != "" {
-				h := &Handoff{Goal: "review #6", Agent: "claude", SessionID: tc.handoff, Branch: "HEAD", UpdatedAt: now.Add(-5 * time.Minute)}
-				write(CacheFilePath(dir), map[string]any{"handoffs": map[string]*Handoff{"claude@HEAD": h}})
-			}
-			st := defaultState()
-			st.Git.Branch = "main"
-			st.CurrentAgent, st.CurrentSessionID = "claude", "me"
-			st.Cards = []BoardCard{{ID: "GH-PR-6", Number: 6, Type: "pr", Column: "done", Merged: true, Branch: "claude/x", HeadSHA: "fffffff"}}
-			wt := Worktree{Path: dir, Branch: "", Head: "fffffff", Dirty: &clean}
-			remove, reason := st.PruneVerdict(wt, "claude", "/r/me", tc.force)
-			if remove != tc.remove || reason != tc.reason {
-				t.Fatalf("PruneVerdict = (%v, %q), want (%v, %q)", remove, reason, tc.remove, tc.reason)
-			}
-		})
+	pid := cmd.Process.Pid
+	if IsProcessAlive(pid) {
+		t.Skipf("pid %d was reused before the test could use it", pid)
 	}
+	return pid
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
@@ -630,7 +688,7 @@ func TestPruneAndPickupStaleCacheAndWorktreeFallback(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		if Prune(context.Background(), "/r", st, "claude", true, false, &out) {
+		if Prune(context.Background(), "/r", st, "claude", true, false, nil, &out) {
 			t.Fatalf("Prune dry run failed:\n%s", out.String())
 		}
 		wantSyncWarn := "WARNING: Forge board sync failed (serving cached board, synced=" + st.BoardSyncedAt.Format(time.RFC3339) + "): gh issue list failed: signal: killed\n"
@@ -872,5 +930,121 @@ func TestPruneCallerFromAntigravityShell(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "codex")
 	if who := ResolveActiveAgentForSession("", "", "", "main", nil); who != "codex" {
 		t.Fatalf("caller with ATEAM_AGENT=codex in an agy shell = %q, want codex", who)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
+func TestPruneOnlyRemovesTheApprovedPreview(t *testing.T) {
+	// #620: a dry run and the run it approves judge two refreshes; the second must not remove what the first
+	// kept, a worktree that moved, or one that became removable in between. Another session's expired lease from
+	// another host keeps its worktree even when the approve line names it.
+	clearAgentSessionEnv(t)
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+		t.Setenv(k, v)
+	}
+	base := t.TempDir()
+	origin, root := filepath.Join(base, "origin.git"), filepath.Join(base, "repo")
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s: %v: %s", args, dir, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(base, "init", "-q", "--bare", "-b", "main", origin)
+	git(base, "init", "-q", "-b", "main", root)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".ateam/\n.worktrees/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(root, "add", ".gitignore")
+	git(root, "commit", "-q", "-m", "init")
+	git(root, "remote", "add", "origin", origin)
+	git(root, "push", "-q", "origin", "main")
+	wtPath := func(name string) string { return filepath.Join(root, ".worktrees", name) }
+	heads := map[string]string{}
+	for _, name := range []string{"approved", "unnamed", "moved", "later", "elsewhere"} {
+		branch := "claude/" + name
+		git(root, "worktree", "add", "-q", "-b", branch, wtPath(name), "main")
+		git(wtPath(name), "commit", "-q", "--allow-empty", "-m", branch)
+		git(wtPath(name), "push", "-q", "origin", branch)
+		heads[name] = git(wtPath(name), "rev-parse", "HEAD")
+	}
+	lease, err := json.Marshal(WriterLease{Agent: "claude", SessionID: "other", PID: exitedPID(t), LastSeen: time.Now().Add(-2 * time.Hour), Host: "another-host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(wtPath("elsewhere"), ".ateam"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(WriterLeasePath(wtPath("elsewhere")), lease, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	refresh := func(laterMerged bool) *State {
+		t.Helper()
+		st, err := Refresh(ctx, root, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.CurrentSessionID = "me"
+		laterColumn := "in-review"
+		if laterMerged {
+			laterColumn = "done"
+		}
+		for i, name := range []string{"approved", "unnamed", "moved", "later", "elsewhere"} {
+			column := "done"
+			if name == "later" {
+				column = laterColumn
+			}
+			st.Cards = append(st.Cards, BoardCard{ID: fmt.Sprintf("GH-PR-%d", i+1), Number: i + 1, Type: "pr", Column: column, Merged: column == "done", Branch: "claude/" + name, HeadSHA: heads[name]})
+		}
+		st.ReconcileWorktrees()
+		return st
+	}
+
+	var preview bytes.Buffer
+	if Prune(ctx, root, refresh(false), "claude", true, false, nil, &preview) {
+		t.Fatalf("dry run failed:\n%s", preview.String())
+	}
+	wantApprove := "approve: ateam state prune --agent claude --only claude/approved@" + heads["approved"] + " --only claude/moved@" + heads["moved"] + " --only claude/unnamed@" + heads["unnamed"] + "\n"
+	for _, want := range []string{"kept claude/later: open PR #4\n", "kept claude/elsewhere: lease stale (past ttl); session unverified\n", wantApprove} {
+		if !strings.Contains(preview.String(), want) {
+			t.Fatalf("dry run missing %q:\n%s", want, preview.String())
+		}
+	}
+
+	// The owner approves a preview that left claude/unnamed out; then claude/moved gains a commit and PR #4 merges.
+	git(wtPath("moved"), "commit", "-q", "--allow-empty", "-m", "after preview")
+	git(wtPath("moved"), "push", "-q", "origin", "claude/moved")
+	only := map[string]string{"claude/approved": heads["approved"], "claude/moved": heads["moved"], "claude/elsewhere": heads["elsewhere"]}
+	st := refresh(true)
+	st.Cards[2].HeadSHA = git(wtPath("moved"), "rev-parse", "HEAD") // its PR now shows the new head, so plain prune would remove it
+	st.ReconcileWorktrees()
+	var out bytes.Buffer
+	if Prune(ctx, root, st, "claude", false, false, only, &out) {
+		t.Fatalf("prune failed:\n%s", out.String())
+	}
+	for _, want := range []string{
+		"removed claude/approved: merged via #1; deleted origin/claude/approved\n",
+		"kept claude/unnamed: not in the approved preview\n",
+		"kept claude/moved: moved since preview\n",
+		"kept claude/later: not in the approved preview\n",
+		"kept claude/elsewhere: lease stale (past ttl); session unverified\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("prune output missing %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "approve:") {
+		t.Fatalf("a removal run printed an approve line:\n%s", out.String())
+	}
+	for name, want := range map[string]bool{"approved": false, "unnamed": true, "moved": true, "later": true, "elsewhere": true} {
+		if _, err := os.Stat(wtPath(name)); (err == nil) != want {
+			t.Fatalf("worktree %s exists=%v, want %v:\n%s", name, err == nil, want, out.String())
+		}
 	}
 }

@@ -75,7 +75,7 @@ Run these in the repository you want agents to work in. A repository that alread
    ateam init
    ```
 
-   It writes `AGENTS.md`, `CLAUDE.md`, `.agents/` (protocol, rules index, eight skills, five role contracts), the hook, MCP, and compaction settings for each agent CLI, and `openspec/`. Existing client configuration is kept, even with `--force`. It writes no `Taskfile.yml`; [`.agents/README.md`](.agents/README.md) maps every file to its agent.
+   It writes `AGENTS.md`, `CLAUDE.md`, `.agents/` (protocol, rules index, nine skills, five role contracts), the hook, MCP, and compaction settings for each agent CLI, and `openspec/`. Existing client configuration is kept, even with `--force`. It writes no `Taskfile.yml`; [`.agents/README.md`](.agents/README.md) maps every file to its agent.
 
 2. **Add a `verify` target.** The shipped skills and protocol run `task verify`, and `ateam doctor --check` fails without one. Put your own checks in `Taskfile.yml`:
 
@@ -153,7 +153,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam state next` | Print the next issue in milestone order, why earlier ones were skipped, and unplaced issues |
 | `ateam state queue-check` | List queue findings (stale blockers, unplaced issues, overloaded milestones); advice only |
 | `ateam state read-handoff <agent>@<branch>` | Print one slot's handoff without changing state |
-| `ateam state prune [--dry-run]` | Remove your clean, merged worktrees and their branches |
+| `ateam state prune [--dry-run] [--force] [--only <name>@<sha>]` | Remove your clean, merged worktrees and their branches; `--only` limits removal to an approved dry run's `approve:` line |
 | `ateam state status\|board\|sync\|mode\|writer` | Print the cache; print the board (`--scope --limit --after`); sync the forge; get or set `on\|off`; print the writer lease (`--json`) |
 | `ateam state holds\|debt\|spec-queue\|spec-check [--base REF]` | List `Hold:` items; list `// shortcut:` markers; show in-flight OpenSpec changes; validate them |
 | `ateam review setup\|route\|check\|compare\|gate [--awaiting]` | Model policy, routing, review evidence, reviewer strength, and the merge check (`task merge:check`) |
