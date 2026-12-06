@@ -16,8 +16,8 @@
 ## 2R. Review round 1 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/670#issuecomment-7464096683)
 
 - [x] 2.7 P1: `writeApproveLine` (`internal/state/prune.go`) single-quotes `--agent` and every `--only` argument with the repository's POSIX convention (moved from `internal/bootstrap` as `state.ShellQuote`), for normal and forced previews; the skill says the command follows the `approve: ` label and the refusal fallback prints `! <command>`. Accept: `TestApproveLineSurvivesTheShell` runs each git-legal payload ($(), backticks, $ expansion, quotes, `;`, `&&`, `|`) alone and together through `sh` with an argv-only stub, asserting literal argv and no files written; `task mutate:check` removing the `--only` quoting reports `detection` on the side-effect assertion.
-- [ ] 2.8 Remove the blank line at the end of `specs/harness/spec.md` and add the quoting clause to its approve-line scenario in the archive commit: editing the spec delta before then stales the judged approval at sha256:b15b18f3ffb4 and fails `task spec:check`. The promoted `openspec/specs/harness/spec.md` carries the clause now.
+- [x] 2.8 Remove the blank line at the end of `specs/harness/spec.md` and add the quoting clause to its approve-line scenario in the archive commit: editing the spec delta before then stales the judged approval at sha256:b15b18f3ffb4 and fails `task spec:check`. The promoted `openspec/specs/harness/spec.md` carries the clause now.
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
