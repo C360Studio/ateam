@@ -9,8 +9,8 @@ Approved-by:
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **D1. What `CLAUDE.md` may hold** (recommended: only the import). `ateam doctor --check` fails unless `CLAUDE.md` has a line that is exactly `@AGENTS.md` and every other non-blank line is one `# ` title, as the shipped `# ATeam` / `@AGENTS.md` file has; the rule already says "only imports". An adopter who keeps Claude-only notes there now fails doctor and moves them to `AGENTS.md`. The other option requires the exact `@AGENTS.md` line and keeps today's 10-line cap, so other prose still passes.
-- **D2. How strictly doctor checks the eight canonical skills** (recommended: shipped text, additions allowed, except `ponytail` and `preflight`). Each of `coordinate`, `design`, `handoff`, `pickup`, `prepare` and `review-pr` must contain every paragraph of the body `ateam init` writes for this repository (the `review_record: aip` variant included), the rule the five contracts already follow, so a one-line skill holding the three markers fails as `missing or drifted`. `ponytail` and `preflight`, which adopters adapt to their language (this repository's own copies differ from the shipped ones), keep today's marker check. An adopter whose older `init` wrote different text for those six now fails doctor until `ateam init --force` or a hand merge. The other option keeps the marker check for all eight and leaves the one-line case unchecked.
+- **D1. What `CLAUDE.md` may hold** (recommended: only the import). `ateam doctor --check` fails unless `CLAUDE.md` has exactly one line `@AGENTS.md`, at most one `# ` title line, and otherwise blank lines, as the shipped `# ATeam` / `@AGENTS.md` file has; the rule already says "only imports". An adopter who keeps Claude-only notes there now fails doctor and moves them to `AGENTS.md` by hand. The other option requires the exact `@AGENTS.md` line and keeps today's 10-line cap, so other prose still passes.
+- **D2. What makes a canonical skill a placeholder** (recommended: a numbered step must be a real heading with workflow beneath it). Doctor keeps its numbered-step and procedure-marker checks for the eight canonical skills, the `review_record: aip` marker set included, and now requires the `## 1.` step to be a line of its own that starts with `## 1.` and has at least one non-blank, non-heading line below it before the next heading. It applies this to the generic skill and every resolved adapter target, as today. The reproduced one-line skill holding its three markers fails; older or adapted skills whose wording differs from the current template still pass, because no shipped paragraph is required. The other option keeps today's substring check, which passes the reproduced placeholder.
 
 ## Why
 
@@ -20,13 +20,13 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 1. `reviewFiles` adds `coordinator.md` and `judge.md`, so doctor reports them missing or drifted and `ateam review setup` writes them when absent, as for the other three contracts.
 2. `CLAUDE.md` check per D1, replacing the substring, line-cap and heading checks it subsumes.
-3. Canonical skill drift per D2, reusing the contracts' paragraph match against `templateFiles(root)`.
-4. `.agents/plugins/ateam/mcp_config.json` joins `checkMCPConfigs`, which parses `mcpServers.ateam` and requires command `ateam` and args `[mcp]`, as for the other three MCP files; `plugin.json` requires a parsed `"name": "ateam"`, the same substring defect.
+3. Canonical skill structure per D2, in `inspectSkills`' existing traversal of generic skills and adapter targets.
+4. `.agents/plugins/ateam/mcp_config.json` joins `checkMCPConfigs`, which parses `mcpServers.ateam` and requires an `ateam` command (or a path to it) and args `[mcp]`, as for the other three MCP files; `plugin.json` requires a parsed `"name": "ateam"`, the same substring defect.
 
 ## Scope & Non-Goals
 
-- **In-bounds:** the files above, their tests, and fixtures a stricter check breaks.
-- **Non-goals:** adapter wording checks (`.claude/skills`, `.gemini/commands` "fully" substring; their link targets already resolve); `ponytail` and `preflight` text; AGENTS.md or protocol text drift.
+- **In-bounds:** the files above, their tests, and fixtures a stricter check breaks. An adopter a stricter check now fails merges by hand what `ateam doctor --check` lists, as `docs/adoption.md` says; `ateam init --force` is not the migration path.
+- **Non-goals:** adapter wording checks (`.claude/skills`, `.gemini/commands` "fully" substring; their link targets already resolve); matching skill text against the shipped template (a separate adopter-facing mechanism for the design track); AGENTS.md or protocol text drift.
 
 ## Definition of Done
 
