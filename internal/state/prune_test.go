@@ -407,6 +407,9 @@ func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 	alive := os.Getpid()
 	exited := exitedPID(t)
 	here, hereNS := processPlace()
+	// No PID namespace has inode 0, so this differs from hereNS on Linux (where the init namespace is a real
+	// inode such as pid:[4026531836]) and from the empty value elsewhere.
+	const otherNS = "pid:[0]"
 	// The dry run resolves each removable head to its full sha for the approve line, so it needs a real commit.
 	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
 		t.Setenv(k, v)
@@ -469,7 +472,7 @@ func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 		{name: "incomplete lease", caller: "me", lease: &lease{session: "other", pid: exited, lastSeen: 2 * time.Hour, host: here, ns: hereNS, noAgent: true}, reason: "lease unknown (lease incomplete); session unverified"},
 		// Each of these three is removed by the base: the PID is absent here and the lease expired.
 		{name: "expired lease from another host", caller: "me", lease: elsewhere("elsewhere", hereNS), reason: pastTTL},
-		{name: "expired lease from another pid namespace", caller: "me", lease: elsewhere(here, "pid:[4026531836]"), reason: pastTTL},
+		{name: "expired lease from another pid namespace", caller: "me", lease: elsewhere(here, otherNS), reason: pastTTL},
 		{name: "expired lease with no recorded host", caller: "me", lease: elsewhere("", ""), reason: pastTTL},
 		{name: "recent lease from another host", caller: "me", lease: &lease{session: "other", pid: exited, lastSeen: time.Minute, host: "elsewhere", ns: hereNS}, reason: "lease unknown (other host); session unverified"},
 		{name: "unreadable lease", caller: "me", badLease: true, reason: "writer lease unreadable: ", prefix: true},
@@ -491,7 +494,7 @@ func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 		{name: "force keeps a live lease", caller: "me", lease: at("other", alive, time.Minute), force: true, reason: live},
 		{name: "force keeps an unknown lease", caller: "me", lease: at("other", alive, 2*time.Hour), force: true, reason: "lease unknown (pid alive past ttl); session unverified"},
 		{name: "force keeps an expired lease from another host", caller: "me", lease: elsewhere("elsewhere", hereNS), force: true, reason: pastTTL},
-		{name: "force keeps an expired lease from another pid namespace", caller: "me", lease: elsewhere(here, "pid:[4026531836]"), force: true, reason: pastTTL},
+		{name: "force keeps an expired lease from another pid namespace", caller: "me", lease: elsewhere(here, otherNS), force: true, reason: pastTTL},
 		{name: "force keeps an expired lease with no recorded host", caller: "me", lease: elsewhere("", ""), force: true, reason: pastTTL},
 		{name: "force keeps an unreadable lease", caller: "me", badLease: true, force: true, reason: "writer lease unreadable: ", prefix: true},
 		{name: "force keeps an unreadable handoff cache", caller: "me", badCache: "dir", force: true, reason: "handoff cache unreadable: ", prefix: true},
