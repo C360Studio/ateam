@@ -56,6 +56,7 @@ type Server struct {
 	limiter               *webhookLimiter
 	forgeFiles            func(root string, cfg state.ForgeConfig) (state.ForgeFiles, error) // tests replace it
 	now                   func() time.Time
+	replays               *replayMemory // guarded by mu
 	mu                    sync.Mutex
 	mux                   *http.ServeMux
 }
@@ -74,6 +75,7 @@ func NewServer(repoRoot string) (*Server, error) {
 		allowUnsignedWebhooks: strings.TrimSpace(os.Getenv("ATEAM_ALLOW_UNSIGNED_WEBHOOKS")) == "1",
 		apiToken:              strings.TrimSpace(os.Getenv("ATEAM_API_TOKEN")),
 		limiter:               newWebhookLimiter(60, time.Minute),
+		replays:               newReplayMemory(1024),
 		forgeFiles:            state.NewForgeFiles,
 		now:                   time.Now,
 		mux:                   http.NewServeMux(),

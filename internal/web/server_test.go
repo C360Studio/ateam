@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -249,14 +250,17 @@ func TestSecurityAndFailClosedProbes(t *testing.T) {
 
 	// Probe 6 (#460): Refresh records a Hold scan error instead of failing, so the webhook answers 200,
 	// but merge_allowed must stay false while the scan is unavailable: a stray Hold line and invalid UTF-8.
+	// Each probe sends a distinct body: a byte-identical resend is a replay and is answered duplicate (#474).
 	srv.webhookSecret = "secret-2"
-	mac := hmac.New(sha256.New, []byte(srv.webhookSecret))
-	mac.Write(unsignedPayload)
-	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	probe := 0
 	postSigned := func() map[string]any {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(unsignedPayload))
-		req.Header.Set("X-Hub-Signature-256", sig)
+		probe++
+		payload := []byte(fmt.Sprintf(`{"action":"opened","issue":{"number":7,"title":"Unsigned issue %d","state":"open"}}`, probe))
+		mac := hmac.New(sha256.New, []byte(srv.webhookSecret))
+		mac.Write(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/webhooks/github", bytes.NewReader(payload))
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
