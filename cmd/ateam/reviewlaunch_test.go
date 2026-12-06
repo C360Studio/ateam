@@ -386,7 +386,7 @@ func TestReviewRequest(t *testing.T) {
 			var out bytes.Buffer
 			rec := &recorder{}
 			args := append([]string{"--implementer", "claude:opus:high"}, tc.args...)
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return reviewRequest(context.Background(), root, append(args, "42"), envOf(tc.env), &out, rec.run)
 			})
 			if code != tc.code || tc.ran != (len(rec.calls) == 1) || (tc.code == 2) != (out.Len() == 0) {
@@ -425,7 +425,7 @@ func TestReviewRequest(t *testing.T) {
 		defer func() { readPullBody = prev }()
 		rec := &recorder{}
 		var out bytes.Buffer
-		code, stderr := captureBenchError(t, func() int {
+		code, stderr := captureStderr(t, func() int {
 			return reviewRequest(context.Background(), t.TempDir(), []string{"--implementer", "claude:opus:high", "5"}, envOf(nil), &out, rec.run)
 		})
 		if code != 2 || len(rec.calls) != 0 || out.Len() != 0 || !strings.Contains(stderr, "could not read PR #5's head") {
@@ -497,7 +497,7 @@ func TestReviewNotify(t *testing.T) {
 
 	// With a target on cli nothing can be delivered, so it fails and says what to send by hand (#358).
 	out.Reset()
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return reviewNotify(context.Background(), root, []string{"--record", record, "--return-to", "conv-9", "42"}, envOf(nil), &out, rec.run)
 	})
 	if code != 1 || len(rec.calls) != 0 || out.String() != fmt.Sprintf("notify: host cli has no notify; send %q to %q\n", want, "conv-9") ||
@@ -542,7 +542,7 @@ func TestReviewNotifyNeedsReturnTo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recorder{}
 			var out bytes.Buffer
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return reviewNotify(context.Background(), root, append(tc.args, "42"), envOf(tc.env), &out, rec.run)
 			})
 			if code != tc.code || !strings.Contains(stderr, tc.stderr) {
@@ -596,7 +596,7 @@ func TestReviewNotifyReviewerSession(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recorder{}
-			code, _ := captureBenchError(t, func() int {
+			code, _ := captureStderr(t, func() int {
 				return reviewNotify(context.Background(), root, append(tc.args, "42"), envOf(tc.env), &bytes.Buffer{}, rec.run)
 			})
 			if code != tc.code {
@@ -709,7 +709,7 @@ func TestReviewRequestRereview(t *testing.T) {
 	} {
 		t.Run("hostile-"+strings.Join(args, "="), func(t *testing.T) {
 			rec := &recorder{}
-			code, _ := captureBenchError(t, func() int {
+			code, _ := captureStderr(t, func() int {
 				return reviewRequest(context.Background(), t.TempDir(), append(append([]string{"--implementer", "claude:opus:high"}, args...), "42"), envOf(nil), &bytes.Buffer{}, rec.run)
 			})
 			if code != 2 || len(rec.calls) != 0 {
@@ -790,7 +790,7 @@ func TestReviewerNotifyCommand(t *testing.T) {
 		writeLaunchFile(t, root, ".agents/ateam.json", `{"version":1,"ateam_command":"scripts/ateam; id"}`)
 		rec := &recorder{}
 		var out bytes.Buffer
-		code, stderr := captureBenchError(t, func() int {
+		code, stderr := captureStderr(t, func() int {
 			return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--return-to", "impl-1", "42"}, envOf(map[string]string{"ATEAM_HOST": "herdr"}), &out, rec.run)
 		})
 		if code != 2 || out.Len() != 0 || len(rec.calls) != 0 || !strings.Contains(stderr, ".agents/ateam.json") || !strings.Contains(stderr, "ateam_command") {
@@ -974,7 +974,7 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 			rec := &recorder{}
 			var out bytes.Buffer
 			args := append(append([]string{"--implementer", "claude:opus:high", "--return-to", "impl-1"}, tc.args...), "42")
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return reviewRequest(context.Background(), root, args, envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, rec.run)
 			})
 			if tc.stopLine == "" {
@@ -1036,7 +1036,7 @@ func TestReviewRequestRoundsStopScopesForge(t *testing.T) {
 			}
 			writeLaunchFile(t, root, ".ateam/state.json", string(data))
 			rec := &recorder{}
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--return-to", "impl-1", "42"},
 					envOf(map[string]string{"ATEAM_HOST": "fake"}), &bytes.Buffer{}, rec.run)
 			})
@@ -1131,7 +1131,7 @@ func TestReviewRequestCodexHookTrust(t *testing.T) {
 			}
 			var out bytes.Buffer
 			rec := &recorder{}
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return reviewRequest(context.Background(), root, append(args, "42"), envOf(tc.env), &out, rec.run)
 			})
 			if code != tc.code || len(rec.calls) != 0 || (code == 2) != (out.Len() == 0) {
@@ -1158,7 +1158,7 @@ func TestReviewRequestCodexHookTrust(t *testing.T) {
 			return "untrusted", []string{reason, "codex lists no enabled, trusted ateam hook for turn-end"}
 		}
 		var out bytes.Buffer
-		code, stderr := captureBenchError(t, func() int {
+		code, stderr := captureStderr(t, func() int {
 			return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--reviewer", "codex:gpt-6-astra:xhigh", "--return-to", "impl-1", "42"}, envOf(herdr), &out, (&recorder{}).run)
 		})
 		want := "codex has not trusted the project hooks in " + root + " (" + reason + "; codex lists no enabled, trusted ateam hook for turn-end), so"
@@ -1216,7 +1216,7 @@ func TestReviewRequestCodexPartialHooksFile(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var out bytes.Buffer
 	rec := &recorder{}
-	code, stderr := captureBenchError(t, func() int {
+	code, stderr := captureStderr(t, func() int {
 		return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--reviewer", "codex:gpt-6-astra:xhigh", "--return-to", "impl-1", "42"},
 			envOf(map[string]string{"HC_TERMINAL_ID": "t1"}), &out, rec.run)
 	})
@@ -1323,7 +1323,7 @@ func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
 			}
 			var out bytes.Buffer
 			rec := &recorder{}
-			code, stderr := captureBenchError(t, func() int {
+			code, stderr := captureStderr(t, func() int {
 				return reviewRequest(context.Background(), root, append(args, "42"), envOf(tc.env), &out, rec.run)
 			})
 			if code != tc.code || len(rec.calls) != 0 || (code == 2) != (out.Len() == 0) {

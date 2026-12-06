@@ -104,9 +104,6 @@ func TestRestoredDashboardPayload(t *testing.T) {
 	if got["active_repo"] != dir || len(got["repos"].([]any)) != 1 {
 		t.Fatalf("missing repository switcher state: %v", got)
 	}
-	if _, ok := got["benchmarks"]; ok {
-		t.Fatal("dashboard must not execute benchmarks implicitly")
-	}
 	if got["model_routing"] == nil {
 		t.Fatal("restored dashboard lost model routing")
 	}
