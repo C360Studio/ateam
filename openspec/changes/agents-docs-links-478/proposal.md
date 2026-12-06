@@ -1,5 +1,6 @@
 # Proposal: agents-docs-links-478
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:2b062498766d
 
 ## Track
 
