@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval. Owner approves `proposal.md` and `design.md` (and this change's spec delta).
+- [ ] 1.1 Owner approves `proposal.md` and `design.md` (and this change's spec delta).
 
 ## 2. Implementation
 
