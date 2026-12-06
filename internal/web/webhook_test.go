@@ -176,7 +176,8 @@ func TestUnsignedWebhookLoopbackOnly(t *testing.T) {
 	}
 	srv.allowUnsignedWebhooks = true
 	h := srv.Handler()
-	payload := `{"action":"opened","issue":{"number":8,"title":"Unsigned","state":"open","html_url":"javascript:alert(1)"}}`
+	// An https link: since #473 a javascript: card URL is refused by UpsertCard whatever the transport.
+	payload := `{"action":"opened","issue":{"number":8,"title":"Unsigned","state":"open","html_url":"https://github.com/o/r/issues/8"}}`
 
 	for name, mod := range map[string]func(*http.Request){
 		"cross-site browser POST": func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
