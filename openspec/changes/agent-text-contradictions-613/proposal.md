@@ -23,7 +23,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 2. The judge contract's read-only sentence names the proposal edits its later paragraph requires.
 3. D2 in protocol § 2 step 5 and the developer contract.
 4. Protocol § 4 *Gate files*: "until the label and comment are on it", matching `AGENTS.md`.
-5. "Clean `main` merge" in protocol § 4 and the reviewer contract defined as the gate defines it: a merge of `main` touching none of the pull request's code files (`internal/review/gate.go` `gateCommitAllowed`), which is what the developer contract already says.
+5. Define a clean `main` merge consistently in protocol § 4, the reviewer contract and the developer contract as a merge of `main` touching none of the pull request's code files, as the gate classifies them (`internal/review/gate.go` `gateCommitAllowed`); update their shipped copies.
 6. D3 in the developer contract and coordinate skill.
 Each fix lands in the repository copy and its `templates.go` copy where one exists; the older sentence is deleted rather than a third added.
 

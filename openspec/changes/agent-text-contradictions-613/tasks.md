@@ -10,7 +10,7 @@
 - [ ] 2.2 Judge: `.agents/contracts/judge.md:5` and `templates.go` judge copy name the `Judged-by:` line and hold removal as allowed edits. Accept: line 5 no longer forbids what line 7 requires.
 - [ ] 2.3 D2: `.agents/protocol.md:46` (`review_launch: agent` sentence) and `developer.md:5`. Accept: a coordinated developer is told not to run `ateam review request`.
 - [ ] 2.4 `.agents/protocol.md:95` "until the owner adds the label" reworded to the label-and-comment condition. Accept: one actor per step in that paragraph.
-- [ ] 2.5 "Clean `main` merge" defined in `.agents/protocol.md:89` and `.agents/contracts/reviewer.md:30` per `internal/review/gate.go:943-962`. Accept: protocol, reviewer and `developer.md:17` state one rule.
+- [ ] 2.5 Clean `main` merge defined as a merge of `main` touching none of the pull request's code files, as `internal/review/gate.go:943-962` classifies them, in `.agents/protocol.md:89`, `.agents/contracts/reviewer.md:30`, `.agents/contracts/developer.md:17` ("one of your pull request's files" becomes "one of your pull request's code files") and their shipped copies. Accept: the three state one rule, and a `main` merge touching only a shared document needs no new record in any of them.
 - [ ] 2.6 D3: developer contract and `coordinate/SKILL.md` (and copy) state the handoff goal opens with the reason word. Accept: a coordinator reading a handoff after a refused wake-up finds the reason in it.
 - [ ] 2.7 Wording tests updated where they pin a changed sentence; byte totals recorded against the baseline; `task verify`, `ateam doctor --check` green. Gate files: this change will touch none.
 
