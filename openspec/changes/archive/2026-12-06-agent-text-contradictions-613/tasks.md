@@ -17,4 +17,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record (codex (gpt-6-astra, medium), Verdict: APPROVE at `80d93f8`, https://github.com/C360Studio/ateam/pull/658#issuecomment-7461268585): archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
