@@ -36,7 +36,7 @@ var adopterWording = map[string][]string{
 		"A helper that mirrors the control flow of the code under test is not an oracle",
 		"Once the latest review record approves, move the change to `openspec/changes/archive/<date>-<id>/` in one commit touching only documents, which on GitHub needs no new record, and only then arm auto-merge.",
 		"On Gitea, where every commit after the record needs a new one, make that move before the PR is marked ready.",
-		"That commit ticks every task the change still lists, since `task spec:check` fails an open task in a change archived since the base.",
+		"That commit ticks every task the change still lists, since `ateam state spec-check` fails an open task in a change archived since the base.",
 		// #478: unquoted, Markdown renders __pycache__ as bold "pycache".
 		"target, .venv, and `__pycache__` directories",
 	},
@@ -45,7 +45,7 @@ var adopterWording = map[string][]string{
 		"List each decision the design asks the owner to make in `proposal.md` under `## Decisions you are making by approving`",
 	},
 	".agents/skills/design/SKILL.md": {
-		"`task spec:check` fails a change with a `design.md` and no such bullet.",
+		"`ateam state spec-check` fails a change with a `design.md` and no such bullet.",
 	},
 	"openspec/config.yaml": {
 		"Open with a '## Decisions you are making by approving' section",
