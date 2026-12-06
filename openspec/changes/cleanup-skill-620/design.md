@@ -1,67 +1,63 @@
 # Design: cleanup-skill-620
 
-Drafted by claude (opus, medium) as the developer run on #620, following the read-only `design` skill. The owner rules.
+Drafted by claude (opus, medium) as the developer run on #620, following the read-only `design` skill; revised after the judge's ruling on PR #670 (No: unbounded removal, prefix-wide `--force`, unproven "ended"). The owner rules.
 
 ## Context
 
-- `internal/state/prune.go:25-105` (`PruneVerdict`): removes only a clean worktree on the caller's agent prefix labelled `merged via #<n>` or `merged (ancestor of main)`, or a detached review checkout of a closed PR; keeps dirty, `ahead of merged`, `open PR`, `no PR`, foreign-prefix, current and main checkouts. `:93` keeps `<agent>/coordinator` without `--force`; `:82`, `:95` and `occupiedBy` (`:109`) keep a worktree another session leases or handed off in the last 30 minutes.
-- `prune.go:170-273` (`Prune`): deletes the local branch only at the approved head and the remote branch under `--force-with-lease`, so the issue's step 2 (delete the remote branch) is already prune's job. `--dry-run` prints `would remove`, never changes refs.
-- `cmd/ateam/main.go:291-320`: `--agent` selects whose worktrees prune judges (default: the resolved caller); `--force` overrides only the occupancy and coordinator checks, for every worktree in that call.
-- Spec `openspec/specs/harness/spec.md:914` (*Prune finished worktrees the caller owns*): dirty, unknown-dirty, `ahead of merged` and `no PR` are kept; tests `internal/state/prune_test.go:16` (`TestPruneVerdict`, rows `dirty` and `ahead of merged`) and `:133` (`TestPruneRemovesOnlyOwnedFinishedWorktrees`) already pin that against a real git repository.
-- Spec `:1122` (*Machine-readable writer state*): `ateam state writer --json`, run in a worktree, prints `state` (`none`/`live`/`stale`/`unknown`) and the stored lease, including the herdr `hc_terminal_id` / `herdr_pane_id` (`internal/state/writerstatus_test.go:110,142`).
-- `internal/bootstrap/bootstrap.go:29` (`canonicalSkills`, eight), `:439-448` (`requiredSkillMarkers`), `:606` (init writes each canonical skill and both adapters); `internal/bootstrap/templates.go:409` (`canonicalSkillBodies`); `internal/bootstrap/prepare_test.go:13` is the pattern for an init/doctor test. "eight" appears in spec `:727,731`, `README.md:78`, `docs/brownfield.md:41,129`, `docs/adoption.md:31`.
-- `.agents/hosts/*.toml` are gate files (`scripts/gate-files.sh`); none carries a close-session command.
-- Live evidence (pickup, 2026-12-06): `claude/agent-text-contradictions` (#658) and `claude/fix-or-disclose` (#659) are merged, clean, and handed off `blocked` because the host's auto-mode classifier refused `ateam state prune`; the owner reports the same refusal on #613 and #657 while four other runs' prunes succeeded.
+- `cmd/ateam/main.go:291-325` (`runStatePrune`): each call refreshes (`RefreshWithBestEffortSync`, `ReconcileWorktrees`) and judges anew; flags `--agent`, `--dry-run`, `--force`. So a dry run and a later real run judge two different states: a handoff ageing past 30 minutes, a PR merging or a tree turning clean between them makes the real run remove what the preview kept (judge, correction 1).
+- `internal/state/prune.go:25-105` (`PruneVerdict`): removes a clean worktree on the caller's prefix labelled `merged via #<n>` / `merged (ancestor of main)`, or a detached review checkout of a closed PR at that PR's head. `:93` keeps `<agent>/coordinator` without `force`; `:82` (review checkout) and `:95` (branch) call `occupiedBy` only when `!force`, so `--force` drops every lease check for every worktree of the prefix (correction 2).
+- `prune.go:109-162` (`occupiedBy`): a lease counts when seen within `writerLeaseTTL` (10m, `state.go:730`) or `IsProcessAlive(pid)` (`:127`, no host check); a handoff from another session counts for 30 minutes; an unreadable lease or cache keeps the worktree.
+- `prune.go:170-273` (`Prune`): re-reads the live head before removal (`:212-216`, `moved since refresh`), removes without `git worktree remove --force`, deletes the local branch at the approved head and the remote branch under `--force-with-lease`. The approved head is this call's refresh, not the preview's.
+- `internal/state/writerstatus.go:46-68` (`classifyWriterLease`): `live` only for a same-host, same-namespace live PID within TTL; `stale` with reason `pid exited` (same host, PID gone) or `past ttl` (other host, nothing proven); `unknown` for an incomplete lease, other host within TTL, no PID, or PID alive past TTL. `ateam state writer --json` (`main.go:276-287`) prints it for the checkout it runs in, including `hc_terminal_id` / `herdr_pane_id`.
+- Spec `openspec/specs/harness/spec.md:914` (*Prune finished worktrees the caller owns*); tests `internal/state/prune_test.go:16,133,277,398,533` cover keep reasons, removal against a real repository, work added after refresh and occupancy.
+- `internal/bootstrap/bootstrap.go:29` (`canonicalSkills`, eight), `:439-448` (markers), `:606` (init writes skills and adapters); `templates.go:409` (`canonicalSkillBodies`); `prepare_test.go:13` (pattern). "eight": spec `:727,731`, `README.md:78`, `docs/brownfield.md:41,129`, `docs/adoption.md:31`. `.agents/hosts/*.toml` are gate files with no close command.
 
 ## Goals / Non-Goals
 
-**Goals:** one owner-run skill that turns pickup's stale list into removals prune already allows, one yes, and a list of what stays and why.
-**Non-Goals:** a second remover or new prune flag; per-item selection (prune has none); remote branches with no local worktree (the forge's delete-head-branch setting); closing host sessions; coordinator changes.
+**Goals:** removal bounded to what the owner approved; an override that never removes a running session's worktree; a session list that says only what the records prove.
+**Non-Goals:** a second remover; per-item prompts; remote branches with no local worktree; closing host sessions; coordinator changes.
 
 ## Decisions
 
-Given by #620: the skill reuses prune, ships with adapters via `ateam init`, and never touches dirty, unpushed, unmerged or live-leased work.
+Given by #620 and kept by the judge: the skill reuses prune, ships with adapters via `ateam init`, D1 A, D5 A.
 
 ### D1. Whose worktrees
 
-- **A (recommended): every agent prefix present, in the owner's session.** Run `ateam state prune --dry-run --agent <a>` for each prefix `git worktree list` shows (`claude`, `codex`, `gemini`, `agy`). An agent run (no owner present) uses only its own prefix, as protocol § 2 step 5 already lets it. Cost: none in code; the owner's yes covers other agents' finished work, which protocol "never remove a worktree you do not own" permits because the owner owns all.
-- **B: caller's prefix only, everywhere.** Others listed. Leaves codex/gemini leftovers until that agent runs again, which is the failure #620 describes.
-- *Adopter seam:* an adopter with one agent sees one prefix; nothing changes for them.
+- **A (recommended): every prefix present, in the owner's session** (`--agent <a>` per prefix in `git worktree list`, detached review checkouts by their `<agent>-review-pr-<n>` directory). An agent run uses only its own prefix. **B:** caller's prefix only; leaves other agents' leftovers, which is #620's failure.
+- *Adopter seam:* one-agent adopters see one prefix.
 
-### D2. Approval and host refusal
+### D2. Bounding removal to the approved preview
 
-- **A (recommended): one yes on the full dry-run, then the same commands without `--dry-run`.** The preview prints every `would remove` and `kept <name>: <reason>` line verbatim. Prune re-checks at removal, so a worktree that moved is kept. When the host refuses the command, do not retry or rephrase it: print each exact command for the owner to run as `! ateam state prune --agent <a>` and stop. Cost: the owner types one line per refused prefix.
-- **B: ask per item (the issue's draft).** Prune cannot remove one named worktree, so per-item asks would need a new flag (ladder step 1: not needed) and turn ten removals into ten prompts.
-- *Adopter seam:* a host with no permission classifier never sees the fallback.
+- **A (recommended): `--only <name>@<head>` in prune, repeatable.** With it, `Prune` considers only listed worktrees (name as prune prints it: branch, or directory for a detached checkout) and keeps every other as `not in the approved preview`; a listed worktree whose cached head is not `<head>` is kept as `moved since preview`; a listed one still goes through `PruneVerdict` and the live-head check, so removal is the intersection of the preview and the current verdict. A dry run ends with `approve: ateam state prune --agent <a> [--force] --only <name>@<full sha> ...` naming exactly its `would remove` lines. The skill shows the preview, and on one yes runs that line verbatim; the host-refusal fallback prints the same line for `!`. Cost: one flag, ~30 lines in `prune.go`/`main.go`, tests.
+- **B: owner accepts an unbound approval** (the yes authorises prune's own re-check). No code, but the judge's case stands: a worktree the owner saw kept can go.
+- *Adopter seam:* plain `ateam state prune` without `--only` behaves as today (save D3); only the dry-run gains its trailing `approve:` line.
 
-### D3. `--force`
+### D3. `--force` and one preview
 
-- **A (recommended): never in the batch; offered per prefix by name.** For each prefix with a `coordinator worktree` or occupancy keep line, run `--dry-run --force --agent <a>` and show only the lines it adds; run `--force` only when the owner's yes names it. Cost: a second question when such lines exist.
-- **B: include `--force` in the one yes.** Shorter, but `--force` lifts occupancy for every worktree of that prefix, including a session that is still working.
-- *Adopter seam:* none.
+- **A (recommended): `--force` keeps live and unknown leases, everywhere.** In `PruneVerdict`, under `force`, keep the worktree when its lease reads `live` or `unknown` (via `classifyWriterLease`) or is unreadable, for review checkouts and branch worktrees alike; `force` then overrides only the coordinator rule, the 30-minute handoff window and a lease whose PID exited within the TTL. Forced `would remove` lines read `would remove (forced) <name>: <why it needed force>`. The skill previews once with `--dry-run --force`, so normal and override candidates sit in one list, and the yes is asked naming the forced lines. Covers ended coordinator sessions (`stale`: PID exited, or other host past TTL). Cost: changes `--force` for every caller; the spec scenario "removed as if neither rule applied" is rewritten.
+- **B: new rule only with `--only`.** Old `--force` stays prefix-wide for direct users, which is the hazard the judge named.
+- *Adopter seam:* an adopter who relied on `--force` over a live lease now gets `kept <name>: session <id> lease live`; protocol already says never clear another session's lease.
 
-### D4. Host sessions
+### D4. Session evidence
 
-- **A (recommended): list only.** For each removed or kept worktree, read `ateam state writer --json` and the newest handoff; name ended (`stale`/`none`) sessions by herdr terminal or pane, or Enjoy/T3 conversation when a handoff names one. Closing stays the owner's.
-- **B: close via a host-manifest command.** Needs a new key in each `.agents/hosts/*.toml` (gate files, owner approval each) and closes another run's session, which is destructive and host-specific.
-- *Adopter seam:* none until a host ships a close command; a follow-up can add it.
+- **A (recommended): capture first, label from evidence, close none.** Before running the approved line, the skill runs `ateam state writer --json` in each `would remove` worktree and reads its newest handoff (`ateam state read-handoff <agent>@<branch>`), keeping session id, lease `state`/`reason`, terminal or pane, handoff age. It labels a session `ended` only for `stale` with reason `pid exited`; every other case is `unverified`. Records are read before removal because removal deletes them.
+- **B: prune prints the lease per line.** Puts evidence in the remover's output, but more prune code for a listing.
+- *Adopter seam:* none; read-only.
 
 ### D5. Who runs it
 
-- **A (recommended): the owner, via `/cleanup`.** No coordinator, contract or shipped-coordinate change.
-- **B: the coordinator previews at milestone close** and puts the D2 preview in its owner message. Edits the coordinate skill, its shipped copy and the coordinator contract; cleanup would still wait for the owner's yes.
-- *Adopter seam:* under A, nothing runs unprompted.
+- **A (recommended): the owner, via `/cleanup`.** **B:** coordinator previews at milestone close (edits coordinate skill, its shipped copy and the coordinator contract).
 
 ## Risks / Trade-offs
 
-- The skill is prose run by a model; its safety rests on prune's checks, not the model's reading. The skill text forbids `git worktree remove`, `git branch -D` and `git push --delete` so a refusal is not "worked around".
-- A host classifier may refuse prune in the owner's session too; D2's fallback is the only path then.
-- Branches deleted by prune but still cited by an open handoff slot leave that slot; pickup already labels it stale.
+- Safety rests on prune, not the model's reading; the skill forbids `git worktree remove`, `git branch -D` and `git push --delete`.
+- `occupiedBy`'s `IsProcessAlive` ignores the lease host (`:127`), so an unrelated local PID can keep a worktree; that errs toward keeping and is left as is.
+- `--only` matching by cached head trusts the refresh; the existing live-head re-check still guards removal.
 
 ## Migration Plan
 
-None: a new file set. Existing adopters get it on their next `ateam init` (missing files only).
+None beyond D3's `--force` change, named in the release notes. Adopters get the skill on their next `ateam init`.
 
 ## Open Questions
 
-None that change specs or tasks beyond D1-D5 (recommended: A for all). Choosing D5 B adds tasks for the coordinate skill and coordinator contract.
+None that change specs or tasks beyond D1-D5 (recommended: A for all). Choosing D2 B drops tasks 2.1-2.2; D5 B adds coordinator tasks.
