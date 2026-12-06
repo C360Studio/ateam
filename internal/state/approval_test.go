@@ -16,20 +16,20 @@ func TestApprovalDigest(t *testing.T) {
 	// Pinned from the shell, an oracle independent of this package:
 	//   printf 'proposal.md 10\n# C\n\n\nWhy\n' | shasum -a 256 | cut -c1-12
 	//   printf 'proposal.md 10\n# C\n\n\nWhy\ndesign.md 3\nD.\n' | shasum -a 256 | cut -c1-12
-	if got := ApprovalDigest([]byte(empty), nil); got != "dc711ee07ab1" {
+	if got := ApprovalDigest([]byte(empty), nil, nil); got != "dc711ee07ab1" {
 		t.Fatalf("digest without design.md = %s, want dc711ee07ab1", got)
 	}
-	if got := ApprovalDigest([]byte(empty), []byte("D.\n")); got != "62fb9eca2544" {
+	if got := ApprovalDigest([]byte(empty), []byte("D.\n"), nil); got != "62fb9eca2544" {
 		t.Fatalf("digest with design.md = %s, want 62fb9eca2544", got)
 	}
-	base := ApprovalDigest([]byte(empty), []byte("D.\n"))
+	base := ApprovalDigest([]byte(empty), []byte("D.\n"), nil)
 	same := map[string][2]string{
 		"line filled":            {"# C\n\nApproved-by: Ann (2026-11-09)\n\nWhy\n", "D.\n"},
 		"line filled with token": {"# C\n\nApproved-by: Ann (2026-11-09) sha256:000000000000\n\nWhy\n", "D.\n"},
 		"CRLF line endings":      {strings.ReplaceAll(empty, "\n", "\r\n"), "D.\r\n"},
 	}
 	for name, files := range same {
-		if got := ApprovalDigest([]byte(files[0]), []byte(files[1])); got != base {
+		if got := ApprovalDigest([]byte(files[0]), []byte(files[1]), nil); got != base {
 			t.Errorf("%s: digest %s, want %s", name, got, base)
 		}
 	}
@@ -41,17 +41,42 @@ func TestApprovalDigest(t *testing.T) {
 		"bytes moved across two": {"# C\n\nApproved-by:\n\nWhy\nD", ".\n"},
 	}
 	for name, files := range differ {
-		if got := ApprovalDigest([]byte(files[0]), []byte(files[1])); got == base {
+		if got := ApprovalDigest([]byte(files[0]), []byte(files[1]), nil); got == base {
 			t.Errorf("%s: digest unchanged at %s", name, got)
 		}
 	}
-	if ApprovalDigest([]byte(empty), nil) == ApprovalDigest([]byte(empty), []byte{}) {
+	if ApprovalDigest([]byte(empty), nil, nil) == ApprovalDigest([]byte(empty), []byte{}, nil) {
 		t.Error("an empty design.md digests like an absent one; adding it must make an approval stale")
 	}
 	// The real header follows a fenced example; filling it must not change the digest.
 	fenced := "```\nApproved-by: <name>\n```\nApproved-by:\n"
-	if ApprovalDigest([]byte(fenced), nil) != ApprovalDigest([]byte(strings.Replace(fenced, "Approved-by:\n", "Approved-by: Ann (2026-11-09)\n", 1)), nil) {
+	if ApprovalDigest([]byte(fenced), nil, nil) != ApprovalDigest([]byte(strings.Replace(fenced, "Approved-by:\n", "Approved-by: Ann (2026-11-09)\n", 1)), nil, nil) {
 		t.Error("filling the unfenced header after a fenced example changed the digest")
+	}
+}
+
+// spec: harness / Approval digest covers the change's spec deltas
+func TestApprovalDigestSpecDeltas(t *testing.T) {
+	const empty = "# C\n\nApproved-by:\n\nWhy\n"
+	// Pinned from the shell, independent of this package:
+	//   printf 'proposal.md 10\n# C\n\n\nWhy\nspecs/a/spec.md 3\nA.\n' | shasum -a 256 | cut -c1-12
+	//   printf 'proposal.md 10\n# C\n\n\nWhy\ndesign.md 3\nD.\nspecs/a/spec.md 3\nA.\nspecs/b/spec.md 3\nB.\n' | shasum -a 256 | cut -c1-12
+	//   printf 'proposal.md 10\n# C\n\n\nWhy\nspecs/a/spec.md 0\n' | shasum -a 256 | cut -c1-12
+	for name, tc := range map[string]struct {
+		design []byte
+		specs  map[string][]byte
+		want   string
+	}{
+		"no deltas keeps the two-file digest": {nil, nil, "dc711ee07ab1"},
+		"empty map keeps the two-file digest": {nil, map[string][]byte{}, "dc711ee07ab1"},
+		"one delta":                           {nil, map[string][]byte{"specs/a/spec.md": []byte("A.\n")}, "909c94522d76"},
+		"two deltas in path order":            {[]byte("D.\n"), map[string][]byte{"specs/b/spec.md": []byte("B.\n"), "specs/a/spec.md": []byte("A.\n")}, "d8bb6d8969b4"},
+		"CRLF delta":                          {[]byte("D.\r\n"), map[string][]byte{"specs/b/spec.md": []byte("B.\r\n"), "specs/a/spec.md": []byte("A.\r\n")}, "d8bb6d8969b4"},
+		"empty delta still counts":            {nil, map[string][]byte{"specs/a/spec.md": nil}, "5ff300482856"},
+	} {
+		if got := ApprovalDigest([]byte(empty), tc.design, tc.specs); got != tc.want {
+			t.Errorf("%s: digest %s, want %s", name, got, tc.want)
+		}
 	}
 }
 
@@ -80,7 +105,7 @@ func TestCheckOpenSpecApprovalStates(t *testing.T) {
 		design   = "# Design\n\nD1 A.\n"
 		tasks    = "## 1. Tasks\n\n- [ ] 1.1 Do it\n"
 	)
-	digest := ApprovalDigest([]byte(proposal), []byte(design))
+	digest := ApprovalDigest([]byte(proposal), []byte(design), nil)
 	bound := strings.Replace(proposal, "Approved-by:", "Approved-by: Ann (2026-11-09) sha256:"+digest, 1)
 	unbound := strings.Replace(proposal, "Approved-by:", "Approved-by: Ann (2026-11-09)", 1)
 
@@ -123,9 +148,9 @@ func TestCheckOpenSpecApprovalStates(t *testing.T) {
 	if code != 1 || err == nil {
 		t.Fatalf("stale approvals: code=%d err=%v, want exit 1; out=%s", code, err, out)
 	}
-	editedNow := ApprovalDigest([]byte(bound), []byte(design+"D2 B.\n"))
-	dirtyNow := ApprovalDigest([]byte(bound+"\nOne more line.\n"), []byte(design))
-	droppedNow := ApprovalDigest([]byte(bound), nil)
+	editedNow := ApprovalDigest([]byte(bound), []byte(design+"D2 B.\n"), nil)
+	dirtyNow := ApprovalDigest([]byte(bound+"\nOne more line.\n"), []byte(design), nil)
+	droppedNow := ApprovalDigest([]byte(bound), nil, nil)
 	for _, want := range []string{
 		"openspec/changes/edited/proposal.md: approval sha256:" + digest + " is stale; design.md changed since (last commit " + sha + "); re-approve with sha256:" + editedNow + "\n",
 		"openspec/changes/dirty/proposal.md: approval sha256:" + digest + " is stale; proposal.md changed since (uncommitted); re-approve with sha256:" + dirtyNow + "\n",
@@ -158,6 +183,88 @@ func TestCheckOpenSpecApprovalStates(t *testing.T) {
 	}
 }
 
+// spec: harness / Approval digest covers the change's spec deltas
+func TestCheckOpenSpecSpecDeltaApproval(t *testing.T) {
+	t.Setenv("PATH", gitOnlyPath(t)) // git, but no host openspec validating these fixtures
+	const (
+		proposal = "# Change\n\nApproved-by:\n\n## Why\n"
+		tasks    = "## 1. Approval\n\n- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval\n\n## 2. Tasks\n\n- [ ] 2.1 Do it\n"
+		delta    = "## ADDED Requirements\n\n### Requirement: Thing\n\nThe thing SHALL work.\n\n#### Scenario: Works\n\n- **WHEN** used\n- **THEN** it works\n"
+	)
+	withDelta := map[string][]byte{"specs/harness/spec.md": []byte(delta)}
+	bind := func(specs map[string][]byte) string {
+		return strings.Replace(proposal, "Approved-by:", "Approved-by: Ann (2026-12-06) sha256:"+ApprovalDigest([]byte(proposal), nil, specs), 1)
+	}
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	writeRepoFile(t, repo, "openspec/config.yaml", "schema: spec-driven\n")
+	for _, id := range []string{"ok", "edited", "dirty", "deleted", "lifecycle"} {
+		writeRepoFile(t, repo, "openspec/changes/"+id+"/tasks.md", tasks)
+		writeRepoFile(t, repo, "openspec/changes/"+id+"/proposal.md", bind(withDelta))
+		writeRepoFile(t, repo, "openspec/changes/"+id+"/specs/harness/spec.md", delta)
+	}
+	for _, id := range []string{"added", "notes"} {
+		writeRepoFile(t, repo, "openspec/changes/"+id+"/tasks.md", tasks)
+		writeRepoFile(t, repo, "openspec/changes/"+id+"/proposal.md", bind(nil))
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "approve")
+	if out, code, err := CheckOpenSpec(context.Background(), repo); code != 0 || err != nil {
+		t.Fatalf("all approved: code=%d err=%v out=%s", code, err, out)
+	}
+
+	writeRepoFile(t, repo, "openspec/changes/edited/specs/harness/spec.md", delta+"- **AND** more\n")
+	gitIn(t, repo, "commit", "-q", "-am", "edit delta")
+	editSha := gitIn(t, repo, "rev-parse", "--short=7", "HEAD")
+	gitIn(t, repo, "rm", "-q", "openspec/changes/deleted/specs/harness/spec.md")
+	gitIn(t, repo, "commit", "-q", "-m", "drop delta")
+	dropSha := gitIn(t, repo, "rev-parse", "--short=7", "HEAD")
+	writeRepoFile(t, repo, "openspec/changes/dirty/specs/harness/spec.md", delta+"\n")
+	writeRepoFile(t, repo, "openspec/changes/added/specs/extra/spec.md", delta)
+	// Not OpenSpec's delta layout, so outside the digest (#602 D1 A).
+	writeRepoFile(t, repo, "openspec/changes/notes/specs/notes.md", "scratch\n")
+	writeRepoFile(t, repo, "openspec/changes/notes/specs/a/b/spec.md", delta)
+	// The approving edit and task ticks leave the digest alone (D2 A).
+	writeRepoFile(t, repo, "openspec/changes/lifecycle/tasks.md", "## 1. Approval\n\n- [x] 1.1 Approved\n\n## 2. Tasks\n\n- [x] 2.1 Do it\n- [ ] 2.2 Review round\n")
+
+	out, code, err := CheckOpenSpec(context.Background(), repo)
+	if code != 1 || err == nil {
+		t.Fatalf("stale deltas: code=%d err=%v, want exit 1; out=%s", code, err, out)
+	}
+	for _, want := range []string{
+		"openspec/changes/edited/proposal.md: approval sha256:",
+		"specs/harness/spec.md changed since (last commit " + editSha + ")",
+		"openspec/changes/deleted/proposal.md: approval sha256:",
+		"specs/harness/spec.md changed since (last commit " + dropSha + ")",
+		"openspec/changes/dirty/proposal.md: approval sha256:",
+		"specs/harness/spec.md changed since (uncommitted)",
+		"openspec/changes/added/proposal.md: approval sha256:",
+		"specs/extra/spec.md changed since (uncommitted)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, id := range []string{"ok", "notes", "lifecycle"} {
+		if strings.Contains(out, "openspec/changes/"+id+"/") {
+			t.Errorf("%s is reported stale:\n%s", id, out)
+		}
+	}
+	editedNow := ApprovalDigest([]byte(bind(withDelta)), nil, map[string][]byte{"specs/harness/spec.md": []byte(delta + "- **AND** more\n")})
+	if want := "is stale; specs/harness/spec.md changed since (last commit " + editSha + "); re-approve with sha256:" + editedNow + "\n"; !strings.Contains(out, want) {
+		t.Errorf("missing %q in:\n%s", want, out)
+	}
+
+	// readSpecDeltas reads back from disk exactly what was approved.
+	specs, err := readSpecDeltas(filepath.Join(repo, "openspec/changes/ok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ApprovalDigest([]byte(bind(withDelta)), nil, specs), ApprovalDigest([]byte(proposal), nil, withDelta); got != want {
+		t.Errorf("digest read from disk = %s, want the approved %s", got, want)
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
 func TestQueuePrintsDigestForUnapprovedChange(t *testing.T) {
 	dir := t.TempDir()
@@ -172,7 +279,7 @@ func TestQueuePrintsDigestForUnapprovedChange(t *testing.T) {
 		t.Fatalf("state = %q, want unapproved", got)
 	}
 	out, _ := FormatOpenSpecQueue(changes)
-	if want := "sha256:" + ApprovalDigest([]byte(proposal), nil) + " is the current digest"; !strings.Contains(out, want) {
+	if want := "sha256:" + ApprovalDigest([]byte(proposal), nil, nil) + " is the current digest"; !strings.Contains(out, want) {
 		t.Fatalf("queue missing %q:\n%s", want, out)
 	}
 }
@@ -202,8 +309,8 @@ func TestApproveEdits(t *testing.T) {
 			wantTasks: "## 1. Approval\n\n- [ ] 1.1 Decide rollout\n  Hold: OPEN-Q choose rollout region\n- [ ] 1.2 Owner approves\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			before := ApprovalDigest([]byte(tc.proposal), []byte(design))
-			p, tasks, err := ApproveEdits([]byte(tc.proposal), []byte(design), []byte(tc.tasks), " Ann Owner ", date)
+			before := ApprovalDigest([]byte(tc.proposal), []byte(design), nil)
+			p, tasks, err := ApproveEdits([]byte(tc.proposal), []byte(design), []byte(tc.tasks), nil, " Ann Owner ", date)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,10 +322,10 @@ func TestApproveEdits(t *testing.T) {
 			if name != "Ann Owner (2026-11-09)" || digest != before {
 				t.Fatalf("read back %q, %q; want Ann Owner (2026-11-09), %s", name, digest, before)
 			}
-			if after := ApprovalDigest(p, []byte(design)); after != before {
+			if after := ApprovalDigest(p, []byte(design), nil); after != before {
 				t.Fatalf("digest moved from %s to %s", before, after)
 			}
-			if a := approvalOf(p, []byte(design), optInOff); a.State != ApprovalApproved {
+			if a := approvalOf(p, []byte(design), nil, optInOff); a.State != ApprovalApproved {
 				t.Fatalf("approval after ApproveEdits = %+v, want approved", a)
 			}
 			if _, _, err := ParseTasksMarkdown("tasks.md", tasks); err != nil {
@@ -226,14 +333,14 @@ func TestApproveEdits(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := ApproveEdits([]byte("Approved-by:\n"), nil, []byte("## 1. T\n\n- [ ] 1.1 Do it\n"), "Ann", date); err == nil {
+	if _, _, err := ApproveEdits([]byte("Approved-by:\n"), nil, []byte("## 1. T\n\n- [ ] 1.1 Do it\n"), nil, "Ann", date); err == nil {
 		t.Error("tasks.md without the OPEN-Q hold: want an error")
 	}
 	decision := []byte("## 1. T\n\n- [ ] 1.1 Decide rollout\n  Hold: OPEN-Q choose rollout region\n")
-	if _, got, err := ApproveEdits([]byte("Approved-by:\n"), nil, decision, "Ann", date); err == nil {
+	if _, got, err := ApproveEdits([]byte("Approved-by:\n"), nil, decision, nil, "Ann", date); err == nil {
 		t.Errorf("tasks.md with only an unrelated OPEN-Q hold: want an error, got tasks %q", got)
 	}
-	if _, _, err := ApproveEdits([]byte("# C\n```\nApproved-by:\n```\n"), nil, []byte("- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval\n"), "Ann", date); err == nil {
+	if _, _, err := ApproveEdits([]byte("# C\n```\nApproved-by:\n```\n"), nil, []byte("- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval\n"), nil, "Ann", date); err == nil {
 		t.Error("proposal.md with only a fenced Approved-by: want an error")
 	}
 }
@@ -250,12 +357,12 @@ func FuzzApproveEditsKeepsDigest(f *testing.F) {
 		}
 		proposal := []byte(head + "Approved-by:\n" + tail)
 		tasks := []byte("- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval\n")
-		p, _, err := ApproveEdits(proposal, nil, tasks, name, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
+		p, _, err := ApproveEdits(proposal, nil, tasks, nil, name, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
 		if err != nil {
 			return // no unfenced header to fill
 		}
-		if a := approvalOf(p, nil, optInOff); a.State != ApprovalApproved || a.Digest != ApprovalDigest(proposal, nil) {
-			t.Fatalf("approval after ApproveEdits = %+v, want approved at %s", a, ApprovalDigest(proposal, nil))
+		if a := approvalOf(p, nil, nil, optInOff); a.State != ApprovalApproved || a.Digest != ApprovalDigest(proposal, nil, nil) {
+			t.Fatalf("approval after ApproveEdits = %+v, want approved at %s", a, ApprovalDigest(proposal, nil, nil))
 		}
 	})
 }
@@ -297,7 +404,7 @@ func TestApprovalOfJudgedBy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := 0
-			a := approvalOf([]byte(tc.proposal), nil, func() bool { reads++; return tc.on })
+			a := approvalOf([]byte(tc.proposal), nil, nil, func() bool { reads++; return tc.on })
 			if a.State != tc.state || a.Name != tc.who || a.Judged != tc.judged || a.JudgedBy != tc.judgedBy || reads != tc.reads {
 				t.Fatalf("approvalOf = %+v after %d policy reads; want state %s, name %q, judged %v, judged_by %q, %d reads",
 					a, reads, tc.state, tc.who, tc.judged, tc.judgedBy, tc.reads)
@@ -321,12 +428,12 @@ func TestApprovalDigestIgnoresBothLines(t *testing.T) {
 		"judge, CRLF":   "# C\r\n\r\nApproved-by:\r\nJudged-by: x\r\n\r\nWhy\r\n",
 		"no judge line": "# C\n\nApproved-by:\n\nWhy\n",
 	} {
-		if got := ApprovalDigest([]byte(proposal), nil); got != "dc711ee07ab1" {
+		if got := ApprovalDigest([]byte(proposal), nil, nil); got != "dc711ee07ab1" {
 			t.Errorf("%s: digest %s, want dc711ee07ab1", name, got)
 		}
 	}
 	// Only the first unfenced Judged-by: line is dropped: a second one, or a fenced one, is proposal text.
-	if got := ApprovalDigest([]byte("# C\n\nApproved-by:\nJudged-by:\n\nWhy\nJudged-by:\n"), nil); got == "dc711ee07ab1" {
+	if got := ApprovalDigest([]byte("# C\n\nApproved-by:\nJudged-by:\n\nWhy\nJudged-by:\n"), nil, nil); got == "dc711ee07ab1" {
 		t.Error("a second Judged-by: line was dropped from the digest too")
 	}
 }
@@ -339,7 +446,7 @@ func TestCheckOpenSpecJudgedBy(t *testing.T) {
 		tasks    = "## 1. Tasks\n\n- [ ] 1.1 Do it\n"
 		policy   = `{"version":1,"model_tiers":{"frontier":["claude:opus"]},"effort_bands":{"claude":{"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}},"cross_provider":true,"hold_my_beer":true}`
 	)
-	digest := ApprovalDigest([]byte(proposal), nil)
+	digest := ApprovalDigest([]byte(proposal), nil, nil)
 	judged := strings.Replace(proposal, "Judged-by:", "Judged-by: codex (gpt-6-astra, high) sha256:"+digest, 1)
 	both := strings.Replace(judged, "Approved-by:", "Approved-by: Ann (2026-11-26) sha256:"+digest, 1)
 	repo := t.TempDir()
@@ -387,7 +494,7 @@ func TestCheckOpenSpecJudgedBy(t *testing.T) {
 	// With the opt-in on, a judged approval goes stale on the same digest rule as an owner's.
 	writeRepoFile(t, repo, "openspec/changes/judged/proposal.md", judged+"\nOne more line.\n")
 	out, code, err = CheckOpenSpec(context.Background(), repo)
-	now := ApprovalDigest([]byte(judged+"\nOne more line.\n"), nil)
+	now := ApprovalDigest([]byte(judged+"\nOne more line.\n"), nil, nil)
 	want := "openspec/changes/judged/proposal.md: judged approval sha256:" + digest + " is stale; proposal.md changed since (uncommitted); re-approve with sha256:" + now + "\n"
 	if code != 1 || err == nil || !strings.Contains(out, want) {
 		t.Fatalf("stale judged: code=%d err=%v, want exit 1 with %q; out=%s", code, err, want, out)

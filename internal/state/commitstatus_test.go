@@ -274,6 +274,7 @@ func TestRecordStillCurrent(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Informational commit statuses on the PR head
+// spec: harness / Approval digest covers the change's spec deltas
 func TestTouchedChangesAtHead(t *testing.T) {
 	repo := t.TempDir()
 	gitIn(t, repo, "init", "-q", "-b", "main")
@@ -306,7 +307,7 @@ func TestTouchedChangesAtHead(t *testing.T) {
 	// Bound approvals carry the digest of the files they approve; feat-g and feat-h change design.md after it.
 	const design = "# Design\n\nD1 A.\n"
 	bound := func(design []byte) string {
-		return strings.Replace(emptyProposal, "Approved-by:", "Approved-by: Ann Owner (2026-11-07) sha256:"+ApprovalDigest([]byte(emptyProposal), design), 1)
+		return strings.Replace(emptyProposal, "Approved-by:", "Approved-by: Ann Owner (2026-11-07) sha256:"+ApprovalDigest([]byte(emptyProposal), design, nil), 1)
 	}
 	boundHead := branch("bound", map[string]string{
 		"openspec/changes/feat-e/proposal.md": bound([]byte(design)), "openspec/changes/feat-e/design.md": design, "openspec/changes/feat-e/tasks.md": doneTasks})
@@ -316,6 +317,19 @@ func TestTouchedChangesAtHead(t *testing.T) {
 		"openspec/changes/feat-g/proposal.md": bound([]byte(design)), "openspec/changes/feat-g/design.md": design + "D2 B.\n", "openspec/changes/feat-g/tasks.md": doneTasks})
 	addedDesignHead := branch("addeddesign", map[string]string{
 		"openspec/changes/feat-h/proposal.md": bound(nil), "openspec/changes/feat-h/design.md": design, "openspec/changes/feat-h/tasks.md": doneTasks})
+	// feat-i carries an approved spec delta, feat-j edits its delta after approval, feat-k holds only files outside
+	// OpenSpec's delta layout, which the digest leaves out (#602).
+	const delta = "## ADDED Requirements\n"
+	boundSpecs := func(specs map[string][]byte) string {
+		return strings.Replace(emptyProposal, "Approved-by:", "Approved-by: Ann Owner (2026-11-07) sha256:"+ApprovalDigest([]byte(emptyProposal), nil, specs), 1)
+	}
+	withDelta := map[string][]byte{"specs/harness/spec.md": []byte(delta)}
+	specHead := branch("spec", map[string]string{
+		"openspec/changes/feat-i/proposal.md": boundSpecs(withDelta), "openspec/changes/feat-i/specs/harness/spec.md": delta, "openspec/changes/feat-i/tasks.md": doneTasks})
+	staleSpecHead := branch("stalespec", map[string]string{
+		"openspec/changes/feat-j/proposal.md": boundSpecs(withDelta), "openspec/changes/feat-j/specs/harness/spec.md": delta + "more\n", "openspec/changes/feat-j/tasks.md": doneTasks})
+	notesHead := branch("notes", map[string]string{
+		"openspec/changes/feat-k/proposal.md": boundSpecs(nil), "openspec/changes/feat-k/specs/notes.md": delta, "openspec/changes/feat-k/specs/a/b/spec.md": delta, "openspec/changes/feat-k/tasks.md": doneTasks})
 	noneHead := branch("none", map[string]string{"main.go": "package main\n", "openspec/specs/harness/spec.md": "# spec\n"})
 
 	pending := func(desc, file, sha string) []CommitStatus {
@@ -344,6 +358,12 @@ func TestTouchedChangesAtHead(t *testing.T) {
 			want: pending("approval stale: feat-g", "openspec/changes/feat-g/proposal.md", staleHead)},
 		{name: "design.md added after approval", head: addedDesignHead,
 			want: pending("approval stale: feat-h", "openspec/changes/feat-h/proposal.md", addedDesignHead)},
+		{name: "bound approval with a spec delta", head: specHead,
+			want: success("approved by Ann Owner (2026-11-07): feat-i", "openspec/changes/feat-i/proposal.md", specHead)},
+		{name: "spec delta edited after approval", head: staleSpecHead,
+			want: pending("approval stale: feat-j", "openspec/changes/feat-j/proposal.md", staleSpecHead)},
+		{name: "files outside the delta layout", head: notesHead,
+			want: success("approved by Ann Owner (2026-11-07): feat-k", "openspec/changes/feat-k/proposal.md", notesHead)},
 		{name: "no change touched", head: noneHead},
 		{name: "head object missing locally", head: "0123456789abcdef0123456789abcdef01234567"},
 	} {
@@ -369,7 +389,7 @@ func TestJudgedProposalStatus(t *testing.T) {
 		proposal = "# Change\n\nApproved-by:\nJudged-by:\n"
 		policy   = `{"version":1,"model_tiers":{"frontier":["claude:opus"]},"effort_bands":{"claude":{"high":["high"]},"codex":{"high":["high"]},"gemini":{"high":["high"]}},"cross_provider":true,"hold_my_beer":true}`
 	)
-	judged := strings.Replace(proposal, "Judged-by:", "Judged-by: codex (gpt-6-astra, high) sha256:"+ApprovalDigest([]byte(proposal), nil), 1)
+	judged := strings.Replace(proposal, "Judged-by:", "Judged-by: codex (gpt-6-astra, high) sha256:"+ApprovalDigest([]byte(proposal), nil, nil), 1)
 	staleJudged := strings.Replace(proposal, "Judged-by:", "Judged-by: codex (gpt-6-astra, high) sha256:000000000000", 1)
 	branch := func(name string, files map[string]string) string {
 		gitIn(t, repo, "checkout", "-q", "-b", name, "main")
