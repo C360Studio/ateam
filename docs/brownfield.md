@@ -44,8 +44,8 @@ have. It appends three lines to `.gitignore` (`.ateam/`, `.worktrees/`, `.enjoy-
 `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` and `Taskfile.yml` stay byte-for-byte unchanged, and `backed_up` in
 the JSON output is empty. Init does not create a Taskfile.
 
-`--force` is not the migration path. It replaces `AGENTS.md`, `CLAUDE.md`, `.agents/protocol.md` and
-`.agents/rules-index.md` with ateam's text, copying yours first to `<name>.ateam-backup-<YYYYMMDD-HHMMSS>`. Client
+`--force` is not the migration path. It replaces every file ateam generates, including `AGENTS.md`, contracts, skills and
+`openspec/config.yaml`, with ateam's text, first copying each one that differs to `<name>.ateam-backup-<YYYYMMDD-HHMMSS>`. Client
 configuration is never replaced, so `--force` resolves none of the violations below.
 
 ### Existing specialist contracts
