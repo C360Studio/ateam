@@ -45,7 +45,7 @@ For each task, the agent creates `.worktrees/<agent>-<topic>` on branch `<agent>
 
 - If a second live session enters the same worktree, `ateam` prints a competing-writer warning; move to a separate worktree.
 - To turn the Ponytail ladder reminder on or off, run `/ponytail on` or `/ponytail off` ([ponytail skill](../.agents/skills/ponytail/SKILL.md)). Effort is set by the OpenSpec quick/design track, not by Ponytail.
-- In Antigravity (`agy`), switch modes with `ateam state mode <level>` or `/ponytail` because `PreInvocation` stdin omits prompt text.
+- In Antigravity (`agy`), switch modes with `ateam state mode on|off` or `/ponytail` because `PreInvocation` stdin omits prompt text.
 - When an external blocker stops a task, the agent adds `Hold: <reason>` under that task in `tasks.md` (`ateam state spec-queue`).
 - When the agent defers an edge case in code, it adds `// shortcut: <limit>, <when to upgrade>` (`ateam state debt`).
 - When you maintain `openspec/specs/`, the agent links Go, Vitest, and Rust tests with `// spec:` comments (`ateam test-spec`).

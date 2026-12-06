@@ -1277,7 +1277,7 @@ When `ATEAM_ROLE=review` is set in its environment, `ateam hook` SHALL NOT write
 - **THEN** the three events write the lease as before
 
 ### Requirement: Committed team settings file
-`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
+`ateam` SHALL read optional team settings (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`, `ateam_command`, `queue`) from the committed, non-gate, strictly decoded version-1 file `.agents/ateam.json`. A missing file SHALL change no behaviour and no `ateam init` output. The file SHALL NOT accept keys that can weaken a merge gate.
 
 #### Scenario: Missing file
 - **WHEN** `.agents/ateam.json` does not exist
