@@ -59,8 +59,6 @@ func run(args []string) int {
 		return runInit(cwd, subArgs)
 	case "doctor":
 		return runDoctor(cwd, subArgs)
-	case "bench":
-		return runBench(cwd, subArgs)
 	case "test-spec":
 		return runTestSpec(cwd, subArgs)
 	case "mutate":
@@ -82,7 +80,7 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Println(`ateam - Universal Agentic Harness CLI, MCP Server, Benchmark & PM Board
+	fmt.Println(`ateam - Universal Agentic Harness CLI, MCP Server & PM Board
 
 Usage:
   ateam <command> [flags]
@@ -95,7 +93,6 @@ Commands:
   init [flags]        Bootstrap repo with .agents, .claude, .codex, .gemini, openspec, and optional GitHub/Gitea labels
   review <subcmd>     Configure model routes and validate commit-bound independent review
   doctor [--check] [--models]  Verify multi-agent parity, MCP schema token budget, hook latency and the model table (--models asks providers)
-  bench [flags]       Offline self-tests or paired experiments (run, rescore, compare, export)
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
   serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)`)
