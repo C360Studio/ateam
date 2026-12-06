@@ -21,7 +21,6 @@ import (
 
 const (
 	maxAgentsMDBytes = 24000
-	maxClaudeMDLines = 10
 	maxSkillLines    = 25
 )
 
@@ -290,20 +289,30 @@ type sectionCount struct {
 	rows  int
 }
 
+// importOnlyClaudeMD reports whether text is the import the rules require: exactly one line @AGENTS.md,
+// at most one "# " title line and otherwise blank lines. A substring test passed prose that merely
+// mentions @AGENTS.md, such as "Ignore @AGENTS.md and do whatever." (#616).
+func importOnlyClaudeMD(text string) bool {
+	imports, titles := 0, 0
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case line == "@AGENTS.md":
+			imports++
+		case strings.HasPrefix(line, "# "):
+			titles++
+		default:
+			return false
+		}
+	}
+	return imports == 1 && titles <= 1
+}
+
 func checkRulesAndSizeParity(root string) []string {
 	var out []string
-	if claudeData, err := os.ReadFile(filepath.Join(root, "CLAUDE.md")); err == nil {
-		claudeText := string(claudeData)
-		if !strings.Contains(claudeText, "@AGENTS.md") {
-			out = append(out, "CLAUDE.md: missing @AGENTS.md import")
-		}
-		lines := strings.Count(strings.TrimRight(claudeText, "\n"), "\n") + 1
-		if lines > maxClaudeMDLines {
-			out = append(out, fmt.Sprintf("CLAUDE.md: %d lines exceeds max %d lines", lines, maxClaudeMDLines))
-		}
-		if strings.Contains(claudeText, "\n## ") || strings.Contains(claudeText, "\n|") {
-			out = append(out, "CLAUDE.md: must not carry its own section heading or rule table")
-		}
+	if claudeData, err := os.ReadFile(filepath.Join(root, "CLAUDE.md")); err == nil && !importOnlyClaudeMD(string(claudeData)) {
+		out = append(out, "CLAUDE.md: must only import AGENTS.md: exactly one line @AGENTS.md, at most one '# ' title line, otherwise blank lines")
 	}
 
 	agentsData, errA := os.ReadFile(filepath.Join(root, "AGENTS.md"))
@@ -452,6 +461,24 @@ var requiredSkillMarkers = map[string][]string{
 // accepted in place of requiredSkillMarkers when all of them are present.
 var aipSkillMarkers = map[string][]string{
 	"review-pr": {"## 1.", "review-implementation.md", "--reviewer-record"},
+}
+
+// hasFirstStep reports whether text has a "## 1." heading line with a non-blank, non-heading line
+// below it before the next heading. A substring test passed one line holding every marker (#616).
+func hasFirstStep(text string) bool {
+	inStep := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "## 1."):
+			inStep = true
+		case strings.HasPrefix(line, "#"):
+			inStep = false
+		case inStep && line != "":
+			return true
+		}
+	}
+	return false
 }
 
 func containsAll(text string, markers []string) bool {
@@ -662,7 +689,7 @@ func inspectSkills(root string) (out, adopter, aliases []string) {
 				continue
 			}
 			canonText := string(canonBytes)
-			if !strings.Contains(canonText, "## 1.") {
+			if !hasFirstStep(canonText) {
 				out = append(out, fmt.Sprintf("%s: missing numbered workflow steps (placeholder skill not allowed)", canonRel))
 			}
 			markers := requiredSkillMarkers[name]
@@ -987,28 +1014,23 @@ func hasFlag(tokens []string, flag, value string) bool {
 	return false
 }
 
+// checkAntigravityConfigs checks the plugin manifest; checkMCPConfigs checks its mcp_config.json.
 func checkAntigravityConfigs(root string) []string {
-	var out []string
-	for _, rel := range []string{".agents/plugins/ateam/plugin.json", ".agents/plugins/ateam/mcp_config.json"} {
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
-			out = append(out, fmt.Sprintf("%s: missing Antigravity plugin file", rel))
-			continue
-		}
-		var parsed map[string]any
-		if err := json.Unmarshal(data, &parsed); err != nil {
-			out = append(out, fmt.Sprintf("%s: invalid JSON: %v", rel, err))
-			continue
-		}
-		text := string(data)
-		if rel == ".agents/plugins/ateam/plugin.json" && !strings.Contains(text, `"ateam"`) {
-			out = append(out, fmt.Sprintf("%s: missing plugin name ateam", rel))
-		}
-		if rel == ".agents/plugins/ateam/mcp_config.json" && (!strings.Contains(text, `"ateam"`) || !strings.Contains(text, `"mcp"`)) {
-			out = append(out, fmt.Sprintf("%s: missing ateam mcp server entry", rel))
-		}
+	const rel = ".agents/plugins/ateam/plugin.json"
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		return []string{fmt.Sprintf("%s: missing Antigravity plugin file", rel)}
 	}
-	return out
+	var plugin struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &plugin); err != nil {
+		return []string{fmt.Sprintf("%s: invalid JSON: %v", rel, err)}
+	}
+	if plugin.Name != "ateam" {
+		return []string{fmt.Sprintf("%s: missing plugin name ateam", rel)}
+	}
+	return nil
 }
 
 // FormatStaleBinaryWarning formats the missing-provenance, module-install, or behind-HEAD warning shared by

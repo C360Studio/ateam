@@ -41,7 +41,7 @@ Canonical skills live in `.agents/skills/<name>/SKILL.md`:
 ## What `ateam doctor` Checks
 
 1. `AGENTS.md`, `CLAUDE.md`, `.agents/README.md`, `.agents/protocol.md`, `.agents/rules-index.md`, and `openspec/config.yaml` exist and are non-empty.
-2. `CLAUDE.md` imports `@AGENTS.md`, stays within 10 lines, and does not define its own section headings or rule tables.
+2. `CLAUDE.md` only imports `AGENTS.md`: exactly one line `@AGENTS.md`, at most one `# ` title line, and otherwise blank lines.
 3. `AGENTS.md` stays strictly under 24,000 bytes and matches `.agents/rules-index.md` in numbered rule sections and row counts.
 4. Every canonical skill in `.agents/skills/<name>/SKILL.md` has a matching thin pointer in `.claude/skills/<name>/SKILL.md` and `.gemini/commands/<name>.toml`.
 5. `.claude/settings.json`, `.codex/hooks.json`, and `.gemini/settings.json` wire all four lifecycle events (`session-start`, `before-prompt`, `pre-compact`, `turn-end`) with the expected `--agent claude|codex|gemini` identity, and `.agents/hooks.json` wires `session-start`, `before-prompt`, `turn-end` (`--agent agy`) for Antigravity.
