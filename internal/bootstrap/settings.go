@@ -38,7 +38,7 @@ func CheckMergeMethodDocs(root string) []string {
 	if strings.Contains(string(data), want) {
 		return nil
 	}
-	return []string{fmt.Sprintf(".agents/protocol.md does not name `%s` for merge_method %q in %s; run `ateam init --force` or edit its Close step", want, s.MergeMethod, state.SettingsPath)}
+	return []string{fmt.Sprintf(".agents/protocol.md does not name `%s` for merge_method %q in %s; run `ateam init --force`, which backs up each differing file before replacing it, or edit its Close step", want, s.MergeMethod, state.SettingsPath)}
 }
 
 // The squash wording in closeRuleRow and protocolCloseStep that merge_method rewrites; a test holds each to
