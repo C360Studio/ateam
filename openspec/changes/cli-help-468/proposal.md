@@ -1,5 +1,5 @@
 # Proposal: cli-help-468
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-07) sha256:dab5b0179297
 
 ## Track
 
