@@ -654,6 +654,7 @@ type State struct {
 	Writer             *WriterLease                `json:"writer,omitempty"`
 	TaskLease          *TaskLease                  `json:"-"`
 	TaskLeaseError     string                      `json:"-"`
+	WriterLeaseError   string                      `json:"-"`
 	CurrentAgent       string                      `json:"-"`
 	CurrentSessionID   string                      `json:"-"`
 	MCPBuild           string                      `json:"-"`
@@ -1653,9 +1654,7 @@ func Load(root string) (*State, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			st := defaultState()
-			if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-				st.Writer = wl
-			}
+			st.loadWriterLease(root)
 			st.loadTaskLease(root)
 			return st, nil
 		}
@@ -1681,10 +1680,7 @@ func Load(root string) (*State, error) {
 		}
 		st.Cards = filtered
 	}
-	st.Writer = nil
-	if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-		st.Writer = wl
-	}
+	st.loadWriterLease(root)
 	st.loadTaskLease(root)
 	if st.Handoffs == nil && st.LastHandoff != nil {
 		lastBr := strings.TrimSpace(st.LastHandoff.Branch)
@@ -1694,6 +1690,18 @@ func Load(root string) (*State, error) {
 		}
 	}
 	return &st, nil
+}
+
+// loadWriterLease fills Writer from the lease file. A bad file is a pickup warning, never a load failure, and reads as
+// no lease, so session-start still replaces it (#623 D5, design.md): the warning is a diagnostic, not a guard.
+func (st *State) loadWriterLease(root string) {
+	st.Writer, st.WriterLeaseError = nil, ""
+	wl, err := ReadWriterLease(root)
+	if err != nil {
+		st.WriterLeaseError = err.Error()
+		return
+	}
+	st.Writer = wl
 }
 
 // Save writes st atomically to .ateam/state.json using a unique temporary file.
@@ -2223,13 +2231,6 @@ func staleForgeCacheAgeAt(syncedAt time.Time) string {
 	return formatCompactAge(d)
 }
 
-func (st *State) staleForgeCacheAgeFor(p ForgeProvider) string {
-	if st == nil {
-		return ""
-	}
-	return staleForgeCacheAgeAt(st.SyncedAtFor(st.forgeConfigForProvider(p)))
-}
-
 func withForgeCacheAge(status, age string) string {
 	if age != "" {
 		return fmt.Sprintf("%s (cache %s)", status, age)
@@ -2664,6 +2665,15 @@ func (st *State) MoveCard(id, column string, agent *string) (BoardCard, error) {
 	}
 	for i := range st.Cards {
 		if st.Cards[i].ID == id {
+			// A forge card's done is the forge's closed state, which next reads; a local move would fake it (#623 D8).
+			c := st.Cards[i]
+			if (c.Forge == "github" || c.Forge == "gitea") && (c.Column == "done") != (column == "done") {
+				verb := "close"
+				if c.Column == "done" {
+					verb = "reopen"
+				}
+				return BoardCard{}, fmt.Errorf("card %s is on %s: %s #%d on the forge, then sync", id, c.Forge, verb, c.Number)
+			}
 			st.Cards[i].Column = column
 			if agent != nil {
 				st.Cards[i].Agent = strings.TrimSpace(*agent)
@@ -3304,6 +3314,9 @@ func BuildPickupSummary(st *State) string {
 			fmt.Fprintf(&b, "WARNING: another writer may be active (agent=%s, session=%s, pid=%d, last_seen=%s ago)%s\n",
 				st.Writer.Agent, st.Writer.SessionID, st.Writer.PID, age, pane)
 		}
+	}
+	if st.WriterLeaseError != "" {
+		fmt.Fprintf(&b, "WARNING: writer lease unreadable: %s\n", st.WriterLeaseError)
 	}
 	writePickupTaskLease(&b, st)
 	writePickupWorktrees(&b, st)

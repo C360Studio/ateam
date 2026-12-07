@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,41 @@ func TestBoardSyncedAtOmittedUntilSynced(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"board_synced_at":"2026-12-06T00:00:00Z"`) {
 		t.Fatalf("synced state JSON lacks board_synced_at: %s", b)
+	}
+}
+
+// TestMoveCardForgeDoneIsTheForges: a GitHub or Gitea card never moves into or out of done on the board, since done
+// is the forge's closed state and next reads it; the refused card is left as it was. Other moves of a forge card,
+// and every move of a local card, still apply (#623 D8).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+func TestMoveCardForgeDoneIsTheForges(t *testing.T) {
+	for _, tc := range []struct {
+		name, forge, from, to, wantErr string
+	}{
+		{"github into done", "github", "backlog", "done", "close #7 on the forge"},
+		{"gitea out of done", "gitea", "done", "backlog", "reopen #7 on the forge"},
+		{"github between open columns", "github", "backlog", "in-progress", ""},
+		{"local into done", "local", "backlog", "done", ""},
+		{"untagged into done", "", "backlog", "done", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := BoardCard{ID: "X-7", Number: 7, Title: "t", Column: tc.from, Forge: tc.forge, Agent: "codex"}
+			st := &State{Cards: []BoardCard{before}}
+			agent := "claude"
+			_, err := st.MoveCard("X-7", tc.to, &agent)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want one containing %q", err, tc.wantErr)
+				}
+				if !reflect.DeepEqual(st.Cards[0], before) {
+					t.Fatalf("refused move changed the card: %+v, want %+v", st.Cards[0], before)
+				}
+				return
+			}
+			if err != nil || st.Cards[0].Column != tc.to {
+				t.Fatalf("err = %v, column = %q; want moved to %q", err, st.Cards[0].Column, tc.to)
+			}
+		})
 	}
 }

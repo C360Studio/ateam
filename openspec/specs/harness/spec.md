@@ -127,6 +127,11 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** an in-flight change's `Approved-by:` is filled without a `sha256:` token
 - **THEN** `ateam state spec-check` prints a warning labelling the change `approval unbound` and still exits 0, and a change under `archive/` is never checked
 
+#### Scenario: Approval without a name
+
+- **WHEN** an in-flight change's `Approved-by:` holds only `sha256:<current digest>`
+- **THEN** `ateam state spec-check` exits 1 naming the change and `Approved-by: names no approver`, and `ateam state spec-queue` labels the change `approval unnamed`, never `approved`
+
 #### Scenario: Proposal over one page
 
 - **WHEN** a change's `proposal.md` has 61 or more lines
@@ -1577,12 +1582,13 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 ### Requirement: Whole-repository review marker
 
-`ateam review whole --at <sha>` SHALL record a whole-repository review as an annotated `review/whole/<date>-<short sha>` tag at a default-branch commit and push it to `origin` unless `--no-push` is given. `ateam state pickup` SHALL print `since-review=` with the first-parent commits and diff lines from the newest such tag to the default branch's remote tip, or `never` without one, and SHALL never fail on it.
+`ateam review whole --at <sha>` SHALL record a whole-repository review as an annotated `review/whole/<date>-<short sha>` tag at a default-branch commit and push it to `origin` unless `--no-push` is given. `ateam state pickup` SHALL print `since-review=` with the first-parent commits and diff lines from the newest such tag to the default branch's remote tip, `never` without one, or `unknown` when git cannot list that history, and SHALL never fail on it.
 
 #### Scenario: No review recorded
 
 - **WHEN** a repository has no `review/whole/` tag
 - **THEN** the pickup line shows `since-review=never` and pickup exits 0
+- **AND** when `git rev-list` fails on the remote tip, the pickup line shows `since-review=unknown`, never `never`
 
 #### Scenario: Commits and lines since the newest review
 
@@ -1604,6 +1610,11 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 - **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3`, an open PR body says `Closes #1`, and #2 has a comment `Depends on: #1`
 - **THEN** `ateam state next` names #3, with #1 skipped as claimed and #2 skipped as waiting on #1
+
+#### Scenario: Claims by URL, by repository, and on an epic-labelled PR
+
+- **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3 -> #4`, one open PR labelled `type:epic` says `Closes #1`, another says `Closes https://github.com/o/r/issues/2` from repository `o/r`, and a third says `Fixes other/repo#3`
+- **THEN** #1 and #2 are skipped as claimed, since a URL claims only when its host and `<owner>/<repo>` are the PR's own and `<owner>/<repo>#n` only on the PR's own host, #3 is named, and no PR is listed as an unplaced issue whatever its labels
 
 #### Scenario: Milestone order follows After lines
 
@@ -1678,6 +1689,11 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 - **WHEN** another session's lease past the TTL names another host or PID namespace
 - **THEN** session-start prints no warning and writes the writer lease
+
+#### Scenario: Unreadable lease
+
+- **WHEN** `.ateam/writer.json` cannot be read or decoded, with or without an existing state cache
+- **THEN** session-start and pickup print `WARNING: writer lease unreadable: <error>` and exit 0, and session-start still writes the writer lease as it would with no lease
 
 ### Requirement: Optional coordinator role
 
@@ -1987,6 +2003,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** the open milestones are `v0.4.13 Review` and `v0.4.1 fixes` and `ateam state next --milestone v0.4.13` runs
 - **THEN** it prints `milestone: v0.4.13 Review` and walks that milestone, and `--milestone v0.4.1` resolves to `v0.4.1 fixes` only
+- **AND** `--milestone V0.4.13` resolves to `v0.4.13 Review` as `v0.4.13` does
 
 #### Scenario: An unknown milestone is an error
 

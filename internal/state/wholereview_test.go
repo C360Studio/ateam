@@ -2,6 +2,9 @@ package state
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -190,5 +193,35 @@ func TestWholeReviewIgnoresMergedSideMarker(t *testing.T) {
 	want := WholeReview{Tag: aTag, Date: "2026-11-01", Commits: 3, Added: 4, Deleted: 1}
 	if got := *SnapshotGit(ctx, dir).WholeReview; got != want {
 		t.Fatalf("selected %+v, want the first-parent marker %+v", got, want)
+	}
+}
+
+// TestWholeReviewUnknownWhenHistoryUnreadable: a first-parent rev-list that fails on an existing ref is `unknown`,
+// never `never`, which would say no review was recorded, and RecordWholeReview names the read failure rather than
+// refusing the commit as off the default branch (#623 D6). A git wrapper fails only that call.
+//
+// spec: harness / Whole-repository review marker
+func TestWholeReviewUnknownWhenHistoryUnreadable(t *testing.T) {
+	ctx := context.Background()
+	dir, a, _, _ := wholeReviewRepo(t)
+	record(t, dir, a, "2026-11-01")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	writeFake(t, filepath.Join(bin, "git"), "case \"$*\" in 'rev-list --first-parent'*) echo 'fatal: bad object' >&2; exit 128;; esac\nexec '"+realGit+"' \"$@\"\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	gs := SnapshotGit(ctx, dir)
+	if gs.WholeReview == nil || *gs.WholeReview != (WholeReview{Unknown: true}) {
+		t.Fatalf("unreadable history: WholeReview = %+v, want unknown", gs.WholeReview)
+	}
+	if s := BuildPickupSummary(&State{Git: gs}); !strings.Contains(s, "| since-review=unknown") {
+		t.Fatalf("summary lacks since-review=unknown:\n%s", s)
+	}
+	_, err = RecordWholeReview(ctx, dir, a, "", false, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "cannot read the default branch's history") || strings.Contains(err.Error(), "not on the default branch") {
+		t.Fatalf("RecordWholeReview err = %v, want the history read failure", err)
 	}
 }

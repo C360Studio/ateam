@@ -50,7 +50,7 @@ func mcpStatusRepo(t *testing.T) (root, head, log string) {
 		"case \"$*\" in\n" +
 		"'pr comment'*) [ -n \"$FAKE_COMMENT_SLEEP\" ] && exec sleep \"$FAKE_COMMENT_SLEEP\"; echo 'https://github.com/o/r/pull/7#issuecomment-42';;\n" +
 		"'pr list --head claude/pr-7 --state open'*) printf '%s' '[{\"number\":7,\"headRefOid\":\"" + head + "\",\"url\":\"https://github.com/o/r/pull/7\"}]';;\n" +
-		"'pr view 7 --json comments') printf '%s' \"${FAKE_HANDOFF_COMMENTS:-[]}\";;\n" +
+		"'pr view 7 --json comments'*) printf '%s' \"${FAKE_HANDOFF_COMMENTS:-[]}\";;\n" +
 		"'api -X POST '*) echo 'response body secret-body' >&2; exit 1;;\n" +
 		"'api repos/'*) printf '%s' '{\"statuses\":[]}';;\n" +
 		"*) printf '[]';;\nesac\n"
