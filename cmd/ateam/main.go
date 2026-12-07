@@ -642,6 +642,12 @@ func runInit(repoRoot string, args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
+	// A positional path would otherwise be ignored and the current directory bootstrapped instead (#679).
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "ateam init: unexpected argument %q; to bootstrap another directory use --dir <path>\n", fs.Arg(0))
+		fs.Usage()
+		return 2
+	}
 	forgeOverride := ""
 	if *ghLabels {
 		forgeOverride = "github"
