@@ -403,6 +403,12 @@ func (r NextResult) Field() string {
 	return "none (" + r.None + ")"
 }
 
+// Failed reports a result that is an error rather than an empty answer: no sync yet, or an unknown or ambiguous
+// milestone, so it never reads as an empty milestone (#577 D3). The CLI exits 1 and MCP returns a tool error on it.
+func (r NextResult) Failed() bool {
+	return r.None == NextNotSynced || strings.HasPrefix(r.None, NextNoSuchMilestone+":") || strings.HasPrefix(r.None, NextMilestoneAmbiguous+":")
+}
+
 // Format renders the ateam state next report.
 func (r NextResult) Format() string {
 	var b strings.Builder
