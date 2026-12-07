@@ -300,7 +300,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Durable shared state and five-field handoff
 
-State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve corrupt cache bytes on refresh failure, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
+State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve the exact bytes of a cache that fails to parse before recovering from it, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
 
 #### Scenario: Concurrent updates
 
@@ -359,6 +359,33 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 - **WHEN** `ateam state handoff` or `ateam_state(action="handoff")` runs on GitHub or Gitea for a branch with no open pull request, including one whose only pull request is merged or closed
 - **THEN** no comment is posted on any pull request, the CLI prints no `forge PR comment` line (exit 0), MCP prints `PR comment: skipped (no open PR for branch)`, and no commit status is posted
 - **AND WHEN** the read that looks for the open pull request fails, nothing is posted and the CLI prints `forge PR comment skipped: <err>`
+
+#### Scenario: HTTP handoff has the command-line handoff's effects
+
+- **WHEN** a client posts a handoff to `POST /api/handoff`
+- **THEN** only its goal, addresses, constraints, done-when, checks, agent, session id and post flag are read; branch, checkpoint, dirty flag, time, staleness and auto-compaction come from the server
+- **AND** the session is the request's own `session_id`, never the serve process's environment or lease
+- **AND** the handoff is saved with the caller's writer lease released, and unless `post` is false or the forge is local its PR comment and commit statuses are written as `ateam state handoff` writes them, a failed or uncertain post being reported without failing the request
+
+#### Scenario: A corrupt cache is preserved, then recovered
+
+- **WHEN** `.ateam/state.json` fails to parse as JSON and a hook event or state command loads it
+- **THEN** its exact bytes are first kept at `.ateam/state.json.corrupt-<first 12 hex of their SHA-256>`, reusing an existing file there only when its bytes are identical, one stderr line names that file, and the command continues from the state a missing cache gets, with the writer and task leases read as usual
+- **AND** when the copy cannot be written, the load fails and `.ateam/state.json` keeps its bytes; a read error other than a parse failure still fails the load
+- **AND** cards, milestones and holds return at the next sync or refresh, mode returns to `on`, and handoff slots held only in the corrupt cache are not restored
+
+#### Scenario: The git repository is the root from any subdirectory
+
+- **WHEN** an `ateam` command runs in a subdirectory that has its own `AGENTS.md` below a directory holding `.git` (a directory, or a file in a linked worktree)
+- **THEN** the directory holding `.git` is the repository root and its `.ateam/` holds the state
+- **AND** with no `.git` in any ancestor, the nearest directory holding `AGENTS.md` is the root, else the current directory
+
+#### Scenario: A nested state directory is shown, not read
+
+- **WHEN** `ateam state pickup` or session-start runs from a directory below the resolved repository root, and that directory or an ancestor of it below the root (the root itself excluded) holds `.ateam/state.json`
+- **THEN** the output names each such `.ateam` directory as no longer read and lists every one of its handoff slots as `    handoff: <goal> (<agent>@<branch>, <age>)`, or the path alone when the file is unreadable or malformed
+- **AND** when the current directory is the root, no nested-state notice is shown
+- **AND** nothing under that directory is written, merged or deleted
 
 ### Requirement: Fast Git identity across worktrees
 
@@ -556,6 +583,11 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **WHEN** the board has never synced a forge
 - **THEN** the state JSON omits `board_synced_at`, so a remote-configured worktree with no PR evidence shows `Forge merge status not synced`
 - **AND** a card links to a requirement by its ID only as a whole word, so `GH-1` does not match text naming `GH-12`
+
+#### Scenario: Unknown API paths
+
+- **WHEN** a client requests a path under `/api/` that no route serves
+- **THEN** the server answers 404 with a JSON error, not the application's `index.html`
 
 ### Requirement: Accurate positioning and adoption boundaries
 
