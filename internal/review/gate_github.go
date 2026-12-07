@@ -195,7 +195,7 @@ func (s ghSource) upToDate(ctx context.Context, out io.Writer, branch string, ch
 	}
 	ok := true
 	for _, check := range checks {
-		held, err := s.requires(ctx, out, all, check)
+		held, err := s.requires(ctx, out, branch, all, check)
 		if err != nil {
 			return false, err
 		}
@@ -204,8 +204,9 @@ func (s ghSource) upToDate(ctx context.Context, out io.Writer, branch string, ch
 	return ok, nil
 }
 
-// requires reports whether an active strict rule among all requires check.
-func (s ghSource) requires(ctx context.Context, out io.Writer, all []ghRule, check string) (bool, error) {
+// requires reports whether an active strict rule among all, the rules in force
+// on branch, requires check.
+func (s ghSource) requires(ctx context.Context, out io.Writer, branch string, all []ghRule, check string) (bool, error) {
 	var found []ghRule
 	for _, r := range all {
 		if jqString(r.Type) == "required_status_checks" && slices.Contains(r.params().contexts(), check) {
@@ -224,7 +225,7 @@ func (s ghSource) requires(ctx context.Context, out io.Writer, all []ghRule, che
 			}
 			listed = append(listed, string(b))
 		}
-		fmt.Fprintf(out, "merge-check: no rule in force on main requires %s; rules found: [%s]\n", check, strings.Join(listed, ","))
+		fmt.Fprintf(out, "merge-check: no rule in force on %s requires %s; rules found: [%s]\n", branch, check, strings.Join(listed, ","))
 		return false, nil
 	}
 	ok := false
@@ -250,7 +251,7 @@ func (s ghSource) requires(ctx context.Context, out io.Writer, all []ghRule, che
 		}
 	}
 	if !ok {
-		fmt.Fprintf(out, "merge-check: FAIL: no active ruleset requires %s with strict_required_status_checks_policy=true; a head behind main could merge\n", check)
+		fmt.Fprintf(out, "merge-check: FAIL: no active ruleset requires %s with strict_required_status_checks_policy=true; a head behind %s could merge\n", check, branch)
 	}
 	return ok, nil
 }

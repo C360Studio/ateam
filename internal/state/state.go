@@ -3,10 +3,14 @@ package state
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -1653,16 +1657,20 @@ func Load(root string) (*State, error) {
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
-			st := defaultState()
-			st.loadWriterLease(root)
-			st.loadTaskLease(root)
-			return st, nil
+			return missingCacheState(root), nil
 		}
 		return nil, fmt.Errorf("read state cache: %w", err)
 	}
 	var st State
 	if err := json.Unmarshal(data, &st); err != nil {
-		return nil, fmt.Errorf("parse state cache: %w", err)
+		// A corrupt cache used to fail every hook and command until deleted by hand (#621). Its bytes are kept
+		// first; only then does the load recover, and a failed copy fails the load with the file unchanged.
+		copyPath, copyErr := preserveCorruptCache(root, data)
+		if copyErr != nil {
+			return nil, fmt.Errorf("parse state cache: %w; preserving it failed: %w", err, copyErr)
+		}
+		fmt.Fprintf(os.Stderr, "ateam: %s did not parse (%v); its bytes are kept at %s and ateam continues from an empty state\n", p, err, copyPath)
+		return missingCacheState(root), nil
 	}
 	if mode, ok := NormalizeMode(string(st.Mode)); ok {
 		st.Mode = mode
@@ -1690,6 +1698,70 @@ func Load(root string) (*State, error) {
 		}
 	}
 	return &st, nil
+}
+
+// missingCacheState is the state of a repository with no cache: defaults plus the writer and task leases, which
+// live in their own files.
+func missingCacheState(root string) *State {
+	st := defaultState()
+	st.loadWriterLease(root)
+	st.loadTaskLease(root)
+	return st
+}
+
+// preserveCorruptCache keeps data at .ateam/state.json.corrupt-<first 12 hex of its SHA-256>. An existing file there
+// is reused only when it holds exactly data; otherwise a fresh copy is written to a temp file, synced and renamed
+// onto it, so a partial copy is replaced and concurrent recoveries of the same bytes agree.
+func preserveCorruptCache(root string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	dest := CacheFilePath(root) + ".corrupt-" + hex.EncodeToString(sum[:])[:12]
+	if existing, err := os.ReadFile(dest); err == nil && bytes.Equal(existing, data) {
+		return dest, nil
+	}
+	tmp, err := corruptCopyTemp(filepath.Dir(dest))
+	if err != nil {
+		return "", err
+	}
+	// Any failure before the rename leaves no copy and fails the load, so the original is never replaced
+	// without a complete, synced copy beside it (#621 review P1).
+	if err := writeSyncClose(tmp, data); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), dest); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return dest, nil
+}
+
+// corruptCopyFile is the part of *os.File preserveCorruptCache uses.
+type corruptCopyFile interface {
+	Write([]byte) (int, error)
+	Sync() error
+	Close() error
+	Name() string
+}
+
+// corruptCopyTemp creates the temp file a corrupt cache is copied into; tests replace it to fail a write or sync.
+var corruptCopyTemp = func(dir string) (corruptCopyFile, error) {
+	return os.CreateTemp(dir, "state.json.corrupt.*.tmp")
+}
+
+// writeSyncClose writes all of data, syncs and closes f, returning the first failure; a short write with no
+// error is io.ErrShortWrite. f is closed in every case.
+func writeSyncClose(f corruptCopyFile, data []byte) error {
+	n, err := f.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // loadWriterLease fills Writer from the lease file. A bad file is a pickup warning, never a load failure, and reads as

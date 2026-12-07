@@ -11,6 +11,7 @@ package gatecmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,9 +23,47 @@ import (
 	"github.com/c360studio/ateam/internal/state"
 )
 
+// Usage is the merge check's argument summary.
+const Usage = "usage: ateam review gate [--awaiting] [PR]"
+
+// errHelp is parseArgs's answer to a help request.
+var errHelp = errors.New("help requested")
+
+// parseArgs reads the merge check's arguments in any order: --awaiting, which
+// is merge-check.yml's probe (#262) deciding whether the merge check is skipped
+// while a code pull request awaits its review, and at most one pull request.
+// An unknown flag or a second positional is an error, so a mistyped
+// `task merge:check -- 12 13` is refused instead of checking #12 (#468 D3).
+func parseArgs(args []string) (awaiting bool, pr string, err error) {
+	for _, a := range args {
+		switch {
+		case a == "-h" || a == "--help" || a == "help":
+			return false, "", errHelp
+		case a == "--awaiting":
+			awaiting = true
+		case strings.HasPrefix(a, "-"):
+			return false, "", fmt.Errorf("unknown flag %q", a)
+		case pr == "":
+			pr = a
+		default:
+			return false, "", fmt.Errorf("unexpected argument %q after pull request %s", a, pr)
+		}
+	}
+	return awaiting, pr, nil
+}
+
 // Run is the merge check, `ateam review gate` (scripts/merge-check.sh runs it): exit 0 pass,
-// 1 fail, 2 unavailable.
+// 1 fail, 2 unavailable or a usage error. Arguments are read before any forge call.
 func Run(root string, args []string) int {
+	awaiting, pr, err := parseArgs(args)
+	if errors.Is(err, errHelp) {
+		fmt.Println(Usage)
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ateam review gate: %v\n%s\n", err, Usage)
+		return 2
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	actions := os.Getenv("GITHUB_ACTIONS") == "true"
@@ -59,16 +98,6 @@ func Run(root string, args []string) int {
 			return 2
 		}
 		cfg.Token = token
-	}
-	// --awaiting is merge-check.yml's probe (#262): it decides whether the
-	// merge check is skipped while a code pull request awaits its review.
-	awaiting := len(args) > 0 && args[0] == "--awaiting"
-	if awaiting {
-		args = args[1:]
-	}
-	pr := ""
-	if len(args) > 0 {
-		pr = args[0]
 	}
 	opts := review.GateOptions{PR: pr, Actions: actions, Event: event, PolicyPath: filepath.Join(root, ".agents", "review-policy.json"),
 		Checks: requiredChecks(os.Getenv("ATEAM_REQUIRED_CHECKS")), Awaiting: awaiting, Head: head}
