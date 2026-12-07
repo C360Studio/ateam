@@ -1,5 +1,5 @@
 # Proposal: verdict-case-677
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-07) sha256:5860e3887c34
 
 ## Track
 
