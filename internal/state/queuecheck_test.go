@@ -311,7 +311,7 @@ func TestGiteaMilestonesRead(t *testing.T) {
 		t.Errorf("milestones = %+v, want %+v (both pages)", got, want)
 	}
 	if _, err := SyncForgeMilestones(ctx, t.TempDir(), ForgeConfig{Provider: ForgeGitea}); err == nil {
-		t.Error("the tea fallback returned milestones, want unavailable")
+		t.Error("a Gitea forge with no target returned milestones, want unavailable")
 	}
 	srv.Close()
 	if _, err := SyncForgeMilestones(ctx, t.TempDir(), cfg); err == nil {

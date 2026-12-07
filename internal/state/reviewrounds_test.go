@@ -230,21 +230,3 @@ func TestGiteaSyncUnreadPRCommentsKeepRejections(t *testing.T) {
 		})
 	}
 }
-
-// #611: the tea fallback reads no PR comments, so its PR cards keep the cached review fields.
-//
-// spec: model-review / Owner decision after the third rejecting review
-func TestTeaSyncKeepsCachedRejections(t *testing.T) {
-	root := reviewRepo(t)
-	installForgeCLI(t, "tea", "case \"$*\" in\n"+
-		"'pulls list'*) printf '%s' '[{\"number\":7,\"title\":\"PR 7\",\"state\":\"open\",\"head\":{\"ref\":\"claude/pr-7\"}}]';;\n"+
-		"*) printf '[]';;\nesac\n")
-	cards, err := fetchTeaCLICards(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := mergeOver(t, threeRejections("GT-PR-7"), cards, ForgeGitea)
-	if want := []string{"1111111", "2222222", "5555555"}; !reflect.DeepEqual(rejectionSHAs(got), want) {
-		t.Fatalf("rejections %v, want %v", rejectionSHAs(got), want)
-	}
-}
