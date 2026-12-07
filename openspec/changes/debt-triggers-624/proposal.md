@@ -1,5 +1,5 @@
 # Proposal: debt-triggers-624
-Approved-by: coby (2026-12-07) sha256:f3fc4a09e1fe
+Approved-by: coby (2026-12-07) sha256:f876ab429839
 
 ## Track
 
