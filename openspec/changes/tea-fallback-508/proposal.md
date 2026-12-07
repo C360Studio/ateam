@@ -1,5 +1,6 @@
 # Proposal: tea-fallback-508
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:bef342e767a8
 
 ## Track
 
