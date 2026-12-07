@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design, with D1-N as the owner chose (b). Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves the proposal and design, with D1-N as the owner chose (b).
 
 ## 2. Implementation
 
