@@ -868,3 +868,38 @@ func TestPlacementSurvivesDisplayCut(t *testing.T) {
 		}
 	}
 }
+
+// The whole placement reaches Q3 through every source and the cache merge (#678 review round 1): GitHub's JSON
+// comment list, the issue body, and a sync that could not read the comments, which keeps the cached decision.
+// spec: harness / Recorded decision lines
+func TestPlacementWholeAcrossSources(t *testing.T) {
+	long := "Owner decision 2026-12-07 (recorded by claude on the owner's approval after the coordinator confirmed the milestone order): placed in v0.4.17 Cleanup."
+	raw, err := json.Marshal([]struct {
+		Body string `json:"body"`
+	}{{Body: long}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: cleanup, OpenIssues: 1}}}
+	for name, it := range map[string]forgeIssuePayload{
+		"github comments": {Comments: raw},
+		"issue body":      {Body: long},
+	} {
+		if got := extractDecisionSummary(it, nil, cleanup); got != long {
+			t.Errorf("%s: decision = %q, want the whole line", name, got)
+		}
+	}
+
+	existing := issue(1, cleanup, "Order: #1", withLabels("status:needs-decision"))
+	existing.Column, existing.Decision = "needs-decision", long
+	updated := existing
+	updated.Decision, updated.CommentsUnread = "", true
+	merged := updated
+	merged.Decision = mergedDecision(existing, updated)
+	if merged.Decision != long {
+		t.Fatalf("merged decision = %q, want the cached whole line", merged.Decision)
+	}
+	if got := computeQueue([]BoardCard{merged}, "github", ms, DefaultQueueMaxMilestoneIssues); len(got.Findings) != 0 {
+		t.Errorf("merged card: findings = %+v, want none", got.Findings)
+	}
+}
