@@ -297,3 +297,45 @@ func TestPostPRHandoffCommentBoundsAStalledOpenPRLookup(t *testing.T) {
 		t.Fatalf("post = %+v after a failed lookup; calls:\n%s", got.post, data)
 	}
 }
+
+// TestPostPRHandoffCommentOnGitHubUsesTheConfiguredRepo: every gh call the GitHub handoff post makes carries the
+// configured repository's --repo, as sync's calls do, and none when the configuration names no repository (#623 D4).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+func TestPostPRHandoffCommentOnGitHubUsesTheConfiguredRepo(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  ForgeConfig
+		want string
+	}{
+		{"configured repository", ForgeConfig{Provider: ForgeGitHub, Owner: "elsewhere", Repo: "board"}, " --repo github.com/elsewhere/board"},
+		{"no repository configured", ForgeConfig{Provider: ForgeGitHub}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			widenHandoffReadBudget(t)
+			log := installForgeCLI(t, "gh", "case \"$*\" in\n"+
+				"'pr list'*) printf '%s' '[{\"number\":7,\"headRefOid\":\"abc\",\"url\":\"https://github.com/elsewhere/board/pull/7\"}]';;\n"+
+				"'pr view'*) printf '%s' '{\"comments\":[]}';;\n"+
+				"'pr comment'*) printf '%s\\n' 'https://github.com/elsewhere/board/pull/7#issuecomment-1';;\n"+
+				"*) exit 1;;\nesac\n")
+			post, err := PostPRHandoffComment(context.Background(), t.TempDir(), tc.cfg, "claude/x", handoffPostBody)
+			if err != nil || !post.Posted || post.Number != 7 {
+				t.Fatalf("post = %+v, err = %v; want PR #7 posted", post, err)
+			}
+			// The comment body spans lines, so the log is read whole: three calls, each ending in the --repo pair.
+			data, _ := os.ReadFile(log)
+			calls := string(data)
+			for _, verb := range []string{"pr list --head claude/x", "pr view 7", "pr comment 7"} {
+				if strings.Count(calls, verb) != 1 {
+					t.Errorf("want one %q call; log:\n%s", verb, calls)
+				}
+			}
+			if tc.want != "" && strings.Count(calls, tc.want+"\n") != 3 {
+				t.Errorf("want 3 calls ending in%q; log:\n%s", tc.want, calls)
+			}
+			if tc.want == "" && strings.Contains(calls, "--repo") {
+				t.Errorf("a call carries --repo with none configured; log:\n%s", calls)
+			}
+		})
+	}
+}

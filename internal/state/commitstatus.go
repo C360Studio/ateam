@@ -308,6 +308,9 @@ func touchedChanges(ctx context.Context, dir, baseRef, head string) []touchedCha
 				return holdMyBeerOn(policy)
 			})
 			ch.Stale = a.State == ApprovalStale
+			if a.State == ApprovalUnnamed {
+				ch.ApprovedBy = "" // a digest naming no approver waits like an empty line (#623 D3)
+			}
 			if a.Judged {
 				ch.Judged = a.Name
 			}

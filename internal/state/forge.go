@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -650,14 +651,23 @@ func ghCommentBudget(ctx context.Context) time.Duration {
 	return min(time.Until(deadline)/2, ghCommentTimeout)
 }
 
+// ghRepoArgs is the --repo a gh call needs to reach the configured repository rather than the checkout's remote;
+// none when the configuration names no repository.
+func ghRepoArgs(cfg ForgeConfig) ([]string, error) {
+	if cfg.Owner == "" && cfg.Repo == "" && cfg.BaseURL == "" {
+		return nil, nil
+	}
+	validated, err := normalizeForgeConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"--repo", "github.com/" + validated.Owner + "/" + validated.Repo}, nil
+}
+
 func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardCard, error) {
-	var repoArgs []string
-	if cfg.Owner != "" || cfg.Repo != "" || cfg.BaseURL != "" {
-		validated, err := normalizeForgeConfig(cfg)
-		if err != nil {
-			return nil, err
-		}
-		repoArgs = []string{"--repo", "github.com/" + validated.Owner + "/" + validated.Repo}
+	repoArgs, err := ghRepoArgs(cfg)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, fmt.Errorf("gh CLI not found")
@@ -688,7 +698,7 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 	var openIssues, closedIssues []forgeIssuePayload
 	var openPRs, closedPRs []ghPR
 	// The four lists run at once, so the sync costs the slowest call rather than the sum (the pickup budget is 10s per forge).
-	err := runConcurrently(ctx,
+	err = runConcurrently(ctx,
 		func(ctx context.Context) error {
 			out, err := ghList(ctx, issueTimeout, "issue", "list", "--state", "open", "--limit", openLimit, "--json", "number,title,state,labels,milestone,url,body,comments")
 			commentsUnread := false
@@ -814,27 +824,26 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 	if isPR {
 		cardType = "pr"
 	}
-	for _, l := range labels {
-		if l == "type:epic" {
-			cardType = "epic"
-		}
+	// type:epic marks an issue; a PR stays a pr card, so next and queue-check still read its claims (#623 D1).
+	if !isPR && slices.Contains(labels, "type:epic") {
+		cardType = "epic"
 	}
 	col := classifyCardColumn(strings.ToLower(it.State), isPR, draft, labels)
 	ms, msDesc := "", ""
 	if it.Milestone != nil {
 		ms, msDesc = it.Milestone.Title, it.Milestone.Description
 	}
-	var dependsOn, claims []int
-	open := strings.EqualFold(it.State, "open")
-	if open && isPR {
-		claims = parseClaims(it.Body)
-	} else if open {
-		bodies, _ := parseIssueComments(it.Comments)
-		dependsOn = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
-	}
 	u := it.HTMLURL
 	if u == "" {
 		u = it.URL
+	}
+	var dependsOn, claims []int
+	open := strings.EqualFold(it.State, "open")
+	if open && isPR {
+		claims = parseClaims(it.Body, u)
+	} else if open {
+		bodies, _ := parseIssueComments(it.Comments)
+		dependsOn = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
 	}
 	prefix := "GH"
 	if forgeName == "gitea" {
@@ -970,10 +979,10 @@ func newestHandoffMatches(comments []forgeComment, body string) (forgeComment, b
 }
 
 // ghNewestHandoffMatches reads PR number's comments under HandoffCommentReadTimeout; a failed read matches nothing.
-func ghNewestHandoffMatches(ctx context.Context, root string, number int, body string) (forgeComment, bool) {
+func ghNewestHandoffMatches(ctx context.Context, root string, repoArgs []string, number int, body string) (forgeComment, bool) {
 	rctx, cancel := context.WithTimeout(ctx, HandoffCommentReadTimeout)
 	defer cancel()
-	read := ghCommand(rctx, ReadToken(), "pr", "view", strconv.Itoa(number), "--json", "comments")
+	read := ghCommand(rctx, ReadToken(), append([]string{"pr", "view", strconv.Itoa(number), "--json", "comments"}, repoArgs...)...)
 	read.Dir = root
 	out, err := read.Output()
 	var view struct {
@@ -1001,7 +1010,12 @@ func PostPRHandoffComment(ctx context.Context, root string, cfg ForgeConfig, bra
 		if _, err := exec.LookPath("gh"); err != nil {
 			return post, fmt.Errorf("gh CLI not found")
 		}
-		return ghPostPRHandoffComment(ctx, root, branch, body)
+		// The comment goes to the configured repository, as sync reads it, not the checkout's remote (#623 D4).
+		repoArgs, err := ghRepoArgs(cfg)
+		if err != nil {
+			return post, err
+		}
+		return ghPostPRHandoffComment(ctx, root, repoArgs, branch, body)
 
 	case ForgeGitea:
 		if cfg.BaseURL == "" || cfg.Owner == "" || cfg.Repo == "" {
@@ -1074,12 +1088,12 @@ func PostPRHandoffComment(ctx context.Context, root string, cfg ForgeConfig, bra
 
 // ghPostPRHandoffComment is PostPRHandoffComment on GitHub. gh pr comment <branch> also finds a merged or closed
 // PR, so the open PR is listed first; none posts nothing, as on Gitea (#445).
-func ghPostPRHandoffComment(ctx context.Context, root, branch, body string) (HandoffPost, error) {
+func ghPostPRHandoffComment(ctx context.Context, root string, repoArgs []string, branch, body string) (HandoffPost, error) {
 	var post HandoffPost
 	// The CLI passes a context with no deadline, so the lookup carries the read budget itself; a stalled list is a
 	// read that failed, and nothing has been sent (#483 review).
 	lctx, cancel := context.WithTimeout(ctx, HandoffCommentReadTimeout)
-	list := ghCommand(lctx, ReadToken(), "pr", "list", "--head", branch, "--state", "open", "--json", "number,headRefOid,url", "--limit", "1")
+	list := ghCommand(lctx, ReadToken(), append([]string{"pr", "list", "--head", branch, "--state", "open", "--json", "number,headRefOid,url", "--limit", "1"}, repoArgs...)...)
 	list.Dir = root
 	var stderr bytes.Buffer
 	list.Stderr = &stderr
@@ -1103,13 +1117,13 @@ func ghPostPRHandoffComment(ctx context.Context, root, branch, body string) (Han
 		return post, nil
 	}
 	post.Number, post.HeadSHA, post.PRURL = prs[0].Number, prs[0].HeadRefOid, prs[0].URL
-	if c, ok := ghNewestHandoffMatches(ctx, root, post.Number, body); ok {
+	if c, ok := ghNewestHandoffMatches(ctx, root, repoArgs, post.Number, body); ok {
 		post.Posted, post.Existing, post.CommentURL = true, true, c.link()
 		return post, nil
 	}
 	cctx, cancel := context.WithTimeout(ctx, handoffPostTimeout)
 	defer cancel()
-	cmd := ghCommand(cctx, WriteToken(), "pr", "comment", strconv.Itoa(post.Number), "--body", body)
+	cmd := ghCommand(cctx, WriteToken(), append([]string{"pr", "comment", strconv.Itoa(post.Number), "--body", body}, repoArgs...)...)
 	cmd.Dir = root
 	stderr.Reset()
 	cmd.Stderr = &stderr

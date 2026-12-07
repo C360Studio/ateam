@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,8 +229,13 @@ func TestComputeNextScopedToMilestone(t *testing.T) {
 			want: NextResult{Milestone: "v1", None: NextNoOpenIssue},
 		},
 		{
-			name: "a prefix matches letter case exactly", milestone: "V0.4.13", cards: prefixed, listed: prefixTitles,
-			want: NextResult{None: "no such milestone: V0.4.13"},
+			// Case is ignored in a prefix as in a whole title (#623 D7).
+			name: "a prefix ignores letter case", milestone: "V0.4.13", cards: prefixed, listed: prefixTitles,
+			want: NextResult{Milestone: "v0.4.13 Review, judge", Number: 4, Title: "issue 4"},
+		},
+		{
+			name: "a prefix ignoring case keeps the following-space boundary", milestone: "V0.4.1", cards: prefixed, listed: prefixTitles,
+			want: NextResult{Milestone: "v0.4.1 fixes", Number: 6, Title: "issue 6"},
 		},
 		{
 			name: "a prefix on a listed milestone with no open issue", milestone: "v0.5", cards: prefixed, listed: prefixTitles,
@@ -300,7 +306,7 @@ func TestNextParsers(t *testing.T) {
 	if got := parseDependsOn("This depends on: #3 in prose"); got != nil {
 		t.Errorf("mid-line prose read as Depends on: %v", got)
 	}
-	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5"); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
+	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5", ""); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
 		t.Errorf("claims = %v, want [418 2 3 4]", got)
 	}
 }
@@ -539,5 +545,76 @@ func TestGiteaDependencyCommentsArePagedOrMarkedUnread(t *testing.T) {
 	}
 	if c := byID["GT-4"]; !c.CommentsUnread {
 		t.Errorf("issue #4 (page 2 failed) unread = false, want true")
+	}
+}
+
+// TestParseClaimsByRepository: a PR claims an issue named by URL or <owner>/<repo>#n only when it names the PR's own
+// repository on the PR's own host; bare #n stays local (#623 D2). Each want is written by hand from that rule.
+// Examples suffice over a generated check: the forms are a closed set (bare, short, URL) and each axis that can
+// differ (host, scheme, owner, repo, case, subpath, trailing text) has its own row.
+//
+// spec: harness / Shared computed next issue
+func TestParseClaimsByRepository(t *testing.T) {
+	const gh = "https://github.com/o/r/pull/9"
+	const gitea = "http://gitea.local:3000/o/r/pulls/9"
+	for _, tc := range []struct {
+		name, body, prURL string
+		want              []int
+	}{
+		{"bare stays local", "Closes #5", gh, []int{5}},
+		{"own URL", "Closes https://github.com/o/r/issues/5", gh, []int{5}},
+		{"own URL, case and anchor", "fixes HTTPS://GitHub.com/O/R/issues/6#issuecomment-1", gh, []int{6}},
+		{"own URL over http", "Closes http://github.com/o/r/issues/7", gh, []int{7}},
+		{"own short form", "Resolves o/r#8", gh, []int{8}},
+		{"own short form, case", "Closes O/R#8", gh, []int{8}},
+		{"other repository URL", "Closes https://github.com/o/other/issues/5", gh, nil},
+		{"other owner URL", "Closes https://github.com/x/r/issues/5", gh, nil},
+		{"same path, other host", "Closes https://gitea.local:3000/o/r/issues/5", gh, nil},
+		{"other short form", "Fixes other/repo#3", gh, nil},
+		{"pull URL is not an issue", "Closes https://github.com/o/r/pull/5", gh, nil},
+		{"Gitea http URL", "Closes http://gitea.local:3000/o/r/issues/5", gitea, []int{5}},
+		{"Gitea URL, other port", "Closes http://gitea.local/o/r/issues/5", gitea, nil},
+		{"Gitea short form", "Addresses o/r#4", gitea, []int{4}},
+		{"Gitea under a subpath", "Closes https://h.example/git/o/r/issues/2", "https://h.example/git/o/r/pulls/1", []int{2}},
+		{"subpath differs", "Closes https://h.example/o/r/issues/2", "https://h.example/git/o/r/pulls/1", nil},
+		{"no PR URL keeps only bare", "Closes #1 and closes o/r#2 and closes https://github.com/o/r/issues/3", "", []int{1}},
+		{"mixed, deduplicated", "Closes #5, fixes o/r#5 and closes https://github.com/o/r/issues/6", gh, []int{5, 6}},
+	} {
+		if got := parseClaims(tc.body, tc.prURL); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: parseClaims(%q, %q) = %v, want %v", tc.name, tc.body, tc.prURL, got, tc.want)
+		}
+	}
+}
+
+// TestEpicLabelledPRStaysPR: a PR labelled type:epic maps to a pr card, so its claim is read and it is never listed
+// as an unplaced issue; an issue with the label is still an epic (#623 D1).
+//
+// spec: harness / Shared computed next issue
+func TestEpicLabelledPRStaysPR(t *testing.T) {
+	var p, i forgeIssuePayload
+	if err := json.Unmarshal([]byte(`{"number":10,"title":"epic pr","state":"open","body":"Closes #1","html_url":"https://github.com/o/r/pull/10","labels":[{"name":"type:epic"}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"number":2,"title":"epic issue","state":"open","html_url":"https://github.com/o/r/issues/2","labels":[{"name":"type:epic"}]}`), &i); err != nil {
+		t.Fatal(err)
+	}
+	prCard := mapForgeItemToCard(p, true, "github")
+	if prCard.Type != "pr" {
+		t.Fatalf("epic-labelled PR type = %q, want pr", prCard.Type)
+	}
+	if got := mapForgeItemToCard(i, false, "github").Type; got != "epic" {
+		t.Errorf("epic-labelled issue type = %q, want epic", got)
+	}
+	res := computeNext([]BoardCard{issue(1, "A", descA), issue(2, "A", descA), prCard}, "github")
+	if res.Number != 2 {
+		t.Errorf("next = #%d, want #2 (#1 claimed by the epic-labelled PR)", res.Number)
+	}
+	if !slices.ContainsFunc(res.Skipped, func(s NextSkip) bool { return s.Number == 1 }) {
+		t.Errorf("skipped = %+v, want #1 listed as claimed", res.Skipped)
+	}
+	for _, u := range res.Unplaced {
+		if u == 10 {
+			t.Errorf("epic-labelled PR #10 listed as unplaced: %+v", res.Unplaced)
+		}
 	}
 }

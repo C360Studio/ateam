@@ -408,10 +408,18 @@ func TestJudgedProposalStatus(t *testing.T) {
 		"openspec/changes/feat-j/proposal.md": judged, "openspec/changes/feat-j/tasks.md": doneTasks})
 	staleHead := branch("stale", map[string]string{".agents/review-policy.json": policy,
 		"openspec/changes/feat-j/proposal.md": staleJudged, "openspec/changes/feat-j/tasks.md": doneTasks})
+	// A current digest naming no approver waits like an empty line, on either line (#623 D3).
+	digest := ApprovalDigest([]byte(proposal), nil, nil)
+	unnamedHead := branch("unnamed", map[string]string{
+		"openspec/changes/feat-j/proposal.md": strings.Replace(proposal, "Approved-by:", "Approved-by: sha256:"+digest, 1), "openspec/changes/feat-j/tasks.md": doneTasks})
+	unnamedJudgedHead := branch("unnamed-judged", map[string]string{".agents/review-policy.json": policy,
+		"openspec/changes/feat-j/proposal.md": strings.Replace(proposal, "Judged-by:", "Judged-by: sha256:"+digest, 1), "openspec/changes/feat-j/tasks.md": doneTasks})
 	for _, tc := range []struct{ name, head, state, desc string }{
 		{"opt-in on", onHead, "success", "judged by codex (gpt-6-astra, high): feat-j"},
 		{"opt-in off", offHead, "pending", "awaiting owner approval (OPEN-Q): feat-j"},
 		{"stale judged", staleHead, "pending", "approval stale: feat-j"},
+		{"unnamed approval", unnamedHead, "pending", "awaiting owner approval (OPEN-Q): feat-j"},
+		{"unnamed judged approval", unnamedJudgedHead, "pending", "awaiting owner approval (OPEN-Q): feat-j"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changes := touchedChanges(context.Background(), repo, "origin/main", tc.head)

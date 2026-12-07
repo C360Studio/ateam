@@ -18,8 +18,9 @@ type ShortcutItem struct {
 	Raw            string `json:"raw"`
 }
 
-// shortcutPattern accepts `//`, rustdoc `///` and `//!` (optionally followed by a nested `//`), `#`, and `--` (#396).
-var shortcutPattern = regexp.MustCompile(`(?i)^\s*(?://[/!]?(?:\s*//)?|#|--)\s*shortcut:\s*(.+)$`)
+// shortcutPattern accepts `//`, rustdoc `///` and `//!` (optionally followed by a nested `//`), and `#` (#396): the
+// comment markers of the scanned extensions. No scanned extension comments with `--`, so it is not a marker (#623 D9).
+var shortcutPattern = regexp.MustCompile(`(?i)^\s*(?://[/!]?(?:\s*//)?|#)\s*shortcut:\s*(.+)$`)
 
 var skippedDirs = map[string]bool{
 	".git":              true,

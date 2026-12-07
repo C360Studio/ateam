@@ -3,6 +3,7 @@ package state
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -57,8 +58,9 @@ var (
 	// After: names a milestone title, which has spaces, so it must own its line.
 	afterLineRE   = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
 	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
-	claimRE       = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+#(\d+)\b`)
-	issueRefRE    = regexp.MustCompile(`#(\d+)`)
+	// A claim names its issue as #n, <owner>/<repo>#n or the issue's URL (#623 D2).
+	claimRE    = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+(?:#(\d+)|([\w.-]+)/([\w.-]+)#(\d+)|(https?://\S+?/issues/\d+))\b`)
+	issueRefRE = regexp.MustCompile(`#(\d+)`)
 )
 
 func issueRefs(s string) []int {
@@ -109,15 +111,49 @@ func parseDependsOn(texts ...string) []int {
 	return out
 }
 
-// parseClaims returns the issues a PR body names with a closing keyword or Addresses.
-func parseClaims(body string) []int {
+// parseClaims returns the issues a PR body names with a closing keyword or Addresses. prURL is the PR's own web
+// URL: an issue URL claims only when its host and repository path are the PR's (http and https alike), and
+// <owner>/<repo>#n only when it names the PR's repository, read on the PR's host; bare #n is always local (#623 D2).
+func parseClaims(body, prURL string) []int {
+	base := repoBase(prURL, "/pull/")
+	if base == "" {
+		base = repoBase(prURL, "/pulls/")
+	}
 	var out []int
 	for _, m := range claimRE.FindAllStringSubmatch(body, -1) {
-		if n, err := strconv.Atoi(m[1]); err == nil && !slices.Contains(out, n) {
+		num := m[1]
+		switch {
+		case m[4] != "":
+			if base == "" || !strings.HasSuffix(base, "/"+strings.ToLower(m[2]+"/"+m[3])) {
+				continue
+			}
+			num = m[4]
+		case m[5] != "":
+			if base == "" || repoBase(m[5], "/issues/") != base {
+				continue
+			}
+			num = m[5][strings.LastIndex(m[5], "/")+1:]
+		}
+		if n, err := strconv.Atoi(num); err == nil && !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}
 	return out
+}
+
+// repoBase returns the lower-cased host and path before the last marker of an http or https URL, which for a
+// GitHub or Gitea pull request or issue URL names its repository, including any subpath the forge is served under.
+// It returns "" when raw is not such a URL.
+func repoBase(raw, marker string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	i := strings.LastIndex(u.Path, marker)
+	if i <= 0 {
+		return ""
+	}
+	return strings.ToLower(u.Host + u.Path[:i])
 }
 
 // ComputeNext names the next issue from the cached cards of the active forge. It reads only the cache, so the
@@ -316,7 +352,7 @@ func scopedMilestone(want string, titles, listed []string, orders map[string][]i
 	} else {
 		var matches []string
 		for _, t := range known {
-			if strings.HasPrefix(t, want+" ") {
+			if strings.HasPrefix(strings.ToLower(t), strings.ToLower(want)+" ") { // case ignored, as for the whole title (#623 D7)
 				matches = append(matches, t)
 			}
 		}

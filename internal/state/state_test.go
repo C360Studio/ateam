@@ -103,6 +103,25 @@ func compute() int {
 	}
 }
 
+// TestScanShortcutsDashIsNotAMarker: no scanned extension comments with `--`, so a `-- shortcut:` line (a shell
+// long option, a YAML list item) is not a shortcut, while the `#` form beside it is (#623 D9).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsDashIsNotAMarker(t *testing.T) {
+	dir := t.TempDir()
+	src := "#!/bin/sh\n-- shortcut: not a comment, never\n# shortcut: a real one, when it matters\n"
+	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Line != 3 || items[0].Limit != "a real one" {
+		t.Fatalf("items = %+v, want only the # shortcut on line 3", items)
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
 func TestScanShortcutsAnyCaseAndSkipsTestArtifacts(t *testing.T) {
 	dir := t.TempDir()
