@@ -42,6 +42,7 @@ type Options struct {
 type InitResult struct {
 	Written  []string
 	BackedUp []string
+	Warnings []string
 }
 
 // InitRepo idempotently scaffolds universal skills, hooks, MCP configs, and OpenSpec into root.
@@ -116,8 +117,12 @@ func InitRepo(ctx context.Context, root string, opts Options) (InitResult, error
 		res.Written = append(res.Written, rel)
 	}
 
-	if err := ensureGitignore(root); err != nil {
+	warning, err := ensureGitignore(root)
+	if err != nil {
 		return res, err
+	}
+	if warning != "" {
+		res.Warnings = append(res.Warnings, warning)
 	}
 
 	if opts.BootstrapForge {
@@ -195,12 +200,19 @@ func syncDir(dir string) error {
 	return closeErr
 }
 
-func ensureGitignore(root string) error {
+// ensureGitignore appends missing ignore entries to .gitignore. When .gitignore is a
+// symbolic link it writes nothing and returns a warning naming the missing lines (#671).
+func ensureGitignore(root string) (string, error) {
 	p := filepath.Join(root, ".gitignore")
+	fi, err := os.Lstat(p)
+	if err != nil && !os.IsNotExist(err) {
+		return "", fmt.Errorf("inspect .gitignore: %w", err)
+	}
+	link := err == nil && fi.Mode()&os.ModeSymlink != 0
 	existing, err := os.ReadFile(p)
 	if err != nil && !os.IsNotExist(err) {
 		// Writing after a failed read would replace the adopter's file with only our entries.
-		return fmt.Errorf("read .gitignore: %w", err)
+		return "", fmt.Errorf("read .gitignore: %w", err)
 	}
 	text := string(existing)
 	present := map[string]bool{}
@@ -215,13 +227,18 @@ func ensureGitignore(root string) error {
 		}
 	}
 	if len(add) == 0 {
-		return nil
+		return "", nil
+	}
+	if link {
+		// os.WriteFile follows the link: it would rewrite a target that may be shared
+		// outside the repository, or create a dangling link's target wherever it points.
+		return fmt.Sprintf(".gitignore is a symbolic link, so init left it and its target unchanged; add these lines yourself: %s", strings.Join(add, " ")), nil
 	}
 	if len(text) > 0 && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
 	text += strings.Join(add, "\n") + "\n"
-	return os.WriteFile(p, []byte(text), 0o644)
+	return "", os.WriteFile(p, []byte(text), 0o644)
 }
 
 // CheckParity verifies all multi-agent setup, skill adapter, hook, and rule-index invariants.

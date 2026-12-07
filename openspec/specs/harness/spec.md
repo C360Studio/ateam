@@ -282,6 +282,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** `ateam mutate` runs against a non-test `.go` file and an out-of-tree mutant that causes the named test to fail with the expected assertion
 - **THEN** it prints `verdict: detection`, leaves the target file's SHA-256 unchanged, and exits with status 0
 
+#### Scenario: Reach is judged on the changed lines only
+
+- **WHEN** the named test passes in every mutant run and the mutant inserts or deletes lines in a function the test never runs, above code the test does run
+- **THEN** only the original lines between the common leading and trailing lines of the two files count as changed, or the original line just below the insertion when the mutant only inserts, so the verdict is `invalid`, not `survivor`
+- **AND** when the mutant has as many lines as the original, each line counts as changed only where it differs at the same position, so in-place edits in unreached functions on either side of a reached one still give `invalid`
+
 ### Requirement: Durable shared state and five-field handoff
 
 State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve corrupt cache bytes on refresh failure, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
@@ -372,6 +378,16 @@ Shortcut scanning SHALL report the source path, line, limit, and revisit trigger
 - **WHEN** a shortcut follows `///`, `//!`, or `/// //`, or its limit contains a comma inside parentheses or brackets
 - **THEN** the inventory reports it and splits the limit from the revisit trigger at the first comma outside those brackets
 
+#### Scenario: A long line does not hide a file's shortcuts
+
+- **WHEN** a source file has a line longer than 64 KB and a shortcut comment on a later line
+- **THEN** the inventory reports that shortcut with its line number
+
+#### Scenario: Generic directory names are skipped only at the root
+
+- **WHEN** shortcut comments sit under `build`, `bin`, `docs`, `vendor`, or `benchmarks` directories nested below the repository root, and under directories of those names at the root
+- **THEN** the inventory reports the nested ones and omits the root ones
+
 ### Requirement: Task target discovery and validation
 
 Task execution SHALL discover top-level targets in the project Taskfile and reject unknown targets before invoking the task runner.
@@ -437,6 +453,13 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **THEN** init removes the link and writes the template as a regular file at that path, so the link's target is never opened for writing and keeps its bytes
 - **AND** a symlinked file whose target differs from the template is still backed up first, and the backup holds the target's bytes
 
+#### Scenario: Init never writes through a symlinked .gitignore
+
+- **WHEN** `ateam init` finds `.gitignore` is a symbolic link, live or dangling, and the link's target lacks one of `.ateam/`, `.worktrees/` and `.enjoy-logs/`
+- **THEN** init writes neither the link nor its target, so the target keeps its bytes and a dangling link's target is not created
+- **AND** init still succeeds and prints on stderr `ateam init: warning:` naming the link and each missing line to add by hand
+- **AND** a symlinked `.gitignore` that already has every entry gets no warning
+
 #### Scenario: Gemini context file uses the nested key
 
 - **WHEN** `ateam init` writes `.gemini/settings.json`, or doctor checks a Gemini settings file
@@ -453,11 +476,12 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
 - **THEN** the unit tests fail, naming the path and its row
 - **AND** they also fail when the index names no test file at all
+- **AND** they fail, naming the function and its row, when the column names a backticked `Test`, `Fuzz` or `Example` function that no `_test.go` file declares in the directory of the path named before it in the same cell, or that has no path before it in that cell
 - **AND** `ateam doctor` and the index `ateam init` writes are unchanged
 
 ### Requirement: Board state and authenticated API access
 
-The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
+The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, and filter by text, agent, forge, and column.
 
 #### Scenario: Repository and dashboard behavior
 
@@ -1776,6 +1800,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Generated instructions name no other task target
 - **WHEN** `ateam init` writes its files into an empty repository
 - **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
+
+#### Scenario: Generated instructions name no script init does not ship
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `scripts/` path other than `scripts/gate-files.sh`, whose every mention is conditional on the script existing, and the generated `merge:check+review` rows cite `ateam review gate`
 
 ### Requirement: Recorded decision lines
 
