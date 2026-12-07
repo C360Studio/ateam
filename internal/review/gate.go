@@ -1224,13 +1224,13 @@ func gateVerdict(body string) string {
 }
 
 // recordVerdicts returns the values of body's Verdict: lines outside code
-// fences and quotations.
+// fences and quotations. The label is case-sensitive (#677): a tool's lowercase
+// verdict: line, such as ateam mutate's, pasted into a record is not a verdict.
 func recordVerdicts(body string) []string {
 	var verdicts []string
 	for _, l := range recordLines(body) {
-		t := strings.TrimSpace(l)
-		if len(t) >= len("Verdict:") && strings.EqualFold(t[:len("Verdict:")], "Verdict:") {
-			verdicts = append(verdicts, strings.TrimSpace(t[len("Verdict:"):]))
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "Verdict:"); ok {
+			verdicts = append(verdicts, strings.TrimSpace(v))
 		}
 	}
 	return verdicts
@@ -1258,7 +1258,7 @@ func gateFailedRecord(body, reviewer string, commits []gateCommit) string {
 	verdict, named := false, false
 	for _, l := range unfencedLines(body) {
 		t := strings.TrimLeft(l, " \t>")
-		if len(t) >= len("Verdict:") && strings.EqualFold(t[:len("Verdict:")], "Verdict:") {
+		if strings.HasPrefix(t, "Verdict:") { // case-sensitive, as recordVerdicts (#677)
 			verdict = true
 		}
 		if strings.HasPrefix(t, gateHeading) && !gateRuneAt(t, len(gateHeading), gateWordRune) {
