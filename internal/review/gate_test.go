@@ -919,8 +919,18 @@ func TestGateVerdict(t *testing.T) {
 	}{
 		{name: "approving record", world: func(w *gateWorld) { w.comments = []string{record(shaA, "Verdict: APPROVE\nno findings")} },
 			code: 0, want: passAt(shaA)},
-		{name: "approval in lower case with spaces", world: func(w *gateWorld) { w.comments = []string{record(shaA, "  verdict:   approve  ")} },
+		{name: "approval value in lower case with spaces", world: func(w *gateWorld) { w.comments = []string{record(shaA, "  Verdict:   approve  ")} },
 			code: 0, want: passAt(shaA)},
+		// #677: the label is case-sensitive, so a lowercase verdict: label is
+		// not a verdict, whether a reviewer typed it or a tool printed it.
+		{name: "lowercase label alone is no verdict", world: func(w *gateWorld) { w.comments = []string{record(shaA, "  verdict:   approve  ")} },
+			code: 1, want: finding("has no Verdict: line")},
+		{name: "approval beside unfenced mutate output", world: func(w *gateWorld) {
+			w.comments = []string{record(shaA, "Verdict: APPROVE\nMutation:\n  verdict: detection (each of the 1 mutant run(s) failed TestX with an expected assertion, and the after-run passed)")}
+		}, code: 0, want: passAt(shaA)},
+		{name: "rejection beside unfenced mutate output", world: func(w *gateWorld) {
+			w.comments = []string{record(shaA, "Verdict: REQUEST CHANGES\nverdict: survivor (the mutant passed)")}
+		}, code: 1, want: finding("says Verdict: REQUEST CHANGES")},
 		{name: "rejecting record", world: func(w *gateWorld) { w.comments = []string{record(shaA, "Verdict: REQUEST CHANGES\nF1 high")} },
 			code: 1, want: finding("says Verdict: REQUEST CHANGES")},
 		{name: "rejection then a later approval at the new head", world: func(w *gateWorld) {
@@ -1032,6 +1042,9 @@ func TestGateQuotedRecord(t *testing.T) {
 		{name: "anonymous heading with two commits",
 			comments: []string{approve, "### Independent Cross-Agent Review\nReviewed at " + shaContent[:7] + "\nHead: " + shaA[:7] + "\nVerdict: REQUEST CHANGES"},
 			code:     1, want: []string{malformed(2, 2, twoCommits)}},
+		{name: "later comment with only a lowercase verdict label", // #677
+			comments: []string{approve, record(shaContent, "Head: "+shaA[:7]+"\nverdict: detection (the mutant failed)")},
+			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
 		{name: "later handoff without a verdict",
 			comments: []string{approve, "Constraints: implemented-by: claude (opus, high); reviewed-by: codex (gpt-6, high). Head: " + shaA[:7]},
 			code:     0, want: []string{"merge-check: ok"}, without: []string{notRecord}},
