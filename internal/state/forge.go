@@ -842,9 +842,9 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 }
 
 // extractDecisionSummary returns an issue's recorded decision: the first decision line of its newest comment that has
-// one, else of its body, else a decision: label, skipping placement records for milestone, else the newest placement
-// record. A placement line that also rules is recorded from its Decision: or Ruling: marker. The decision is stored
-// uncut; only display cuts it (#678).
+// one, else of its body, else a decision: label, skipping placement-only records for milestone, else the newest
+// placement-only record. A placement line that also rules is a ruling and is stored whole, like every decision; only
+// display transforms it (#678, amended D3).
 func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone string) string {
 	bodies, _ := parseIssueComments(it.Comments)
 	bodies = append(bodies, it.CommentBodies...)
@@ -853,9 +853,9 @@ func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone str
 		sources = append(sources, bodies[i])
 	}
 	sources = append(sources, it.Body)
-	// Every decision is stored whole, since a cut can drop or create the colon, verb or milestone token Q3 re-reads;
-	// only display cuts (#678 review rounds 1 and 2). A ruling recorded from its marker starts with that marker, which
-	// placementRecord never reads as a placement, so Q3 classifies the stored text as extraction did (round 3).
+	// Every decision is stored whole: a cut can drop or create the colon, verb or milestone token Q3 re-reads, and a
+	// ruling's text taken alone can read as a standalone placement, so Q3 classifies exactly the line extraction did
+	// (#678 review rounds 1 to 4). displayDecision transforms it for display only.
 	placement := ""
 	for _, text := range sources {
 		for _, line := range decisionLines(text) {
@@ -864,7 +864,7 @@ func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone str
 			case !isPlacement:
 				return line
 			case marker >= 0:
-				return line[marker:]
+				return line
 			case placement == "":
 				placement = line
 			}
@@ -897,6 +897,16 @@ func decisionLines(text string) []string {
 	return out
 }
 
+// displayDecision is how the session summary and the Q3 message show a recorded decision: a placement line carrying a
+// ruling is shown from its marker, then every decision is cut to 120 characters. Display only; the stored decision and
+// its classification are unchanged (#678 amended D3).
+func displayDecision(decision, milestone string) string {
+	if isPlacement, marker := placementRecord(decision, milestone); isPlacement && marker >= 0 {
+		decision = decision[marker:]
+	}
+	return cutDecision(decision)
+}
+
 func cutDecision(line string) string {
 	if len(line) > 120 {
 		return line[:120]
@@ -907,21 +917,14 @@ func cutDecision(line string) string {
 // rulingMarkerRe finds an explicit ruling on a placement line, such as "placed in v0.4.17 Cleanup. Ruling: keep the cap."
 var rulingMarkerRe = regexp.MustCompile(`(?i)\b(decision|ruling):`)
 
-// placementRecord reports whether line is a note placing the issue in milestone (#678): it does not start with an
-// explicit Decision: or Ruling: marker, its text after the first colon starts with a placement verb and the line names
-// the milestone title's first word. A Decision: or Ruling: marker after that colon makes it a ruling too; marker is
+// placementRecord reports whether line is a note placing the issue in milestone (#678): its text after the first colon
+// starts with a placement verb and the line names the milestone title's first word. A Decision: or Ruling: marker after that colon makes it a ruling too; marker is
 // its offset in line, else -1. A placement record that is not a ruling does not resolve Q3, though it stays the
 // recorded decision when an issue has nothing else.
 func placementRecord(line, milestone string) (isPlacement bool, marker int) {
 	colon := strings.Index(line, ":")
 	words := strings.Fields(milestone)
 	if colon < 0 || len(words) == 0 {
-		return false, -1
-	}
-	// An explicit Decision: or Ruling: line is a ruling whatever it says (approved D3), and it is how a ruling taken
-	// from a placement line is stored, so Q3 must read it as one too (#678 review round 3).
-	head := strings.ToLower(strings.TrimLeft(line, "*_"))
-	if strings.HasPrefix(head, "decision:") || strings.HasPrefix(head, "ruling:") {
 		return false, -1
 	}
 	rest := line[colon+1:]
