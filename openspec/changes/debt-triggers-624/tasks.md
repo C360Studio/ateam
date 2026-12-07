@@ -21,6 +21,8 @@ Evidence at `609aa71` (implementer: claude (opus, medium)):
 - Generated checks: not used. The warning is one branch on one field the scanner already sets (its parser is covered by `TestScanShortcuts`); the test has one item on each side. The log flag is one header-presence branch, covered by both cases.
 - Not covered: a half-sentence trigger (for example one starting "so") is not detected; MCP `debt` prints no warning (non-goals).
 
+- Final merge of `main` (#687, #691, #699, #689, #693, #696, #686): `forge.go` conflict resolved; #508 deleted the tea fallback and its shortcut (task 2.1's `forge.go:331`). At `df2c640`: `task verify` exit 0, `ateam doctor --check` exit 0, `ateam state debt` 25 items, 0 `not specified`, empty stderr; approval still `sha256:f876ab429839`.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record: archive this change in a document-only commit, then wait for the coordinator's message to release the PR; ask the owner for `gate-change-approved` at the live head last.
