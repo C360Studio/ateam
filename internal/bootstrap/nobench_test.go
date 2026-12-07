@@ -61,7 +61,7 @@ func TestInitKeepsExistingBenchmarkRunsIgnore(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("benchmarks/runs/\n.ateam/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureGitignore(dir); err != nil {
+	if _, err := ensureGitignore(dir); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
