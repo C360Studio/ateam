@@ -476,6 +476,7 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
 - **THEN** the unit tests fail, naming the path and its row
 - **AND** they also fail when the index names no test file at all
+- **AND** they fail, naming the function and its row, when the column names a backticked `Test`, `Fuzz` or `Example` function that no `_test.go` file declares in the directory of the path named before it in the same cell, or that has no path before it in that cell
 - **AND** `ateam doctor` and the index `ateam init` writes are unchanged
 
 ### Requirement: Board state and authenticated API access
