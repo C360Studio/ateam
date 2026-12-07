@@ -30,7 +30,7 @@ func main() {
 }
 
 func run(args []string) int {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+	if len(args) == 0 || isHelp(args[0]) {
 		printUsage()
 		return 0
 	}
@@ -51,6 +51,10 @@ func run(args []string) int {
 	case "hook":
 		return runHook(cwd, subArgs)
 	case "mcp":
+		if len(subArgs) > 0 && isHelp(subArgs[0]) {
+			fmt.Println("Usage: ateam mcp\n  Serve the 2-tool MCP server (ateam_state, ateam_task) over stdio.")
+			return 0
+		}
 		return runMCP(cwd)
 	case "state":
 		return runState(cwd, subArgs)
@@ -67,6 +71,10 @@ func run(args []string) int {
 	case "serve":
 		return runServe(cwd, subArgs)
 	case "version", "--version", "-v":
+		if len(subArgs) > 0 && isHelp(subArgs[0]) {
+			fmt.Println("Usage: ateam version [--json]\n  Print the release and build commit; --json prints them as JSON.")
+			return 0
+		}
 		if len(subArgs) == 1 && subArgs[0] == "--json" {
 			printJSON(state.ReadVersionInfo())
 			return 0
@@ -87,24 +95,53 @@ Usage:
   ateam <command> [flags]
 
 Commands:
-  hook [--event <ev>] Execute <10ms normalized lifecycle hook (session-start, before-prompt, pre-compact, turn-end)
+  hook [--event <ev>] [--agent <agent>]
+                      Execute <10ms normalized lifecycle hook (session-start, before-prompt, pre-compact, turn-end; agent claude, codex, gemini, agy)
   mcp                 Start the 2-tool stdio MCP server (<300 schema tokens)
-  state <subcmd>      Inspect or mutate repo state (status, pickup, handoff, holds, debt, spec-queue, spec-check, sync, mode, board)
-  task [name]         List or execute standardized Taskfile.yml targets
+  state <subcmd>      Inspect or mutate repo state (status, board, pickup, next, queue-check, handoff, read-handoff, prune, holds, debt, spec-queue, spec-check, sync, mode, writer)
+  task [list | [run] <name> [args]]
+                      List or execute standardized Taskfile.yml targets
   init [flags]        Bootstrap repo with .agents, .claude, .codex, .gemini, openspec, and optional GitHub/Gitea labels
-  review <subcmd>     Configure model routes and validate commit-bound independent review
-  doctor [--check] [--models]  Verify multi-agent parity, MCP schema token budget, hook latency and the model table (--models asks providers)
+  review <subcmd>     Independent review: setup, route, check, compare, gate, request, notify, whole
+  doctor [--check] [--models]  Verify multi-agent parity, MCP schema token budget, hook latency and the model table; only --check exits 1 on a violation (--models asks providers)
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
-  serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)`)
+  serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)
+  version [--json]    Print the release and build commit (also --version, -v)
+
+Run ateam <command> --help for a command's flags.`)
+}
+
+// isHelp reports whether arg asks for usage: -h, --help or help (#468).
+func isHelp(arg string) bool {
+	return arg == "-h" || arg == "--help" || arg == "help"
+}
+
+// parseFlags parses args into fs, treating help as the first argument like -h:
+// it prints fs's usage and returns flag.ErrHelp (#468).
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	if len(args) > 0 && args[0] == "help" {
+		fs.Usage()
+		return flag.ErrHelp
+	}
+	return fs.Parse(args)
+}
+
+// parseExit is the exit code for a parse error: 0 for a help request, code
+// otherwise (#468).
+func parseExit(err error, code int) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	return code
 }
 
 func runHook(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
 	evFlag := fs.String("event", "", "normalized hook event name")
 	agFlag := fs.String("agent", "", "agent name (claude, codex, gemini, agy)")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	ev := *evFlag
 	if ev == "" && fs.NArg() > 0 {
@@ -133,6 +170,12 @@ func runState(repoRoot string, args []string) int {
 	sub := "status"
 	if len(args) > 0 {
 		sub = args[0]
+	}
+	// Subcommands with a flag set print their own flags through parseFlags;
+	// the rest print this usage, before any state read (#468).
+	if isHelp(sub) || (len(args) > 1 && isHelp(args[1]) && !stateFlagSubcommands[sub]) {
+		fmt.Print(stateUsage)
+		return 0
 	}
 	switch sub {
 	case "spec-queue", "spec_queue":
@@ -165,14 +208,15 @@ func runState(repoRoot string, args []string) int {
 		return runStateBoard(repoRoot, args[1:])
 	case "writer":
 		return runStateWriter(repoRoot, args[1:])
-	case "-h", "--help", "help":
-		fmt.Print(stateUsage)
-		return 0
 	default:
 		fmt.Fprintf(os.Stderr, "ateam state: unknown subcommand %q; run 'ateam state --help' for subcommands\n", sub)
 		return 1
 	}
 }
+
+// stateFlagSubcommands are the state subcommands that parse flags.
+var stateFlagSubcommands = map[string]bool{"spec-check": true, "spec_check": true, "handoff": true, "sync": true, "pickup": true,
+	"next": true, "prune": true, "board": true, "writer": true}
 
 const stateUsage = `Usage:
   ateam state [subcommand] [flags]
@@ -191,7 +235,7 @@ Subcommands:
   debt         List // shortcut: comments as JSON
   spec-queue   Show in-flight OpenSpec changes with their holds and caveats
   spec-check   Validate OpenSpec changes, fail on a Hold: outside every task, and on a design_paths change without a design.md ([--base <ref>])
-  sync         Sync issues and PRs from the configured forges
+  sync         Sync issues and PRs from the configured forges (--forge github|gitea)
   mode [mode]  Show or set the Ponytail mode (on|off)
   writer --json
                Print the writer state (none, live, stale, unknown) and lease as JSON
@@ -211,8 +255,8 @@ func runSpecQueue(repoRoot string) int {
 func runSpecCheck(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("spec-check", flag.ContinueOnError)
 	base := fs.String("base", "", "diff design_paths and newly archived tasks.md files against the merge base of this ref and HEAD (default: origin's default branch)")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "ateam state spec-check: unexpected argument; usage: ateam state spec-check [--base <ref>]")
@@ -259,8 +303,8 @@ func runStatePickup(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state pickup", flag.ContinueOnError)
 	agent := fs.String("agent", "", "optional agent identifier (claude, codex, gemini, agy)")
 	session := fs.String("session", "", "optional session identifier")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	st, err := state.RefreshWithBestEffortSync(context.Background(), repoRoot, 30*time.Second)
 	if err != nil {
@@ -277,8 +321,8 @@ func runStatePickup(repoRoot string, args []string) int {
 func runStateWriter(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state writer", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print the writer lease as JSON (required)")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	if !*asJSON || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr, "usage: ateam state writer --json")
@@ -317,8 +361,8 @@ func runStatePrune(repoRoot string, args []string) int {
 		only, err = addPruneOnly(only, v)
 		return err
 	})
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	ctx := context.Background()
 	st, err := state.RefreshWithBestEffortSync(ctx, repoRoot, 30*time.Second)
@@ -374,8 +418,8 @@ func runStateHandoff(repoRoot string, args []string) int {
 	session := fs.String("session", "", "optional session identifier")
 	noPost := fs.Bool("no-post", false, "skip posting handoff comment to open PR on forge")
 	force := fs.Bool("force", false, "replace a fresh handoff another session holds in this agent@branch slot")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	if strings.TrimSpace(*goal) == "" {
 		fmt.Fprintln(os.Stderr, "ateam state handoff: --goal is required")
@@ -470,8 +514,8 @@ func runStateMode(repoRoot string, args []string) int {
 func runStateSync(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state sync", flag.ContinueOnError)
 	forge := fs.String("forge", "", "optional forge override (github or gitea)")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -538,11 +582,8 @@ func runStateSnapshot(repoRoot, sub string) int {
 func runStateNext(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state next", flag.ContinueOnError)
 	milestone := fs.String("milestone", "", "name the next issue in the milestone with this title (case-insensitive), or the one title starting with it and a space, ignoring After: lines")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "ateam state next: unexpected argument %q\n", fs.Arg(0))
@@ -591,8 +632,8 @@ func runStateBoard(repoRoot string, args []string) int {
 	fs.StringVar(&q.Scope, "scope", state.BoardScopeAll, "cards to return: open, done, or all")
 	fs.IntVar(&q.Limit, "limit", 0, "maximum cards per page (0: no limit)")
 	fs.StringVar(&q.After, "after", "", "next_after cursor from a previous page")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	st, err := state.RefreshWithBestEffortSync(context.Background(), repoRoot, 30*time.Second)
 	if err != nil {
@@ -609,6 +650,10 @@ func runStateBoard(repoRoot string, args []string) int {
 }
 
 func runTask(repoRoot string, args []string) int {
+	if len(args) > 0 && isHelp(args[0]) {
+		fmt.Println("Usage: ateam task [list | [run] <name> [args...]]\n  With no argument or list, print the Taskfile.yml targets as JSON; otherwise run the named target.")
+		return 0
+	}
 	if len(args) == 0 || args[0] == "list" {
 		targets, err := taskrunner.ListTargets(context.Background(), repoRoot)
 		if err != nil {
@@ -639,8 +684,8 @@ func runInit(repoRoot string, args []string) int {
 	force := fs.Bool("force", false, "overwrite harness documents/adapters; preserve existing client configuration")
 	ghLabels := fs.Bool("github", false, "bootstrap canonical labels on GitHub via gh")
 	giteaLabels := fs.Bool("gitea", false, "bootstrap canonical labels on Gitea")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	forgeOverride := ""
 	if *ghLabels {
@@ -683,10 +728,10 @@ func hookLatencyFindings(hookUs int64) (warning, violation string) {
 
 func runDoctor(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	_ = fs.Bool("check", false, "exit non-zero if any parity check fails")
+	check := fs.Bool("check", false, "exit 1 if any parity check fails; without it doctor reports and exits 0")
 	models := fs.Bool("models", false, "also ask each provider with a key in the environment which models it serves (cached 24h) and read recent merged PRs' model lines")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	violations := bootstrap.CheckParity(repoRoot)
 	violations = append(violations, bootstrap.CheckVerifyTarget(context.Background(), repoRoot)...)
@@ -779,7 +824,13 @@ func runDoctor(repoRoot string, args []string) int {
 		report["warnings"] = append(warnings, modelWarnings...)
 	}
 	printJSON(report)
-	if !passed {
+	return doctorExit(passed, *check)
+}
+
+// doctorExit is doctor's exit code: plain doctor only reports, and --check
+// fails on a violation (#468 D1).
+func doctorExit(passed, check bool) int {
+	if check && !passed {
 		return 1
 	}
 	return 0
@@ -787,6 +838,9 @@ func runDoctor(repoRoot string, args []string) int {
 
 func runMutate(repoRoot string, args []string) int {
 	opts, err := mutate.ParseArgs(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ateam mutate: %v\n", err)
 		return 2
@@ -798,8 +852,8 @@ func runMutate(repoRoot string, args []string) int {
 func runServe(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:8420", "HTTP listen address (default loopback)")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 1)
 	}
 	srv, err := web.NewServer(repoRoot)
 	if err != nil {
@@ -845,8 +899,8 @@ func findRepoRoot(start string) string {
 func runTestSpec(root string, args []string) int {
 	fs := flag.NewFlagSet("test-spec", flag.ContinueOnError)
 	base := fs.String("base", "", "report missing or malformed citations only for tests changed since the merge base of this ref and HEAD (uncommitted and untracked included)")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "ateam test-spec: unexpected argument; usage: ateam test-spec [--base <ref>]")
