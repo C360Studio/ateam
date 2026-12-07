@@ -3,7 +3,10 @@ package state
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1669,18 +1672,20 @@ func Load(root string) (*State, error) {
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
-			st := defaultState()
-			if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-				st.Writer = wl
-			}
-			st.loadTaskLease(root)
-			return st, nil
+			return missingCacheState(root), nil
 		}
 		return nil, fmt.Errorf("read state cache: %w", err)
 	}
 	var st State
 	if err := json.Unmarshal(data, &st); err != nil {
-		return nil, fmt.Errorf("parse state cache: %w", err)
+		// A corrupt cache used to fail every hook and command until deleted by hand (#621). Its bytes are kept
+		// first; only then does the load recover, and a failed copy fails the load with the file unchanged.
+		copyPath, copyErr := preserveCorruptCache(root, data)
+		if copyErr != nil {
+			return nil, fmt.Errorf("parse state cache: %w; preserving it failed: %w", err, copyErr)
+		}
+		fmt.Fprintf(os.Stderr, "ateam: %s did not parse (%v); its bytes are kept at %s and ateam continues from an empty state\n", p, err, copyPath)
+		return missingCacheState(root), nil
 	}
 	if mode, ok := NormalizeMode(string(st.Mode)); ok {
 		st.Mode = mode
@@ -1711,6 +1716,47 @@ func Load(root string) (*State, error) {
 		}
 	}
 	return &st, nil
+}
+
+// missingCacheState is the state of a repository with no cache: defaults plus the writer and task leases, which
+// live in their own files.
+func missingCacheState(root string) *State {
+	st := defaultState()
+	if wl, err := ReadWriterLease(root); err == nil && wl != nil {
+		st.Writer = wl
+	}
+	st.loadTaskLease(root)
+	return st
+}
+
+// preserveCorruptCache keeps data at .ateam/state.json.corrupt-<first 12 hex of its SHA-256>. An existing file there
+// is reused only when it holds exactly data; otherwise a fresh copy is written to a temp file, synced and renamed
+// onto it, so a partial copy is replaced and concurrent recoveries of the same bytes agree.
+func preserveCorruptCache(root string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	dest := CacheFilePath(root) + ".corrupt-" + hex.EncodeToString(sum[:])[:12]
+	if existing, err := os.ReadFile(dest); err == nil && bytes.Equal(existing, data) {
+		return dest, nil
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dest), "state.json.corrupt.*.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmpPath, dest)
+	}
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return dest, nil
 }
 
 // Save writes st atomically to .ateam/state.json using a unique temporary file.
