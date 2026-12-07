@@ -37,15 +37,15 @@ type MilestoneSnapshot struct {
 	Unavailable string `json:"unavailable,omitempty"`
 }
 
-// SyncForgeMilestones reads the forge's open milestones in one listing call (paged on Gitea). The tea fallback and
-// a forge with no REST or gh path return an error, which the caller records as unavailable (#416 design D3).
+// SyncForgeMilestones reads the forge's open milestones in one listing call (paged on Gitea). A Gitea forge
+// with no REST target and a forge with no REST or gh path return an error, which the caller records as unavailable (#416 design D3).
 func SyncForgeMilestones(ctx context.Context, root string, cfg ForgeConfig) ([]MilestoneCount, error) {
 	switch cfg.Provider {
 	case ForgeGitHub:
 		return fetchGitHubMilestones(ctx, root, cfg)
 	case ForgeGitea:
 		if cfg.BaseURL == "" && cfg.Owner == "" && cfg.Repo == "" {
-			return nil, errors.New("milestones need the Gitea REST API; the tea fallback lists none")
+			return nil, errors.New("milestones need the Gitea REST API, and no Gitea target is configured")
 		}
 		validated, err := normalizeForgeConfig(cfg)
 		if err != nil {
