@@ -23,11 +23,11 @@ func ParseRunSpec(s string) (Run, error) {
 	return Run{Provider: parts[0], Model: strings.TrimSpace(parts[1]), Effort: strings.TrimSpace(parts[2])}, nil
 }
 
-// ReviewName lower-cases an agent name read from review text and reads the
+// reviewName lower-cases an agent name read from review text and reads the
 // Antigravity client names agy and antigravity as gemini, the model family the
 // policy ranks (#703).
 // shortcut: one host, one alias; move to a host-to-provider table if a second host needs one.
-func ReviewName(name string) string {
+func reviewName(name string) string {
 	switch n := strings.ToLower(name); n {
 	case "agy", "antigravity":
 		return "gemini"

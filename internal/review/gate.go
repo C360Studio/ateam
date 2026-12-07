@@ -1018,7 +1018,7 @@ func gateAgents(s string) []string {
 		if gateRuneBefore(s, m[0], gateLetterOrDigit) || gateRuneAt(s, m[1], gateLetterOrDigit) {
 			continue
 		}
-		found = append(found, ReviewName(s[m[0]:m[1]]))
+		found = append(found, reviewName(s[m[0]:m[1]]))
 	}
 	slices.Sort(found)
 	return slices.Compact(found)
@@ -1042,11 +1042,11 @@ func gateGroups(rest string) [][2]string {
 	if m == nil {
 		return nil
 	}
-	groups := [][2]string{{ReviewName(rest[m[2]:m[3]]), rest[m[4]:m[5]]}}
+	groups := [][2]string{{reviewName(rest[m[2]:m[3]]), rest[m[4]:m[5]]}}
 	tail := rest[m[1]:]
 	for _, g := range gateGroupRe.FindAllStringSubmatchIndex(tail, -1) {
 		if !gateRuneBefore(tail, g[2], gateLetterOrDigit) {
-			groups = append(groups, [2]string{ReviewName(tail[g[2]:g[3]]), tail[g[4]:g[5]]})
+			groups = append(groups, [2]string{reviewName(tail[g[2]:g[3]]), tail[g[4]:g[5]]})
 		}
 	}
 	return groups
@@ -1121,7 +1121,7 @@ func recordAgent(body string) (string, bool) {
 	var by []string
 	for _, m := range gateByRe.FindAllStringSubmatchIndex(body, -1) {
 		if !gateRuneAt(body, m[3], gateLetterOrDigit) {
-			by = append(by, ReviewName(body[m[2]:m[3]]))
+			by = append(by, reviewName(body[m[2]:m[3]]))
 		}
 	}
 	slices.Sort(by)
@@ -1266,7 +1266,7 @@ func gateFailedRecord(body, reviewer string, commits []gateCommit) string {
 			}
 		}
 		for _, m := range gateByRe.FindAllStringSubmatchIndex(t, -1) {
-			if !gateRuneAt(t, m[3], gateLetterOrDigit) && ReviewName(t[m[2]:m[3]]) == reviewer {
+			if !gateRuneAt(t, m[3], gateLetterOrDigit) && reviewName(t[m[2]:m[3]]) == reviewer {
 				named = true
 			}
 		}
