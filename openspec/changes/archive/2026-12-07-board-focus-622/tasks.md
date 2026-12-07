@@ -18,4 +18,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, then arm auto-merge on the coordinator's message.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, then arm auto-merge on the coordinator's message.
