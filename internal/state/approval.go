@@ -24,6 +24,7 @@ const (
 	ApprovalApproved   = "approved"   // filled, and its digest matches proposal.md, design.md and the spec deltas
 	ApprovalStale      = "stale"      // filled with a digest that no longer matches
 	ApprovalUnbound    = "unbound"    // filled without a digest (D4 A: warns, never fails)
+	ApprovalUnnamed    = "unnamed"    // a digest with no approver: names no one, so never an approval (#623 D3)
 	// ApprovalJudged is a `Judged-by:` line bound to the current digest, counted only while the review policy sets
 	// hold_my_beer and `Approved-by:` is empty (#424 D2 A). It is never the owner's approval.
 	ApprovalJudged = "judged"
@@ -158,6 +159,8 @@ func approvalOf(proposal, design []byte, specs map[string][]byte, holdMyBeer fun
 		a.State = ApprovalUnapproved
 	case a.Digest == "":
 		a.State = ApprovalUnbound
+	case a.Name == "":
+		a.State = ApprovalUnnamed
 	case a.Digest == a.Current && a.Judged:
 		a.State = ApprovalJudged
 	case a.Digest == a.Current:

@@ -224,7 +224,9 @@ export interface ApprovalState {
 export const emptyApprovals: ApprovalState = { pending: '', done: {}, errors: {} };
 
 // Approval results belong to the repository they were sent for: reset() on a repository change clears them and
-// drops any approval still in flight, like createSpecPanel.
+// drops any approval still in flight, like createSpecPanel. The Approve button is aria-disabled, not disabled, while
+// one runs so it keeps keyboard focus (#622), so a click then still arrives here and is refused. On success the
+// button unmounts, so focus moves to returnTo (the change's <summary>, which stays rendered).
 export function createApprovals(publish: (state: ApprovalState) => void, fetcher: typeof fetch = fetch) {
 	let generation = 0;
 	return {
@@ -232,13 +234,22 @@ export function createApprovals(publish: (state: ApprovalState) => void, fetcher
 			generation++;
 			publish(emptyApprovals);
 		},
-		async approve(headers: Record<string, string>, change: string, branch: string, digest: string, current: ApprovalState) {
+		async approve(
+			headers: Record<string, string>,
+			change: string,
+			branch: string,
+			digest: string,
+			current: ApprovalState,
+			returnTo?: { focus(): void } | null
+		) {
+			if (current.pending) return false;
 			const request = generation;
 			const key = `${branch}/${change}`;
 			publish({ ...current, pending: key });
 			const error = await approveChange(headers, change, branch, digest, fetcher);
 			if (request !== generation) return false;
 			publish({ pending: '', done: { ...current.done, [key]: !error }, errors: { ...current.errors, [key]: error } });
+			if (!error) returnTo?.focus();
 			return !error;
 		}
 	};
