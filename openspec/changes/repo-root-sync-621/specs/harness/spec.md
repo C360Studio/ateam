@@ -2,7 +2,7 @@
 
 ### Requirement: Durable shared state and five-field handoff
 
-State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, keep the bytes of a corrupt cache in a side copy and continue from the default state, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
+State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve the exact bytes of a cache that fails to parse before recovering from it, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
 
 #### Scenario: Concurrent updates
 
@@ -28,15 +28,15 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 
 #### Scenario: Per-agent per-branch handoff slots and pickup rendering
 
-- **WHEN** multiple agents or branches record handoffs via `ateam state handoff`, `ateam_state(action="handoff")`, or `pre-compact`
+- **WHEN** multiple agents or branches record handoffs via `ateam state handoff`, `ateam_state(action="handoff")`, `pre-compact`, or the HTTP API
 - **THEN** `.ateam/state.json` stores each handoff in `handoffs["<agent>@<branch>"]` (with `agent` resolved from `--agent`/`agent`, `ATEAM_AGENT`, the active writer lease, or branch prefix) while keeping `last_handoff` aliased to the current session's `<agent>@<branch>` slot
 - **AND** `BuildPickupSummary` drops stale entries from `handoffs` per entry, prints the current session's `<agent>@<branch>` handoff first (`Last Handoff:\n...` or `Last Handoff: none for <agent>@<branch>`), and prints one deterministic line per other live handoff (`other handoffs: <agent>@<branch> (<age>, PR #<n>)`)
 
 #### Scenario: A deliberate handoff does not replace another session's fresh handoff
 
-- **WHEN** `ateam state handoff` or `ateam_state(action="handoff")` records a handoff into a slot that holds a non-stale handoff which is not a pre-compact auto-save and belongs to a different or unknown session
-- **THEN** the write is refused and the slot is unchanged, no PR comment is posted, and the refusal names the slot, the holding session, its goal and its age (CLI exit 2, MCP tool error)
-- **AND** `--force` (CLI) or `force: true` (MCP) replaces it
+- **WHEN** `ateam state handoff`, `ateam_state(action="handoff")`, or the HTTP API records a handoff into a slot that holds a non-stale handoff which is not a pre-compact auto-save and belongs to a different or unknown session
+- **THEN** the write is refused and the slot is unchanged, no PR comment is posted, and the refusal names the slot, the holding session, its goal and its age (CLI exit 2, MCP tool error, HTTP 409)
+- **AND** `--force` (CLI), `force: true` (MCP), or `?force=1` (HTTP) replaces it
 
 #### Scenario: Pickup shows handoffs recorded inside linked worktrees
 
@@ -62,11 +62,19 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 - **THEN** no comment is posted on any pull request, the CLI prints no `forge PR comment` line (exit 0), MCP prints `PR comment: skipped (no open PR for branch)`, and no commit status is posted
 - **AND WHEN** the read that looks for the open pull request fails, nothing is posted and the CLI prints `forge PR comment skipped: <err>`
 
-#### Scenario: A corrupt cache does not block hooks or commands
+#### Scenario: HTTP handoff has the command-line handoff's effects
 
-- **WHEN** `.ateam/state.json` holds bytes that are not valid state JSON and a hook event or state command loads it
-- **THEN** the bytes are written once to `.ateam/state.json.corrupt-<first 12 hex of their SHA-256>`, one stderr line names that file, and the command continues from the default state
-- **AND** a later load of the same bytes writes no second copy, and the next state write replaces `.ateam/state.json`
+- **WHEN** a client posts a handoff to `POST /api/handoff`
+- **THEN** only its goal, addresses, constraints, done-when, checks, agent, session id and post flag are read; branch, checkpoint, dirty flag, time, staleness and auto-compaction come from the server
+- **AND** the session is the request's own `session_id`, never the serve process's environment or lease
+- **AND** the handoff is saved with the caller's writer lease released, and unless `post` is false or the forge is local its PR comment and commit statuses are written as `ateam state handoff` writes them, a failed or uncertain post being reported without failing the request
+
+#### Scenario: A corrupt cache is preserved, then recovered
+
+- **WHEN** `.ateam/state.json` fails to parse as JSON and a hook event or state command loads it
+- **THEN** its exact bytes are first kept at `.ateam/state.json.corrupt-<first 12 hex of their SHA-256>`, reusing an existing file there only when its bytes are identical, one stderr line names that file, and the command continues from the state a missing cache gets, with the writer and task leases read as usual
+- **AND** when the copy cannot be written, the load fails and `.ateam/state.json` keeps its bytes; a read error other than a parse failure still fails the load
+- **AND** cards, milestones and holds return at the next sync or refresh, mode returns to `on`, and handoff slots held only in the corrupt cache are not restored
 
 #### Scenario: The git repository is the root from any subdirectory
 
@@ -74,9 +82,15 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 - **THEN** the directory holding `.git` is the repository root and its `.ateam/` holds the state
 - **AND** with no `.git` in any ancestor, the nearest directory holding `AGENTS.md` is the root, else the current directory
 
+#### Scenario: A nested state directory is shown, not read
+
+- **WHEN** `ateam state pickup` or session-start runs from a directory below the root, and a directory strictly between them holds `.ateam/state.json`
+- **THEN** the output names that `.ateam` directory as no longer read and lists each of its handoff slots as `    handoff: <goal> (<agent>@<branch>, <age>)`, or the path alone when the file cannot be read
+- **AND** nothing under that directory is written, merged or deleted
+
 ### Requirement: Board state and authenticated API access
 
-The board SHALL expose state and support card creation, movement, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
+The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
 
 #### Scenario: Repository and dashboard behavior
 
@@ -142,7 +156,7 @@ The board SHALL expose state and support card creation, movement, and mode updat
 - **THEN** the state JSON omits `board_synced_at`, so a remote-configured worktree with no PR evidence shows `Forge merge status not synced`
 - **AND** a card links to a requirement by its ID only as a whole word, so `GH-1` does not match text naming `GH-12`
 
-#### Scenario: Unknown API paths and the removed handoff endpoint
+#### Scenario: Unknown API paths
 
-- **WHEN** a client requests a path under `/api/` that no route serves, including `POST /api/handoff`
-- **THEN** the server answers 404 with a JSON error and writes nothing
+- **WHEN** a client requests a path under `/api/` that no route serves
+- **THEN** the server answers 404 with a JSON error, not the application's `index.html`
