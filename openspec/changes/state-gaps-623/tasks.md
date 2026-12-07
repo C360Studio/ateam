@@ -3,6 +3,7 @@
 ## 1. Approval
 
 - [ ] 1.1 Owner approves the proposal.
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
@@ -14,9 +15,9 @@
 - [x] 2.6 D6: `firstParentIndex` reports a `rev-list` error and both callers handle it: pickup prints `since-review=unknown`, and `RecordWholeReview` refuses with the git error rather than `not on the default branch` (premise: `wholereview.go:50-56`, `:62`, `:97`). Accept: test with an unknown tip ref.
 - [x] 2.7 D7: the prefix match in `next --milestone` ignores case (premise: `next.go:319`). Accept: `--milestone V0.4.17` resolves `v0.4.17 Cleanup`, as `v0.4.17` does, and the following-space boundary test (`next_test.go:218-232`) still passes.
 - [x] 2.8 D8: `MoveCard` refuses a `github`/`gitea` card into or out of `done` before mutating it (premise: `state.go:2676`). Accept: test for both directions leaving the card unchanged, a forge card moving between other columns, and a local card that moves into `done`.
-- [ ] 2.9 D9: skip comment fetch for closed Gitea issues (`forge.go:410-426`), delete `staleForgeCacheAgeFor` (`state.go:2243`), drop `|--` from `shortcutPattern` (`shortcut.go:22`). Accept: Gitea fake server records no comments request for a closed issue; a `-- shortcut:` line in a `.sh` file is not reported.
+- [x] 2.9 D9: delete `staleForgeCacheAgeFor` (`state.go:2243`, uncalled since #390), drop `|--` from `shortcutPattern` (`shortcut.go:22`); closed Gitea issue comments are still fetched (`forge.go:410-426`, read by `extractDecisionSummary` at `:888`). Accept: a `-- shortcut:` line in a `.sh` file is not reported.
   Evidence at `4fd07cc` (task mutate:check, each `detection`): 2.1 `TestEpicLabelledPRStaysPR` (drop `!isPR`); 2.2 `TestParseClaimsByRepository` (match path suffix only, no host); deterministic rows cover each axis (bare/short/URL form, host, port, scheme, owner, repo, case, subpath, anchor, missing PR URL), so no generated check; 2.3 `TestCheckOpenSpecUnnamedApproval` and `TestJudgedProposalStatus` (drop the unnamed case); 2.4 `TestPostPRHandoffCommentOnGitHubUsesTheConfiguredRepo` (no `--repo` on `pr comment`); 2.5 `TestUnreadableWriterLeaseWarns` and hook `TestSessionStartUnreadableWriterLeaseWarnsThenReplaces` (drop the error field); 2.6 `TestWholeReviewUnknownWhenHistoryUnreadable` (ignore the error, twice: snapshot and record); 2.7 `TestComputeNextScopedToMilestone` (case-sensitive prefix); 2.8 `TestMoveCardForgeDoneIsTheForges` (refuse only into done); 2.9 `TestScanShortcutsDashIsNotAMarker` (restore `|--`). D4 fixtures in `cmd/ateam` and `internal/mcpserver` accept the trailing `--repo`.
-- [ ] 2.9a D9 closed-issue Gitea comment skip: premise does not hold (`extractDecisionSummary`, `forge.go:888`, reads those comments into Recent decisions); owner question at https://github.com/C360Studio/ateam/pull/691#issuecomment-7484194017, OPEN-Q.
+  D9's closed-issue skip was dropped on the owner's answer to https://github.com/C360Studio/ateam/pull/691#issuecomment-7484194017, relayed by the coordinator: "#623: keep reading closed Gitea comments".
 - [ ] 2.10 `task verify` and `ateam doctor --check` green; evidence recorded here.
 
 ## 3. Close

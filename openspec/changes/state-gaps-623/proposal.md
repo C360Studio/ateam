@@ -18,7 +18,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **D6. A failed `git rev-list` prints `since-review=unknown`, not `never`** (no alternative).
 - **D7. `next --milestone` matches a title prefix case-insensitively**, as it already matches the whole title (recommended). After: `--milestone V0.4.17` resolves `v0.4.17 Cleanup`, as `v0.4.17` does; the following-space boundary stays.
 - **D8. The board refuses moving a GitHub or Gitea card into or out of `done`** (recommended (a)). Today such a move makes `next` read an open issue as closed (or the reverse) until the next sync. After (a): the move errors `close or reopen #n on the forge`; local cards move freely. (b) no change: the next sync corrects it.
-- **D9. Three cleanups**: Gitea sync stops fetching comments for closed issues (nothing reads them); delete the uncalled `staleForgeCacheAgeFor`; drop the `--` comment marker from the shortcut scanner, since no scanned extension uses it.
+- **D9. Two cleanups**: delete the uncalled `staleForgeCacheAgeFor`; drop the `--` comment marker from the shortcut scanner, since no scanned extension uses it. Gitea sync keeps reading closed issues' comments: a `Decision:` line there feeds pickup's Recent decisions (owner, 2026-12-07: "keep reading closed Gitea comments").
 
 ## Why
 
@@ -34,5 +34,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Definition of Done
 
-- One test per D1–D9 item with an independent oracle; mutation evidence for every non-trivial behaviour change (D1–D9, including D4's `--repo` and D9's closed-issue skip); D2 records why deterministic examples cover its forms.
+- One test per D1–D9 item with an independent oracle; mutation evidence for every non-trivial behaviour change (D1–D9, including D4's `--repo`); D2 records why deterministic examples cover its forms.
 - `task verify` and `ateam doctor --check` green; change archived per the Close rule.
