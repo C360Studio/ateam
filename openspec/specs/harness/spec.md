@@ -378,6 +378,16 @@ Shortcut scanning SHALL report the source path, line, limit, and revisit trigger
 - **WHEN** a shortcut follows `///`, `//!`, or `/// //`, or its limit contains a comma inside parentheses or brackets
 - **THEN** the inventory reports it and splits the limit from the revisit trigger at the first comma outside those brackets
 
+#### Scenario: A long line does not hide a file's shortcuts
+
+- **WHEN** a source file has a line longer than 64 KB and a shortcut comment on a later line
+- **THEN** the inventory reports that shortcut with its line number
+
+#### Scenario: Generic directory names are skipped only at the root
+
+- **WHEN** shortcut comments sit under `build`, `bin`, `docs`, `vendor`, or `benchmarks` directories nested below the repository root, and under directories of those names at the root
+- **THEN** the inventory reports the nested ones and omits the root ones
+
 ### Requirement: Task target discovery and validation
 
 Task execution SHALL discover top-level targets in the project Taskfile and reject unknown targets before invoking the task runner.
