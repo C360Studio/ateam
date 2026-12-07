@@ -776,8 +776,8 @@ func TestExtractDecisionPlacement(t *testing.T) {
 		comments []string // oldest first
 		want     string
 	}{
-		{"#508 placement alone", []string{placement508}, placement508[:120]},
-		{"#476 note then placement", []string{note476, placement508}, placement508[:120]},
+		{"#508 placement alone", []string{placement508}, placement508},
+		{"#476 note then placement", []string{note476, placement508}, placement508},
 		{"#477 placement-only note", []string{placement477}, ""},
 		{"placement newer than a ruling", []string{"Ruling: keep the cap", placement508}, "Ruling: keep the cap"},
 		{"ruling on a later line of the placement comment", []string{placement508 + "\nRuling: keep the cap"}, "Ruling: keep the cap"},
@@ -824,5 +824,47 @@ func TestPlacementDoesNotResolveQ3(t *testing.T) {
 	st := &State{Cards: []BoardCard{card}}
 	if got := BuildPickupSummary(st); !strings.Contains(got, "Recent decisions:\n  - GH-508 (issue 508): "+placement508[:120]+"\n") {
 		t.Errorf("summary does not list #508's placement:\n%s", got)
+	}
+}
+
+// The 120-character display cut must not change whether a placement resolves Q3 (#678 review round 1). The first two
+// lines are the reviewer's literal reproductions; the padded ones put the cut before the colon, inside the verb,
+// inside the milestone token and just before it, and each asserts where its anchor sits so the boundary is reached.
+// spec: harness / Recorded decision lines
+func TestPlacementSurvivesDisplayCut(t *testing.T) {
+	padded := func(n int) string {
+		return "Owner decision 2026-12-07 (" + strings.Repeat("a", n) + "): placed in v0.4.17 Cleanup."
+	}
+	cases := []struct {
+		name, line, anchor string
+		start              int // where anchor must start; -1 skips the check
+	}{
+		{"review repro 1", "Owner decision 2026-12-07 (recorded by claude on the owner's approval after the coordinator confirmed the milestone order): placed in v0.4.17 Cleanup.", "", -1},
+		{"review repro 2", "Owner decision 2026-12-07: placed at the front after the gate fixes, review fixes, and documentation fixes all land in v0.4.17 Cleanup.", "", -1},
+		{"cut before the colon", padded(100), "):", 127},
+		{"cut inside the verb", padded(87), "placed", 117},
+		{"cut inside the milestone", padded(77), "v0.4.17", 117},
+		{"cut just before the milestone", padded(81), "v0.4.17", 121},
+	}
+	ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: cleanup, OpenIssues: 1}}}
+	for _, tc := range cases {
+		if tc.start >= 0 && strings.Index(tc.line, tc.anchor) != tc.start {
+			t.Fatalf("%s: %q starts at %d, want %d", tc.name, tc.anchor, strings.Index(tc.line, tc.anchor), tc.start)
+		}
+		if len(tc.line) <= 120 {
+			t.Fatalf("%s: line is %d characters, want past the cut", tc.name, len(tc.line))
+		}
+		card := issue(1, cleanup, "Order: #1", withLabels("status:needs-decision"))
+		card.Decision = extractDecisionSummary(forgeIssuePayload{CommentBodies: []string{tc.line}}, card.Labels, card.Milestone)
+		if card.Decision != tc.line {
+			t.Errorf("%s: decision = %q, want the whole line", tc.name, card.Decision)
+		}
+		if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); len(got.Findings) != 0 {
+			t.Errorf("%s: findings = %+v, want none", tc.name, got.Findings)
+		}
+		st := &State{Cards: []BoardCard{card}}
+		if got := BuildPickupSummary(st); !strings.Contains(got, ": "+tc.line[:120]+"\n") {
+			t.Errorf("%s: summary does not list the line cut to 120 characters:\n%s", tc.name, got)
+		}
 	}
 }

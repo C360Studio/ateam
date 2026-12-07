@@ -13,6 +13,10 @@
 
 Evidence (2026-12-07, claude opus medium): `go test ./internal/state -run 'Decision|Placement|Queue|Q3|Summary'` passes. Mutations via `task mutate:check` (overlay, no repository file modified): placement skip removed in `extractDecisionSummary` -> `detection` (TestExtractDecisionPlacement); ruling-marker check disabled in `placementRecord` -> `detection` (TestPlacementRecord) and `detection` (TestExtractDecisionPlacement); Q3 `placementOnly` skip removed -> `detection` (TestPlacementDoesNotResolveQ3, #508 and #476 fixtures fire). `findDecisionLine` became `decisionLines` (every line, uncut) plus `cutDecision`; `TestFindDecisionLineGrammar` keeps its cases against the first line. `task verify` exit 0 on a clean tree and `ateam doctor --check` exit 0 at c6a9630 (doctor warns only on the stale global hook binary and the shared forge token).
 
+## 2R. Review round 1 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/699#issuecomment-7486280985)
+
+- [x] 2R.1 Display truncation cannot change whether a decision resolves Q3 (premise: `internal/state/forge.go:874` stored `cutDecision(placement)`, and Q3 at `queuecheck.go:241` re-classified the cut). `extractDecisionSummary` keeps the placement fallback whole; `BuildPickupSummary` (`state.go:3361`) cuts it for display. Accept: `TestPlacementSurvivesDisplayCut` with the reviewer's two literal lines and padded lines whose cut falls before the colon (at 127), inside the verb (at 117), inside the milestone token (at 117) and just before it (at 121): each decision is the whole line, gives no Q3 finding, and the summary lists its first 120 characters. Mutation restoring the cut at extraction -> `detection`; mutation dropping the summary cut -> `detection`.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record: apply the spec delta to `openspec/specs/harness/spec.md`, archive this change in a document-only commit, and arm auto-merge when the coordinator says so.

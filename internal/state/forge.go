@@ -843,7 +843,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 
 // extractDecisionSummary returns an issue's recorded decision: the first decision line of its newest comment that has
 // one, else of its body, else a decision: label, skipping placement records for milestone, else the newest placement
-// record. A placement line that also rules is recorded from its Decision: or Ruling: marker (#678).
+// record, uncut. A placement line that also rules is recorded from its Decision: or Ruling: marker (#678).
 func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone string) string {
 	bodies, _ := parseIssueComments(it.Comments)
 	bodies = append(bodies, it.CommentBodies...)
@@ -871,7 +871,9 @@ func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone str
 			return l
 		}
 	}
-	return cutDecision(placement)
+	// The placement stays whole: Q3 re-reads it through placementOnly, and a cut can drop the colon, verb or milestone
+	// that make it one; the session summary cuts it for display (#678 review round 1).
+	return placement
 }
 
 // decisionDateRe marks an "Owner decision"/"Owner ruling" line as a ruling: the dateless form is how an owner question
