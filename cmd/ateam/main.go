@@ -30,6 +30,24 @@ func main() {
 }
 
 func run(args []string) int {
+	// A leading -C <dir> runs the command as if started in <dir>, as git -C does, so a caller never needs
+	// cd <dir> && before it (#642). Chdir rather than a cwd value: later os.Getwd calls (pickup's and the
+	// hook's nested-state notice) must see the same folder.
+	if len(args) > 0 && args[0] == "-C" {
+		if len(args) < 2 || args[1] == "" {
+			fmt.Fprintln(os.Stderr, "ateam: -C needs a directory")
+			return 2
+		}
+		if info, err := os.Stat(args[1]); err != nil || !info.IsDir() {
+			fmt.Fprintf(os.Stderr, "ateam: -C %s: not a directory\n", args[1])
+			return 2
+		}
+		if err := os.Chdir(args[1]); err != nil {
+			fmt.Fprintf(os.Stderr, "ateam: -C %s: %v\n", args[1], err)
+			return 2
+		}
+		args = args[2:]
+	}
 	if len(args) == 0 || isHelp(args[0]) {
 		printUsage()
 		return 0
@@ -92,7 +110,9 @@ func printUsage() {
 	fmt.Println(`ateam - Universal Agentic Harness CLI, MCP Server & PM Board
 
 Usage:
-  ateam <command> [flags]
+  ateam [-C <dir>] <command> [flags]
+
+  -C <dir>            Run as if started in <dir> (like git -C), so no cd <dir> && is needed
 
 Commands:
   hook [--event <ev>] [--agent <agent>]
@@ -533,44 +553,16 @@ func runStateSync(repoRoot string, args []string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	st, err := state.Refresh(ctx, repoRoot, false)
+	res, err := state.Sync(ctx, repoRoot, p)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ateam state sync: %v\n", err)
 		return 1
 	}
-	cfg := st.Forge
-	if *forge != "" {
-		if resolved := st.ResolveForge(p); resolved.Provider != "" {
-			cfg = resolved
-		} else {
-			cfg.Provider = p
-		}
+	if res.StatusWarning != "" {
+		// A status error is one warning line and never changes the exit code (#302).
+		fmt.Fprintf(os.Stderr, "ateam state sync: %s\n", res.StatusWarning)
 	}
-	cards, err := state.SyncForgeBoard(ctx, repoRoot, cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ateam state sync: %v\n", err)
-		return 1
-	}
-	milestones, milestonesErr := state.SyncForgeMilestones(ctx, repoRoot, cfg)
-	if _, err := state.Update(repoRoot, func(cur *state.State) error {
-		cur.MergeForgeCards(cards, cfg.Provider)
-		cur.SetForgeMilestones(cfg.Provider, milestones, milestonesErr)
-		return nil
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "ateam state sync: %v\n", err)
-		return 1
-	}
-	out := map[string]any{"synced": len(cards), "forge": cfg}
-	// Only this command and posting handoffs write commit statuses; pickup, prune, board, MCP and UI syncs never do.
-	if (cfg.Provider == state.ForgeGitHub || cfg.Provider == state.ForgeGitea) && state.CommitStatusesEnabled(repoRoot) {
-		res, err := state.SyncCommitStatuses(ctx, repoRoot, cfg, st.Git.DefaultRemoteRef, cards)
-		if err != nil {
-			// A status error is one warning line and never changes the exit code (#302).
-			fmt.Fprintf(os.Stderr, "ateam state sync: warning: commit statuses: %v (%s)\n", err, res)
-		}
-		out["statuses"] = res
-	}
-	printJSON(out)
+	printJSON(res)
 	return 0
 }
 
@@ -614,8 +606,7 @@ func runStateNext(repoRoot string, args []string) int {
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
 		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)
 	}
-	// An unknown or ambiguous milestone is an error, so it never reads as an empty milestone (#577 D3).
-	if res.None == state.NextNotSynced || strings.HasPrefix(res.None, state.NextNoSuchMilestone+":") || strings.HasPrefix(res.None, state.NextMilestoneAmbiguous+":") {
+	if res.Failed() {
 		return 1
 	}
 	return 0
