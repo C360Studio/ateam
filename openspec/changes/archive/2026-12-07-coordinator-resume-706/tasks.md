@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal.
+- [x] 1.1 Owner approves the proposal: judged under hold-my-beer by codex (gpt-6-astra, medium) at sha256:eb47aa33c7a8, D1 (a) and D2 (a) (PR #714 ruling comment 7493512821).
 
 ## 2. Implementation
 
@@ -13,4 +13,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, and arm auto-merge when the coordinator says so.
