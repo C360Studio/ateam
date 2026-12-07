@@ -693,8 +693,12 @@ func TestFindDecisionLineGrammar(t *testing.T) {
 		{"intro\r\nOwner decision needed: x\n**Ruling:** y", "**Ruling:** y"},
 	}
 	for _, tc := range cases {
-		if got := findDecisionLine(tc.text); got != tc.want {
-			t.Errorf("findDecisionLine(%q) = %q, want %q", tc.text, got, tc.want)
+		got := ""
+		if lines := decisionLines(tc.text); len(lines) > 0 {
+			got = lines[0]
+		}
+		if got != tc.want {
+			t.Errorf("first decisionLines(%q) = %q, want %q", tc.text, got, tc.want)
 		}
 	}
 }
@@ -707,14 +711,118 @@ func TestRecordedDecisionFeedsQueueCheck(t *testing.T) {
 	dated := forgeIssuePayload{Body: undated.Body, CommentBodies: []string{"Owner decision needed: pick A or B", "**Owner ruling (2026-10-30):** keep the cap"}}
 
 	card := issue(1, "A", desc, withLabels("status:needs-decision"))
-	card.Decision = extractDecisionSummary(undated, card.Labels)
+	card.Decision = extractDecisionSummary(undated, card.Labels, card.Milestone)
 	if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); len(got.Findings) != 0 {
 		t.Fatalf("undated owner question: findings = %+v, want none", got.Findings)
 	}
 
-	card.Decision = extractDecisionSummary(dated, card.Labels)
+	card.Decision = extractDecisionSummary(dated, card.Labels, card.Milestone)
 	want := []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: **Owner ruling (2026-10-30):** keep the cap"}}
 	if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
 		t.Fatalf("dated owner ruling: findings = %+v, want %+v", got.Findings, want)
+	}
+}
+
+// Fixtures copied verbatim from the forge on 2026-12-07 (#678): #508's and #476's owner placement notes, #476's
+// earlier note, and #477's placement-only comment, which never matched the decision grammar.
+const (
+	placement508 = "Owner decision 2026-12-03 (recorded by claude on the owner's approval): placed in v0.4.17 Cleanup. The former v0.4.14 Whole-review follow-ups was split into four milestones so gate defects land first; this one holds cleanup and low-harm defects."
+	note476      = "Note (recorded by claude, 2026-12-02): #565 removes `internal/bench` and is ordered before this issue in v0.4.14. Drop the `internal/bench` items when you pick this up."
+	placement477 = "Milestone placement only, 2026-12-03, by claude on the owner's approval: moved to v0.4.17 Cleanup when the former v0.4.14 Whole-review follow-ups was split into four milestones. The decision this issue asks for is still open."
+	sameLineRule = "Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap."
+	cleanup      = "v0.4.17 Cleanup"
+)
+
+// Each want is written by hand from the Recorded decision lines Requirement as #678 changes it: is the line a
+// placement record for the milestone, and where does an explicit Decision:/Ruling: marker start (-1 for none).
+// spec: harness / Recorded decision lines
+func TestPlacementRecord(t *testing.T) {
+	cases := []struct {
+		line, milestone string
+		placement       bool
+		marker          int
+	}{
+		{placement508, cleanup, true, -1},
+		{"Owner ruling (2026-11-27): placed on v0.4.7 at the front of its order (#427 -> #429 -> #402).", "v0.4.7 Review loop follow-ups", true, -1},
+		{"**Owner decision 2026-11-24:** Scheduled in milestone v0.4.5 Adopter quality lessons.", "v0.4.5 Adopter quality lessons", true, -1},
+		{"Owner decision 2026-11-30: placed at the front of v0.4.12, #522 then #523.", "v0.4.12 Gate follow-ups", true, -1},
+		{sameLineRule, cleanup, true, 54},
+		{"Owner decision 2026-12-07: placed in v0.4.17 Cleanup. **decision:** ship it", cleanup, true, 56},
+		{placement508, "v0.4.18 Coordinator and hosts", false, -1},
+		{"Owner decision 2026-12-07: placed in v0.4.170 Later.", cleanup, false, -1},
+		{"Ruling: placed on hold until the gate lands", cleanup, false, -1},
+		{"Decision: use Gitea v1 issues", cleanup, false, -1},
+		{placement508, "", false, -1},
+		{"resolved -> backlog", cleanup, false, -1},
+	}
+	for _, tc := range cases {
+		placement, marker := placementRecord(tc.line, tc.milestone)
+		if placement != tc.placement || marker != tc.marker {
+			t.Errorf("placementRecord(%q, %q) = (%v, %d), want (%v, %d)", tc.line, tc.milestone, placement, marker, tc.placement, tc.marker)
+		}
+	}
+}
+
+// spec: harness / Recorded decision lines
+func TestExtractDecisionPlacement(t *testing.T) {
+	// A placement line whose Ruling: starts past the 120-character cut: classified on the full line, recorded from
+	// the marker, so the cut cannot drop it.
+	longRule := "Owner decision 2026-12-07 (recorded by claude on the owner's approval): placed in v0.4.17 Cleanup after the gate work lands. Ruling: keep the cap."
+	if i := strings.Index(longRule, "Ruling:"); i <= 120 {
+		t.Fatalf("fixture marker at %d, want past the 120-character cut", i)
+	}
+	cases := []struct {
+		name     string
+		comments []string // oldest first
+		want     string
+	}{
+		{"#508 placement alone", []string{placement508}, placement508[:120]},
+		{"#476 note then placement", []string{note476, placement508}, placement508[:120]},
+		{"#477 placement-only note", []string{placement477}, ""},
+		{"placement newer than a ruling", []string{"Ruling: keep the cap", placement508}, "Ruling: keep the cap"},
+		{"ruling on a later line of the placement comment", []string{placement508 + "\nRuling: keep the cap"}, "Ruling: keep the cap"},
+		{"ruling on the placement line", []string{sameLineRule}, "Ruling: keep the cap."},
+		{"ruling past the cut", []string{longRule}, "Ruling: keep the cap."},
+	}
+	for _, tc := range cases {
+		it := forgeIssuePayload{CommentBodies: tc.comments}
+		if got := extractDecisionSummary(it, nil, cleanup); got != tc.want {
+			t.Errorf("%s: decision = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// spec: harness / Recorded decision lines
+func TestPlacementDoesNotResolveQ3(t *testing.T) {
+	ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: cleanup, OpenIssues: 1}}}
+	cases := []struct {
+		name     string
+		comments []string
+		want     string // the Q3 message's decision, "" for no finding
+	}{
+		{"#508", []string{placement508}, ""},
+		{"#476", []string{note476, placement508}, ""},
+		{"#477", []string{placement477}, ""},
+		{"same-line ruling", []string{sameLineRule}, "Ruling: keep the cap."},
+		{"older ruling", []string{"Ruling: keep the cap", placement508}, "Ruling: keep the cap"},
+	}
+	for _, tc := range cases {
+		card := issue(1, cleanup, "Order: #1", withLabels("status:needs-decision"))
+		card.Decision = extractDecisionSummary(forgeIssuePayload{CommentBodies: tc.comments}, card.Labels, card.Milestone)
+		var want []QueueFinding
+		if tc.want != "" {
+			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + tc.want}}
+		}
+		if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
+			t.Errorf("%s: findings = %+v, want %+v", tc.name, got.Findings, want)
+		}
+	}
+
+	// The placement stays a recorded decision for the session summary.
+	card := issue(508, cleanup, "Order: #508")
+	card.Decision = extractDecisionSummary(forgeIssuePayload{CommentBodies: []string{placement508}}, nil, card.Milestone)
+	st := &State{Cards: []BoardCard{card}}
+	if got := BuildPickupSummary(st); !strings.Contains(got, "Recent decisions:\n  - GH-508 (issue 508): "+placement508[:120]+"\n") {
+		t.Errorf("summary does not list #508's placement:\n%s", got)
 	}
 }

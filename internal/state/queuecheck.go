@@ -238,7 +238,7 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueBlockerClosed, Issue: c.Number,
 				Message: "status:blocked, but every Depends on: issue (" + refList(c.DependsOn) + ") is closed"})
 		}
-		if hasLabel(c.Labels, "status:needs-decision") && strings.TrimSpace(c.Decision) != "" {
+		if hasLabel(c.Labels, "status:needs-decision") && strings.TrimSpace(c.Decision) != "" && !placementOnly(c.Decision, c.Milestone) {
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueDecisionRecorded, Issue: c.Number,
 				Message: "status:needs-decision, but a decision is recorded: " + c.Decision})
 		}
