@@ -240,7 +240,7 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 		}
 		if hasLabel(c.Labels, "status:needs-decision") && strings.TrimSpace(c.Decision) != "" && !placementOnly(c.Decision, c.Milestone) {
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueDecisionRecorded, Issue: c.Number,
-				Message: "status:needs-decision, but a decision is recorded: " + c.Decision})
+				Message: "status:needs-decision, but a decision is recorded: " + cutDecision(c.Decision)})
 		}
 	}
 	// Q4 reuses next's placement rule, so the two commands never disagree about what is unplaced.

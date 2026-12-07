@@ -843,7 +843,8 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 
 // extractDecisionSummary returns an issue's recorded decision: the first decision line of its newest comment that has
 // one, else of its body, else a decision: label, skipping placement records for milestone, else the newest placement
-// record, uncut. A placement line that also rules is recorded from its Decision: or Ruling: marker (#678).
+// record. A placement line that also rules is recorded from its Decision: or Ruling: marker. The decision is stored
+// uncut; only display cuts it (#678).
 func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone string) string {
 	bodies, _ := parseIssueComments(it.Comments)
 	bodies = append(bodies, it.CommentBodies...)
@@ -852,17 +853,21 @@ func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone str
 		sources = append(sources, bodies[i])
 	}
 	sources = append(sources, it.Body)
+	// Every decision is stored whole and judged by placementOnly on exactly the text stored, the test Q3 repeats, so
+	// the two never disagree; any cut, which can drop or create the colon, verb or milestone token, happens only at
+	// display (#678 review rounds 1 and 2).
 	placement := ""
 	for _, text := range sources {
 		for _, line := range decisionLines(text) {
-			isPlacement, marker := placementRecord(line, milestone)
-			switch {
-			case !isPlacement:
-				return cutDecision(line)
-			case marker >= 0:
-				return cutDecision(line[marker:])
-			case placement == "":
-				placement = line
+			stored := line
+			if isPlacement, marker := placementRecord(line, milestone); isPlacement && marker >= 0 {
+				stored = line[marker:]
+			}
+			if !placementOnly(stored, milestone) {
+				return stored
+			}
+			if placement == "" {
+				placement = stored
 			}
 		}
 	}
@@ -871,8 +876,6 @@ func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone str
 			return l
 		}
 	}
-	// The placement stays whole: Q3 re-reads it through placementOnly, and a cut can drop the colon, verb or milestone
-	// that make it one; the session summary cuts it for display (#678 review round 1).
 	return placement
 }
 

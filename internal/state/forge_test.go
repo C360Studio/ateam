@@ -903,3 +903,41 @@ func TestPlacementWholeAcrossSources(t *testing.T) {
 		t.Errorf("merged card: findings = %+v, want none", got.Findings)
 	}
 }
+
+// A cut can create a milestone token as well as drop one (#678 review round 2): cutting "v0.4.170" after "v0.4.17"
+// turns a line D2 does not count as a placement into one. Every decision is stored whole, so Q3 judges the full
+// line; only the Q3 message and the summary cut. The last case is a marker whose own text is a placement note:
+// extraction and Q3 both judge the stored text, so both read it as a placement.
+// spec: harness / Recorded decision lines
+func TestDecisionClassifiedWhole(t *testing.T) {
+	wrongMilestone := "Owner decision 2026-12-07 (" + strings.Repeat("a", 73) + "): placed in v0.4.170 Later."
+	if i := strings.Index(wrongMilestone, "v0.4.170"); i != 113 {
+		t.Fatalf("v0.4.170 starts at %d, want 113 so the cut at 120 leaves v0.4.17", i)
+	}
+	if !strings.HasSuffix(wrongMilestone[:120], "placed in v0.4.17") {
+		t.Fatalf("cut = %q, want it to end in the milestone token", wrongMilestone[:120])
+	}
+	nested := "Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: placed in v0.4.17 Cleanup."
+	ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: cleanup, OpenIssues: 1}}}
+	cases := []struct {
+		name, line, decision string
+		q3                   bool
+	}{
+		{"wrong milestone cut into the current one", wrongMilestone, wrongMilestone, true},
+		{"marker whose text is a placement", nested, "Ruling: placed in v0.4.17 Cleanup.", false},
+	}
+	for _, tc := range cases {
+		card := issue(1, cleanup, "Order: #1", withLabels("status:needs-decision"))
+		card.Decision = extractDecisionSummary(forgeIssuePayload{CommentBodies: []string{tc.line}}, card.Labels, card.Milestone)
+		if card.Decision != tc.decision {
+			t.Errorf("%s: decision = %q, want %q", tc.name, card.Decision, tc.decision)
+		}
+		var want []QueueFinding
+		if tc.q3 {
+			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + tc.line[:120]}}
+		}
+		if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
+			t.Errorf("%s: findings = %+v, want %+v", tc.name, got.Findings, want)
+		}
+	}
+}
