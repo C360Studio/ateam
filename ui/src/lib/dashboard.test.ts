@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { approveChange, createApprovals, emptyApprovals, type ApprovalState, createDashboardLoader, createSpecPanel, emptySpecPanel, responseError, createCardPoster, createCardMover, settleMove, actionBanner, forRepo, postAction, boardWarnings, type SpecPanelState } from './dashboard';
 
 function deferred() {
@@ -145,6 +145,47 @@ it.each(['success', 'failure'] as const)('drops an approval %s that completes af
 	else a.resolve(Response.json({ error: 'stale' }, { status: 409 }));
 	expect(await pending).toBe(false);
 	expect(current()).toEqual(emptyApprovals);
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
+it.each([
+	['success', 1],
+	['failure', 0]
+] as const)('moves focus to the row summary only after an approval %s', async (outcome, focused) => {
+	const a = deferred();
+	const { runner, current } = approvalHarness([a]);
+	const summary = { focus: vi.fn() };
+	const done = runner.approve({}, 'alpha', 'claude/alpha', '1cb65e42708c', current(), summary);
+	expect(summary.focus).not.toHaveBeenCalled();
+	if (outcome === 'success') a.resolve(Response.json({ change: 'alpha' }));
+	else a.resolve(Response.json({ error: 'stale' }, { status: 409 }));
+	expect(await done).toBe(outcome === 'success');
+	expect(summary.focus).toHaveBeenCalledTimes(focused);
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
+it('moves no focus when the approval completes after a repository change', async () => {
+	const a = deferred();
+	const { runner, current } = approvalHarness([a]);
+	const summary = { focus: vi.fn() };
+	const pending = runner.approve({}, 'alpha', 'claude/alpha', '1cb65e42708c', current(), summary);
+	runner.reset();
+	a.resolve(Response.json({ change: 'alpha' }));
+	expect(await pending).toBe(false);
+	expect(summary.focus).not.toHaveBeenCalled();
+});
+
+// spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
+it('refuses a second approval while one is pending, since the aria-disabled button still takes clicks', async () => {
+	const a = deferred();
+	const { runner, current, bodies } = approvalHarness([a]);
+	const first = runner.approve({}, 'alpha', 'claude/alpha', '1cb65e42708c', current());
+	const whilePending = current();
+	expect(await runner.approve({}, 'beta', 'claude/beta', '9f2a1c0d3e4b', whilePending)).toBe(false);
+	expect(bodies).toEqual([{ change: 'alpha', branch: 'claude/alpha', digest: '1cb65e42708c' }]);
+	expect(current()).toEqual(whilePending);
+	a.resolve(Response.json({ change: 'alpha' }));
+	expect(await first).toBe(true);
 });
 
 // spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access

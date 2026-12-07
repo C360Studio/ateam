@@ -3,10 +3,14 @@ package state
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -654,6 +658,7 @@ type State struct {
 	Writer             *WriterLease                `json:"writer,omitempty"`
 	TaskLease          *TaskLease                  `json:"-"`
 	TaskLeaseError     string                      `json:"-"`
+	WriterLeaseError   string                      `json:"-"`
 	CurrentAgent       string                      `json:"-"`
 	CurrentSessionID   string                      `json:"-"`
 	MCPBuild           string                      `json:"-"`
@@ -805,13 +810,9 @@ func callerHerdrPane() string {
 	return strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
 }
 
-// ResolveActiveAgent resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
-// an active writer lease owned by the caller, the branch prefix (claude/*, codex/*, gemini/*, agy/*), or "agent".
-func ResolveActiveAgent(root, explicit, branch string, lease *WriterLease) string {
-	return ResolveActiveAgentForSession(root, explicit, "", branch, lease)
-}
-
-// ResolveActiveAgentForSession resolves the active agent name using callerSessionID to validate writer-lease ownership.
+// ResolveActiveAgentForSession resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
+// an active writer lease owned by the caller (callerSessionID validates ownership), the branch prefix
+// (claude/*, codex/*, gemini/*, agy/*), or "agent".
 func ResolveActiveAgentForSession(root, explicit, callerSessionID, branch string, lease *WriterLease) string {
 	if a := normalizeAgentKey(explicit); a != "" {
 		return a
@@ -1168,11 +1169,6 @@ func (st *State) HandoffStaleReasons() []string {
 	return st.HandoffStaleReasonsFor("", st.LastHandoff)
 }
 
-// IsHandoffStale reports whether st.LastHandoff has drifted or references completed work.
-func (st *State) IsHandoffStale() bool {
-	return len(st.HandoffStaleReasons()) > 0
-}
-
 // HasNonHeadDriftHandoffStalenessFor reports whether h in slotKey is stale for any reason other than HEAD SHA drift.
 func (st *State) HasNonHeadDriftHandoffStalenessFor(slotKey string, h *Handoff) bool {
 	if st == nil || h == nil {
@@ -1202,14 +1198,6 @@ func (st *State) HasNonHeadDriftHandoffStalenessFor(slotKey string, h *Handoff) 
 		}
 	}
 	return false
-}
-
-// HasNonHeadDriftHandoffStaleness reports whether st.LastHandoff is stale for any reason other than HEAD SHA drift.
-func (st *State) HasNonHeadDriftHandoffStaleness() bool {
-	if st == nil || st.LastHandoff == nil {
-		return false
-	}
-	return st.HasNonHeadDriftHandoffStalenessFor("", st.LastHandoff)
 }
 
 func (st *State) hasExplicitOrInferredAgent() bool {
@@ -1669,18 +1657,20 @@ func Load(root string) (*State, error) {
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
-			st := defaultState()
-			if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-				st.Writer = wl
-			}
-			st.loadTaskLease(root)
-			return st, nil
+			return missingCacheState(root), nil
 		}
 		return nil, fmt.Errorf("read state cache: %w", err)
 	}
 	var st State
 	if err := json.Unmarshal(data, &st); err != nil {
-		return nil, fmt.Errorf("parse state cache: %w", err)
+		// A corrupt cache used to fail every hook and command until deleted by hand (#621). Its bytes are kept
+		// first; only then does the load recover, and a failed copy fails the load with the file unchanged.
+		copyPath, copyErr := preserveCorruptCache(root, data)
+		if copyErr != nil {
+			return nil, fmt.Errorf("parse state cache: %w; preserving it failed: %w", err, copyErr)
+		}
+		fmt.Fprintf(os.Stderr, "ateam: %s did not parse (%v); its bytes are kept at %s and ateam continues from an empty state\n", p, err, copyPath)
+		return missingCacheState(root), nil
 	}
 	if mode, ok := NormalizeMode(string(st.Mode)); ok {
 		st.Mode = mode
@@ -1698,10 +1688,7 @@ func Load(root string) (*State, error) {
 		}
 		st.Cards = filtered
 	}
-	st.Writer = nil
-	if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-		st.Writer = wl
-	}
+	st.loadWriterLease(root)
 	st.loadTaskLease(root)
 	if st.Handoffs == nil && st.LastHandoff != nil {
 		lastBr := strings.TrimSpace(st.LastHandoff.Branch)
@@ -1711,6 +1698,82 @@ func Load(root string) (*State, error) {
 		}
 	}
 	return &st, nil
+}
+
+// missingCacheState is the state of a repository with no cache: defaults plus the writer and task leases, which
+// live in their own files.
+func missingCacheState(root string) *State {
+	st := defaultState()
+	st.loadWriterLease(root)
+	st.loadTaskLease(root)
+	return st
+}
+
+// preserveCorruptCache keeps data at .ateam/state.json.corrupt-<first 12 hex of its SHA-256>. An existing file there
+// is reused only when it holds exactly data; otherwise a fresh copy is written to a temp file, synced and renamed
+// onto it, so a partial copy is replaced and concurrent recoveries of the same bytes agree.
+func preserveCorruptCache(root string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
+	dest := CacheFilePath(root) + ".corrupt-" + hex.EncodeToString(sum[:])[:12]
+	if existing, err := os.ReadFile(dest); err == nil && bytes.Equal(existing, data) {
+		return dest, nil
+	}
+	tmp, err := corruptCopyTemp(filepath.Dir(dest))
+	if err != nil {
+		return "", err
+	}
+	// Any failure before the rename leaves no copy and fails the load, so the original is never replaced
+	// without a complete, synced copy beside it (#621 review P1).
+	if err := writeSyncClose(tmp, data); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), dest); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return dest, nil
+}
+
+// corruptCopyFile is the part of *os.File preserveCorruptCache uses.
+type corruptCopyFile interface {
+	Write([]byte) (int, error)
+	Sync() error
+	Close() error
+	Name() string
+}
+
+// corruptCopyTemp creates the temp file a corrupt cache is copied into; tests replace it to fail a write or sync.
+var corruptCopyTemp = func(dir string) (corruptCopyFile, error) {
+	return os.CreateTemp(dir, "state.json.corrupt.*.tmp")
+}
+
+// writeSyncClose writes all of data, syncs and closes f, returning the first failure; a short write with no
+// error is io.ErrShortWrite. f is closed in every case.
+func writeSyncClose(f corruptCopyFile, data []byte) error {
+	n, err := f.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// loadWriterLease fills Writer from the lease file. A bad file is a pickup warning, never a load failure, and reads as
+// no lease, so session-start still replaces it (#623 D5, design.md): the warning is a diagnostic, not a guard.
+func (st *State) loadWriterLease(root string) {
+	st.Writer, st.WriterLeaseError = nil, ""
+	wl, err := ReadWriterLease(root)
+	if err != nil {
+		st.WriterLeaseError = err.Error()
+		return
+	}
+	st.Writer = wl
 }
 
 // Save writes st atomically to .ateam/state.json using a unique temporary file.
@@ -2240,13 +2303,6 @@ func staleForgeCacheAgeAt(syncedAt time.Time) string {
 	return formatCompactAge(d)
 }
 
-func (st *State) staleForgeCacheAgeFor(p ForgeProvider) string {
-	if st == nil {
-		return ""
-	}
-	return staleForgeCacheAgeAt(st.SyncedAtFor(st.forgeConfigForProvider(p)))
-}
-
 func withForgeCacheAge(status, age string) string {
 	if age != "" {
 		return fmt.Sprintf("%s (cache %s)", status, age)
@@ -2681,6 +2737,15 @@ func (st *State) MoveCard(id, column string, agent *string) (BoardCard, error) {
 	}
 	for i := range st.Cards {
 		if st.Cards[i].ID == id {
+			// A forge card's done is the forge's closed state, which next reads; a local move would fake it (#623 D8).
+			c := st.Cards[i]
+			if (c.Forge == "github" || c.Forge == "gitea") && (c.Column == "done") != (column == "done") {
+				verb := "close"
+				if c.Column == "done" {
+					verb = "reopen"
+				}
+				return BoardCard{}, fmt.Errorf("card %s is on %s: %s #%d on the forge, then sync", id, c.Forge, verb, c.Number)
+			}
 			st.Cards[i].Column = column
 			if agent != nil {
 				st.Cards[i].Agent = strings.TrimSpace(*agent)
@@ -3321,6 +3386,9 @@ func BuildPickupSummary(st *State) string {
 			fmt.Fprintf(&b, "WARNING: another writer may be active (agent=%s, session=%s, pid=%d, last_seen=%s ago)%s\n",
 				st.Writer.Agent, st.Writer.SessionID, st.Writer.PID, age, pane)
 		}
+	}
+	if st.WriterLeaseError != "" {
+		fmt.Fprintf(&b, "WARNING: writer lease unreadable: %s\n", st.WriterLeaseError)
 	}
 	writePickupTaskLease(&b, st)
 	writePickupWorktrees(&b, st)

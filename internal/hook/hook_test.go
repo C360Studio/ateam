@@ -1142,6 +1142,39 @@ func TestSessionStartMalformedTaskLeaseStillSucceeds(t *testing.T) {
 	}
 }
 
+// TestSessionStartUnreadableWriterLeaseWarnsThenReplaces: session-start with a writer lease it cannot decode, with
+// and without a state cache, warns and exits cleanly, then writes its own lease as it would with none: the warning is
+// a diagnostic, not a guard (#623 D5, design.md).
+//
+// spec: harness / Session start takes the writer lease from the lease itself
+func TestSessionStartUnreadableWriterLeaseWarnsThenReplaces(t *testing.T) {
+	t.Setenv("ATEAM_TASK_LEASE_FILE", "")
+	for _, cached := range []bool{false, true} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, ".ateam"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if cached {
+			if err := os.WriteFile(filepath.Join(dir, ".ateam", "state.json"), []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(state.WriterLeasePath(dir), []byte("{not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := Handle(dir, "session-start", strings.NewReader(`{"session_id":"sess-mine"}`))
+		if err != nil {
+			t.Fatalf("cached=%v: a bad writer lease must not fail the hook: %v", cached, err)
+		}
+		if !strings.Contains(out.AdditionalContext, "WARNING: writer lease unreadable: ") {
+			t.Errorf("cached=%v: session-start missing the warning: %+v", cached, out)
+		}
+		if got, err := state.ReadWriterLease(dir); err != nil || got == nil || got.SessionID != "sess-mine" {
+			t.Errorf("cached=%v: writer lease = %+v, %v; want replaced by session sess-mine", cached, got, err)
+		}
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Read-only review session writes no writer lease
 func TestReviewRoleWritesNoWriterLease(t *testing.T) {
 	newRepo := func(t *testing.T) string {

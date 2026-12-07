@@ -189,3 +189,41 @@ func TestTaskLeaseStaysOutOfTheStateCache(t *testing.T) {
 		t.Fatalf("task lease persisted: %s", data)
 	}
 }
+
+// TestUnreadableWriterLeaseWarns: a writer lease that cannot be decoded is a pickup warning on both Load branches
+// (no state cache, and an existing one), Load still succeeds, it reads as no lease, and pickup leaves the file as it
+// was (#623 D5, design.md).
+//
+// spec: harness / Session start takes the writer lease from the lease itself
+func TestUnreadableWriterLeaseWarns(t *testing.T) {
+	clearAgentSessionEnv(t)
+	t.Setenv("ATEAM_TASK_LEASE_FILE", "")
+	for _, cached := range []bool{false, true} {
+		dir := t.TempDir()
+		if cached {
+			if err := Save(dir, defaultState()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.MkdirAll(filepath.Join(dir, ".ateam"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(WriterLeasePath(dir), []byte("{not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st, err := Load(dir)
+		if err != nil {
+			t.Fatalf("cached=%v: Load must not fail on a bad writer lease: %v", cached, err)
+		}
+		if st.Writer != nil {
+			t.Errorf("cached=%v: Writer = %+v, want nil", cached, st.Writer)
+		}
+		got := BuildPickupSummary(st)
+		if !strings.Contains(got, "WARNING: writer lease unreadable: invalid character 'n' looking for beginning of object key string\n") {
+			t.Errorf("cached=%v: pickup missing the warning:\n%s", cached, got)
+		}
+		if data, _ := os.ReadFile(WriterLeasePath(dir)); string(data) != "{not json" {
+			t.Errorf("cached=%v: pickup changed the lease file to %q", cached, data)
+		}
+	}
+}

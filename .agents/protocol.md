@@ -10,7 +10,7 @@ See [the adoption guide](../docs/adoption.md) for command dependencies, scanner 
 
 Shared truth lives in the repository's versioned code, `openspec/` specs and changes, git worktrees, and the repository's remote forge (**GitHub** or **Gitea**), backed by a fast gitignored local cache (`.ateam/state.json`) so CLI lifecycle hooks execute in `<10ms` without blocking on network calls:
 
-- **What is wanted & decided (GitHub & Gitea):** Issues with labels `type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`. `ateam` auto-detects **GitHub** (`gh` CLI or REST API) and **Gitea** (`GITEA_URL`/`GITEA_TOKEN` REST API v1 or `tea` CLI) from the git remote or environment, falling back to `.ateam/state.json` when offline.
+- **What is wanted & decided (GitHub & Gitea):** Issues with labels `type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`. `ateam` auto-detects **GitHub** (`gh` CLI or REST API) and **Gitea** (`GITEA_URL`/`GITEA_TOKEN` REST API v1) from the git remote or environment, falling back to `.ateam/state.json` when offline.
 - **Who has claimed what:** A draft PR on an agent-prefixed branch (`claude/<topic>`, `codex/<topic>`, `gemini/<topic>`, `agy/<topic>`) in its own worktree (`git worktree list`), with `Closes #n` or `Addresses #n`.
 - **Target state, task truth & holds (`openspec/`):**
   - `openspec/specs/<capability>/spec.md` holds current truth; `openspec/changes/<id>/` (`proposal.md`, `design.md`, `tasks.md`) holds in-flight changes.

@@ -96,7 +96,9 @@ func NormalizeEvent(flagEvent, payloadEvent string) string {
 	}
 }
 
-// Handle processes a hook event against root without external subprocesses so latency stays <10ms.
+// Handle processes a hook event against root from local files and the state cache, without forge
+// calls, so latency stays <10ms. It is not subprocess-free: in the ateam checkout, session-start runs
+// `ps`, and on darwin `lsof`, once per session to check the client's MCP server build (#151).
 func Handle(root, flagEvent string, stdin io.Reader) (Output, error) {
 	return HandleWithAgent(root, flagEvent, "", stdin)
 }
@@ -119,8 +121,9 @@ func Probe(root, flagEvent string) (Output, error) {
 // default branch (#547) writes none.
 // refreshWriterLease leaves another session's live lease in place, so a session session-start kept off the lease
 // does not take it on its first prompt (#287 D3).
+// Like session-start, it writes no lease without a session id: one names no session to own it (#621).
 func refreshWriterLease(root, agent, sessionID string, readOnly bool, st *state.State) {
-	if !readOnly && state.CompetingWriter(st) == nil {
+	if !readOnly && sessionID != "" && state.CompetingWriter(st) == nil {
 		_, _ = state.WriteWriterLease(root, agent, sessionID)
 	}
 }
@@ -172,6 +175,11 @@ func handle(root, flagEvent, flagAgent string, stdin io.Reader, envSessionID str
 		st.HoldScanError = strings.Join(scanErrs, "; ")
 		reconcileSessionStartHandoffs(root, flagAgent, br, sha, wtHeadChanged, st)
 		ctxText := state.BuildPickupSummary(st)
+		if cwd, err := os.Getwd(); err == nil {
+			if notice := state.NestedStateNotice(cwd, root); notice != "" {
+				ctxText += "\n" + strings.TrimRight(notice, "\n")
+			}
+		}
 		if !readOnly && sessionID != "" && state.CompetingWriter(st) == nil {
 			_, _ = state.WriteWriterLease(root, flagAgent, sessionID)
 		}
