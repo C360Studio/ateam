@@ -741,6 +741,19 @@ func TestGateGitea(t *testing.T) {
 		{name: "default branch not named main", world: func(w *gateWorld) { w.base, w.defaultBranch = "trunk", "trunk" },
 			github: &forgeWant{0, []string{"merge-check: ok"}},
 			gitea:  &forgeWant{0, []string{"merge-check: ok"}}},
+		// #635: the rule lines name the branch whose rules were read.
+		{name: "default branch not named main, check not required", world: func(w *gateWorld) {
+			w.base, w.defaultBranch, w.required = "trunk", "trunk", false
+		}, github: &forgeWant{1, []string{"merge-check: no rule in force on trunk requires Required; rules found:", "merge-check: FAILED"}},
+			gitea: &forgeWant{1, []string{"merge-check: no rule in force on trunk requires " + giteaRequired + "; branch protection", "merge-check: FAILED"}}},
+		{name: "default branch not named main, up-to-date setting off", world: func(w *gateWorld) {
+			w.base, w.defaultBranch, w.strict = "trunk", "trunk", false
+		}, github: &forgeWant{1, []string{"strict_required_status_checks_policy=true; a head behind trunk could merge", "merge-check: FAILED"}},
+			gitea: &forgeWant{1, []string{"block_on_outdated_branch=false; a head behind trunk could merge", "merge-check: FAILED"}}},
+		{name: "default branch not named main, branch protection unreadable", world: func(w *gateWorld) {
+			w.base, w.defaultBranch = "trunk", "trunk"
+			w.giteaStatus = map[string]int{"/branch_protections/trunk": http.StatusForbidden}
+		}, gitea: &forgeWant{0, []string{"so a head behind trunk is not checked here", "merge-check: ok"}}},
 		{name: "null rules", world: func(w *gateWorld) { w.ghNull = []string{"api repos/{owner}/{repo}/rules/branches/main"} },
 			github: &forgeWant{2, []string{"unavailable: the read of the rules in force on main returned something other than what was asked for"}}},
 		{name: "label missing", world: func(w *gateWorld) {
