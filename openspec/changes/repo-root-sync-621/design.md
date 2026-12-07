@@ -20,7 +20,7 @@ Drafted by the design skill in the developer run: claude, opus 5.5 (`claude-opus
 
 **D1. Repository root (algorithm approved by the judge).** Walk up for `.git` (directory or file); if no ancestor has one, walk again for `AGENTS.md`; else the start directory.
 
-**D1-N. A nested `.ateam/` the old walk created — OWNER QUESTION (recommended: b).** Who hits it: an adopter who ran ateam from under a nested `AGENTS.md`; that directory holds its own `state.json` (handoff slots, cards, mode) and possibly `writer.json`. After D1 nothing reads it.
+**D1-N. A nested `.ateam/` the old walk created (owner chose b: "#621: show nested .ateam read-only", relayed verbatim by the coordinator, 2026-12-07).** Who hits it: an adopter who ran ateam from under a nested `AGENTS.md`; that directory holds its own `state.json` (handoff slots, cards, mode) and possibly `writer.json`. After D1 nothing reads it.
 (a) Leave it unread. Cost: none. Its handoff goals vanish from pickup silently; the files stay on disk, and handoffs that were posted remain as PR comments.
 (b) Surface it read-only. Pickup and session-start, when a directory between the current directory and the root holds `.ateam/state.json`, print `Nested state (no longer read since #621): <dir>/.ateam` and one `    handoff: <goal> (<agent>@<branch>, <age>)` line per slot, read the way `readWorktreeHandoffSlots` reads a worktree's cache; an unreadable file prints the path only. Nothing is written, merged or deleted; the notice stops when the user deletes the directory. Cost: about 30 lines plus a test; a few `stat` calls per pickup and session-start, within the hook budget. Forecloses nothing; a directory outside the current path is not found.
 (c) Import its handoff slots into the root state once. Cost: slot conflicts with live root handoffs, the guarded-slot rules, lease ownership and a one-time-migration marker; the judge's ruling implies none of it.
@@ -49,4 +49,4 @@ None. Nested `.ateam/` directories (D1-N) and `state.json.corrupt-*` copies are 
 
 ## Open Questions
 
-- **D1-N (owner ruling needed):** leave nested `.ateam/` records unread (a), surface them read-only in pickup and session-start (b, recommended), or import their handoff slots (c).
+None. D1-N was ruled by the owner (option b); the remaining decisions await approval at the digest.
