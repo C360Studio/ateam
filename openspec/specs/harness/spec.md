@@ -398,7 +398,7 @@ Git identity reads SHALL resolve loose and packed refs, detached HEADs, and link
 
 ### Requirement: Inline shortcut inventory
 
-Shortcut scanning SHALL report the source path, line, limit, and revisit trigger from supported source comment markers.
+Shortcut scanning SHALL report the source path, line, limit, and revisit trigger from supported source comment markers. `ateam state debt` SHALL warn on stderr for each shortcut whose revisit trigger is not specified.
 
 #### Scenario: Source marker
 
@@ -424,6 +424,11 @@ Shortcut scanning SHALL report the source path, line, limit, and revisit trigger
 
 - **WHEN** shortcut comments sit under `build`, `bin`, `docs`, `vendor`, or `benchmarks` directories nested below the repository root, and under directories of those names at the root
 - **THEN** the inventory reports the nested ones and omits the root ones
+
+#### Scenario: Shortcut without a revisit trigger
+
+- **WHEN** a shortcut comment's line has no comma, so its revisit trigger reads `not specified`
+- **THEN** `ateam state debt` prints one stderr warning naming its `<path>:<line>` and the `<the limit>, <when to upgrade>` form, still prints the full JSON inventory on stdout, and exits 0
 
 ### Requirement: Task target discovery and validation
 

@@ -296,6 +296,11 @@ func runStateDebt(repoRoot string) int {
 		return 1
 	}
 	printJSON(items)
+	for _, it := range items {
+		if it.RevisitTrigger == "not specified" {
+			fmt.Fprintf(os.Stderr, "ateam state debt: warning: %s:%d: shortcut has no revisit trigger; write \"<the limit>, <when to upgrade>\"\n", it.File, it.Line)
+		}
+	}
 	return 0
 }
 

@@ -475,7 +475,7 @@ func ScanOpenSpecQueue(root string) ([]OpenSpecChange, error) {
 				return holdMyBeerOn(policy)
 			})
 			if ch.Approval.State == ApprovalStale {
-				// shortcut: no caller passes a context to the scan; staleSource's git calls carry their own 2s timeout.
+				// shortcut: no caller passes a context to the scan (staleSource's git calls carry their own 2s timeout), thread one through when a caller of the scan holds a context.
 				ch.Approval.File, ch.Approval.At = staleSource(context.Background(), root, path.Dir(propRel))
 			}
 		}

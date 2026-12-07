@@ -487,7 +487,7 @@ func ghRunError(err error) error {
 func (g ghStatusWriter) latest(ctx context.Context, sha string) (map[string]CommitStatus, error) {
 	cctx, cancel := context.WithTimeout(ctx, statusCallTimeout)
 	defer cancel()
-	// shortcut: the combined status lists the first 100 contexts; page it if a sha with more could hide an ateam/* one.
+	// shortcut: the combined status lists the first 100 contexts, page it if a sha with more could hide an ateam/* one.
 	cmd := ghCommand(cctx, ReadToken(), "api", "repos/"+g.repo+"/commits/"+sha+"/status?per_page=100")
 	cmd.Dir = g.root
 	out, err := cmd.Output()

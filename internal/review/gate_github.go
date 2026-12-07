@@ -18,7 +18,7 @@ import (
 // ghSource reads GitHub through the gh CLI with the argv scripts/merge-check.sh
 // used, {owner}/{repo} placeholders included, so gh resolves the repository
 // from GH_REPO or the checkout.
-// shortcut: GitHub reads exec gh so the fake-gh suite stays the parity oracle; move to REST when that suite is ported to httptest
+// shortcut: GitHub reads exec gh so the fake-gh suite stays the parity oracle, move to REST when that suite is ported to httptest
 type ghSource struct{}
 
 // ghClientError is the status gh prints for a 4xx answer ("gh: Not Found

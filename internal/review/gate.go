@@ -300,8 +300,7 @@ func (g *gateRun) run(ctx context.Context) error {
 		fmt.Fprintf(g.out, "awaiting=%t\n", awaiting)
 		return nil
 	}
-	// shortcut: a push run reads no pull request, so it judges the branch named
-	// main; read the repository's default branch once a push workflow runs the gate.
+	// shortcut: a push run reads no pull request and judges the branch named main, read the repository's default branch once a push workflow runs the gate.
 	branch := "main"
 	var pull gatePull
 	if !push {

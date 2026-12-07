@@ -8,7 +8,7 @@ import (
 )
 
 // configureTaskProcess bounds the wait for held output pipes after cancel.
-// shortcut: non-Unix platforms kill only task itself, not the processes it started; add a Windows job object when ateam task runs there.
+// shortcut: non-Unix platforms kill only task itself (not the processes it started), add a Windows job object when ateam task runs there.
 func configureTaskProcess(cmd *exec.Cmd) {
 	cmd.WaitDelay = time.Second
 }

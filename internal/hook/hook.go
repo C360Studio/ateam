@@ -197,7 +197,7 @@ func handle(root, flagEvent, flagAgent string, stdin io.Reader, envSessionID str
 	case "before-prompt":
 		refreshWriterLease(root, flagAgent, sessionID, readOnly, st)
 		mcpWarnings := checkSessionStaleMCPOnce(root, sessionID, sha)
-		// shortcut: Antigravity PreInvocation stdin omits prompt text, switch Ponytail mode via ateam state mode or /ponytail skill in agy
+		// shortcut: Antigravity PreInvocation stdin omits prompt text (switch Ponytail mode in agy via ateam state mode or the /ponytail skill), read the prompt here once Antigravity's PreInvocation stdin carries it
 		promptText := firstNonEmpty(in.Prompt, in.UserPrompt)
 		newMode, changed := detectModeSwitch(promptText)
 		if !changed {
