@@ -13,7 +13,7 @@
 - [x] 2.5 D2: remove `formatFiveFieldPrompt` (`ui/src/lib/board.ts:261`) and its test (`board.test.ts:83-97`); apply the spec delta. Accept: `task ui:check`, `task ui:test`, `task test:spec` green.
 - [x] 2.6 D3: `sameCommitSHA` drops its `head` special case and `cardPRNumber` reads only `GH-PR-`, `GT-PR-`, `PR-` ids, as `SameCommitSHA`/`cardPRNumber` in `internal/state/state.go:489-517` do (premise `board.ts:349-364`). A literal table test covers both, including `HEAD` vs `headab`, `GH-12` (issue id, 0) and `GH-PR-7` (7). Accept: the table fails on the old helpers.
 - [x] 2.7 `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: under D1 this change touches none.
-- [ ] 2.8 Archive the change after the approving review record.
+- [x] 2.8 Archive the change after the approving review record.
 
 ## 3. Review round 1 (REQUEST CHANGES, R1)
 
