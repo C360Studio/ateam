@@ -1132,22 +1132,22 @@ func TestPerAgentBranchHandoffSlots(t *testing.T) {
 	now := time.Now().UTC()
 
 	// Precedence: explicit > ATEAM_AGENT > writer lease > branch prefix > "agent"
-	if got := ResolveActiveAgent(dir, "codex", "claude/branch", &WriterLease{Agent: "gemini"}); got != "codex" {
-		t.Fatalf("ResolveActiveAgent explicit = %q, want codex", got)
+	if got := ResolveActiveAgentForSession(dir, "codex", "", "claude/branch", &WriterLease{Agent: "gemini"}); got != "codex" {
+		t.Fatalf("ResolveActiveAgentForSession explicit = %q, want codex", got)
 	}
 	t.Setenv("ATEAM_AGENT", "gemini")
-	if got := ResolveActiveAgent(dir, "", "claude/branch", &WriterLease{Agent: "codex"}); got != "gemini" {
-		t.Fatalf("ResolveActiveAgent ATEAM_AGENT = %q, want gemini", got)
+	if got := ResolveActiveAgentForSession(dir, "", "", "claude/branch", &WriterLease{Agent: "codex"}); got != "gemini" {
+		t.Fatalf("ResolveActiveAgentForSession ATEAM_AGENT = %q, want gemini", got)
 	}
 	t.Setenv("ATEAM_AGENT", "")
-	if got := ResolveActiveAgent(dir, "", "claude/branch", &WriterLease{Agent: "codex"}); got != "codex" {
-		t.Fatalf("ResolveActiveAgent lease = %q, want codex", got)
+	if got := ResolveActiveAgentForSession(dir, "", "", "claude/branch", &WriterLease{Agent: "codex"}); got != "codex" {
+		t.Fatalf("ResolveActiveAgentForSession lease = %q, want codex", got)
 	}
-	if got := ResolveActiveAgent(dir, "", "claude/branch", nil); got != "claude" {
-		t.Fatalf("ResolveActiveAgent branch prefix = %q, want claude", got)
+	if got := ResolveActiveAgentForSession(dir, "", "", "claude/branch", nil); got != "claude" {
+		t.Fatalf("ResolveActiveAgentForSession branch prefix = %q, want claude", got)
 	}
-	if got := ResolveActiveAgent(dir, "", "main", nil); got != "agent" {
-		t.Fatalf("ResolveActiveAgent default = %q, want agent", got)
+	if got := ResolveActiveAgentForSession(dir, "", "", "main", nil); got != "agent" {
+		t.Fatalf("ResolveActiveAgentForSession default = %q, want agent", got)
 	}
 
 	st := defaultState()
