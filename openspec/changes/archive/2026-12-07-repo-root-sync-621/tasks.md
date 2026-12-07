@@ -25,4 +25,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: apply the spec delta to `openspec/specs/harness/spec.md` (for "Board state and authenticated API access", add only the delta's new scenario "Unknown API paths" and keep the Requirement sentence as #683 reworded it on `main` (`09c6bf1` lineage), since the delta copied the pre-#683 sentence; "Durable shared state and five-field handoff" is unchanged on `main` since `59afa83` and is applied whole), archive this change in a document-only commit, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: apply the spec delta to `openspec/specs/harness/spec.md` (for "Board state and authenticated API access", add only the delta's new scenario "Unknown API paths" and keep the Requirement sentence as #683 reworded it on `main` (`09c6bf1` lineage), since the delta copied the pre-#683 sentence; "Durable shared state and five-field handoff" is unchanged on `main` since `59afa83` and is applied whole), archive this change in a document-only commit, and arm auto-merge when the coordinator says so.
