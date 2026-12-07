@@ -659,7 +659,10 @@ func runStateBoard(repoRoot string, args []string) int {
 }
 
 func runTask(repoRoot string, args []string) int {
-	if len(args) > 0 && isHelp(args[0]) {
+	// Help is the subcommand's first argument, which follows the list or run
+	// selector when one is given, so neither lists nor runs a target (#468).
+	selected := len(args) > 1 && (args[0] == "list" || args[0] == "run")
+	if (len(args) > 0 && isHelp(args[0])) || (selected && isHelp(args[1])) {
 		fmt.Println("Usage: ateam task [list | [run] <name> [args...]]\n  With no argument or list, print the Taskfile.yml targets as JSON; otherwise run the named target.")
 		return 0
 	}

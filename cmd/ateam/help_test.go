@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func captureBoth(t *testing.T, run func() int) (code int, stdout, stderr string)
 // spec: harness / Command-line help and doctor exit status
 func TestHelpExitsZeroWithNoEffect(t *testing.T) {
 	commands := [][]string{
-		{"hook"}, {"mcp"}, {"task"}, {"init"}, {"doctor"}, {"test-spec"}, {"mutate"}, {"serve"}, {"version"},
+		{"hook"}, {"mcp"}, {"task"}, {"task", "list"}, {"task", "run"}, {"init"}, {"doctor"}, {"test-spec"}, {"mutate"}, {"serve"}, {"version"},
 		{"review"}, {"review", "gate"}, {"review", "setup"}, {"review", "route"}, {"review", "check"},
 		{"review", "compare"}, {"review", "request"}, {"review", "notify"}, {"review", "whole"},
 		{"state"}, {"state", "status"}, {"state", "board"}, {"state", "pickup"}, {"state", "next"},
@@ -145,5 +146,38 @@ func TestDoctorExit(t *testing.T) {
 	code, out = captureStdout(t, func() int { return runDoctor(root, []string{"--check"}) })
 	if code != 1 || !strings.Contains(out, `"passed": false`) {
 		t.Fatalf("doctor --check = %d; want 1 and a failing report", code)
+	}
+}
+
+// A Taskfile target named help is not run by a help request through either
+// selector, while a real target still runs with its arguments forwarded.
+//
+// spec: harness / Command-line help and doctor exit status
+func TestTaskHelpRunsNoTarget(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	taskfile := "version: '3'\ntasks:\n  help:\n    cmds:\n      - touch help-ran\n  echo:\n    cmds:\n      - touch echo-ran-{{.CLI_ARGS}}\n"
+	if err := os.WriteFile(filepath.Join(dir, "Taskfile.yml"), []byte(taskfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"task", "help"}, {"task", "run", "help"}, {"task", "list", "help"}, {"task", "run", "--help"}, {"task", "list", "-h"}} {
+		code, stdout, stderr := captureBoth(t, func() int { return run(args) })
+		if code != 0 || !strings.Contains(stdout, "Usage: ateam task") {
+			t.Fatalf("run(%q) = %d, want 0 and usage\nstdout: %s\nstderr: %s", args, code, stdout, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "help-ran")); err == nil {
+			t.Fatalf("run(%q) ran the Taskfile target help", args)
+		}
+	}
+	// Assertion activation: the fixture does run a target, and help after
+	// a target name is that target's input, not a help request.
+	if _, err := exec.LookPath("task"); err != nil {
+		t.Skip("task binary not on PATH; the run half needs it")
+	}
+	if code := run([]string{"task", "run", "echo", "help"}); code != 0 {
+		t.Fatalf("run(task run echo help) = %d, want 0", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "echo-ran-help")); err != nil {
+		t.Fatalf("task run echo help did not run echo with help forwarded: %v", err)
 	}
 }

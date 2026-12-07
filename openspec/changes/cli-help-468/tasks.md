@@ -12,6 +12,10 @@
 - [x] 2.4 Usage text: top-level lists `version [--json]`, each `review` subcommand, `hook --agent`, and every `state` subcommand; `stateUsage` lists `sync [--forge github|gitea]` (premise: `main.go:83-97`, `:174-194`). Accept: test that every `case` in `run` and `runState` appears in its usage. Done: `printUsage` and `stateUsage`; `TestUsageNamesEveryCommand` (literal lists).
 - [x] 2.5 `docs/adoption.md:33` doctor row and spec delta; `task verify` and `ateam doctor --check` green; evidence recorded here. Done: `docs/adoption.md` doctor row. `task verify` exit 0 on a clean tree and `./bin/ateam doctor --check` exit 0 (no violations) at `afcc7fc`, and again after merging `main` at `5dfd979`.
 
+## 2a. Review round 1 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/686#issuecomment-7487268587)
+
+- [x] 2.6 Help after the `task` selectors: `task list` and `task run` followed by `-h`, `--help` or `help` print usage and exit 0 before listing or running a target (premise: `cmd/ateam/main.go:661-680` checked only `args[0]`). Accept: `{"task","list"}` and `{"task","run"}` in the `TestHelpExitsZeroWithNoEffect` table; `TestTaskHelpRunsNoTarget` with a Taskfile whose `help` target touches a marker, plus activation showing `task run echo help` still runs `echo` with `help` forwarded. Done: mutation disabling the selector branch: `detection`.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record: archive this change in a document-only commit, then ask the owner's gate-file approval and arm auto-merge on the coordinator's message.
