@@ -15,4 +15,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record (codex review-pr-682-1796649773, APPROVE at `1281e8f`): archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.

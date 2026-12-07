@@ -437,6 +437,13 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **THEN** init removes the link and writes the template as a regular file at that path, so the link's target is never opened for writing and keeps its bytes
 - **AND** a symlinked file whose target differs from the template is still backed up first, and the backup holds the target's bytes
 
+#### Scenario: Init never writes through a symlinked .gitignore
+
+- **WHEN** `ateam init` finds `.gitignore` is a symbolic link, live or dangling, and the link's target lacks one of `.ateam/`, `.worktrees/` and `.enjoy-logs/`
+- **THEN** init writes neither the link nor its target, so the target keeps its bytes and a dangling link's target is not created
+- **AND** init still succeeds and prints on stderr `ateam init: warning:` naming the link and each missing line to add by hand
+- **AND** a symlinked `.gitignore` that already has every entry gets no warning
+
 #### Scenario: Gemini context file uses the nested key
 
 - **WHEN** `ateam init` writes `.gemini/settings.json`, or doctor checks a Gemini settings file
