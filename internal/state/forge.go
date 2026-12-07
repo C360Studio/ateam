@@ -328,12 +328,8 @@ func syncGiteaBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardC
 		}
 		return fetchGiteaRESTCards(ctx, root, validated)
 	}
-	// Fallback to tea CLI if installed.
-	// shortcut: the tea fallback lists only tea's default --limit (30) of issues and PRs; page it like the REST path if tea-only setups need older open work.
-	if _, err := exec.LookPath("tea"); err == nil {
-		return fetchTeaCLICards(ctx, root)
-	}
-	return nil, fmt.Errorf("gitea sync unavailable for %s/%s", cfg.Owner, cfg.Repo)
+	// ateam does not read the tea CLI: its JSON is table text, not the API payload (#508).
+	return nil, errors.New("gitea sync needs a target: a Gitea git remote, GITEA_URL with a parseable remote, or saved forge settings naming base_url, owner and repo")
 }
 
 func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]BoardCard, error) {
@@ -589,43 +585,6 @@ func fetchGiteaAllIssueComments(ctx context.Context, client *http.Client, token,
 		all = append(all, got...)
 	}
 	return all, true
-}
-
-func fetchTeaCLICards(ctx context.Context, root string) ([]BoardCard, error) {
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, "tea", "issues", "list", "--output", "json")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	var items []forgeIssuePayload
-	if err := json.Unmarshal(out, &items); err != nil {
-		return nil, err
-	}
-	var cards []BoardCard
-	for _, it := range items {
-		// tea lists no comments, so dependencies are unknown and ateam state next names nothing (#418).
-		it.CommentsUnread = true
-		cards = append(cards, mapForgeItemToCard(it, false, "gitea"))
-	}
-	prCmd := exec.CommandContext(cctx, "tea", "pulls", "list", "--output", "json")
-	prCmd.Dir = root
-	prOut, err := prCmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	var prs []forgeIssuePayload
-	if err := json.Unmarshal(prOut, &prs); err != nil {
-		return nil, err
-	}
-	for _, pr := range prs {
-		// Nor PR comments, so the cached review fields stand (#611).
-		pr.CommentsUnread = true
-		cards = append(cards, mapForgeItemToCard(pr, true, "gitea"))
-	}
-	return cards, nil
 }
 
 // ghCommentTimeout bounds the open-issues-with-comments call when the caller set no deadline. A variable so a test

@@ -6,7 +6,7 @@
 
 | Gate | Rule | Enforcement & Test |
 | --- | --- | --- |
-| `verify+review` | Follow the 6-step Ponytail decision ladder; no unrequested abstractions, wrappers, or dependencies | `internal/hook/hook_test.go` (`TestBeforePromptInjectsLadder`); code review |
+| `verify+review` | Follow the 6-step Ponytail decision ladder; no unrequested abstractions, wrappers, or dependencies | `internal/hook/hook_test.go` (`TestBeforePromptInjectsLadderOnlyOnModeSwitch`); code review |
 | `verify+review` | Every intentional deferral uses `// shortcut: <the limit>, <when to upgrade>`, scanned by `ateam state debt` | `internal/state/state_test.go` (`TestScanShortcuts`) |
 | `verify+review` | Non-trivial logic ships with a test using an independent oracle and proven able to fail via non-destructive mutation check (`task mutate:check` or `cp` + SHA-256; never `git checkout`/`restore`/`stash`/`reset`), reporting `detection`, `survivor`, `invalid`, or `inconclusive` | `internal/mutate/mutate_test.go` (`TestRunOutcomes`, `TestValidateRefusals`) |
 | `verify+review` | Changes with interacting inputs, stated laws (round-trip, idempotence), or order-dependent histories record whether generated checks (`testing.F` / PBT) are used or why examples suffice, prove boundary reach and assertion activation, and check histories against a reference model | `internal/state/prop_fuzz_test.go` (`FuzzScanHoldsMarkdown`, `FuzzReadFastGitHeadRefs`, `TestPropMergeForgeCardsHistory`); review |
@@ -18,7 +18,7 @@
 
 | Gate | Rule | Enforcement & Test |
 | --- | --- | --- |
-| `verify` | `AGENTS.md` stays under 24,000 bytes, `CLAUDE.md` only imports `@AGENTS.md`, and rule row counts match `.agents/rules-index.md` | `internal/bootstrap/parity_test.go` (`TestAgentSetupParity`, `TestAgentSetupParitySensitivity`); `internal/bootstrap/rulesindex_test.go` (`TestRulesIndexNamesExistingTestFiles`) |
+| `verify` | `AGENTS.md` stays under 24,000 bytes, `CLAUDE.md` only imports `@AGENTS.md`, and rule row counts match `.agents/rules-index.md` | `internal/bootstrap/parity_test.go` (`TestAgentSetupParity`, `TestInitRepoAndParitySensitivity`); `internal/bootstrap/rulesindex_test.go` (`TestRulesIndexNamesExistingTestFiles`) |
 | `verify` | Canonical skills in `.agents/skills/*/SKILL.md` have matching thin adapters in `.claude/skills/` and `.gemini/commands/` | `internal/bootstrap/parity_test.go` (`TestAgentSetupParity`) |
 | `verify` | Hook configs in `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`, and `.agents/hooks.json` map native events to `ateam hook`; with `ATEAM_HOOK_SCOPE=user`, `ateam doctor` also accepts one complete local or user-scope file (`.claude/settings.local.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`) and names the file under `hook_sources` | `internal/bootstrap/parity_test.go` (`TestAgentSetupParity`); `internal/bootstrap/hook_scope_test.go` |
 | `verify` | `ateam mcp` exposes only the 2 multiplexed tools (`ateam_state`, `ateam_task`) with `<300` total schema tokens | `internal/mcpserver/server_test.go` (`TestMCPTokenBudget`) |
@@ -29,7 +29,7 @@
 | Gate | Rule | Enforcement & Test |
 | --- | --- | --- |
 | `review` | Clarify Deliverable, Scope/non-goals, Definition of Done, and Stop boundary before mutating state | `.agents/protocol.md` § "Work Lifecycle" |
-| `verify+review` | Shared state syncs with GitHub (`gh`/API) or Gitea (`tea`/API v1) and git worktrees, cached in gitignored `.ateam/state.json` | `internal/state/forge_test.go` (`TestForgeGitHubAndGitea`); `internal/state/state_test.go` |
+| `verify+review` | Shared state syncs with GitHub (`gh`/API) or Gitea (API v1) and git worktrees, cached in gitignored `.ateam/state.json` | `internal/state/forge_test.go` (`TestForgeGitHubAndGitea`); `internal/state/state_test.go` |
 | `review` | A setting a team commits lives in `.agents/ateam.json` (`merge_method`, `default_branch`, `commit_statuses`, `forges`, `ateam_version`; `ateam doctor --check` validates it) unless it can weaken a merge gate, which stays in `.agents/review-policy.json` or gate-protected workflow env; `ATEAM_*` env vars carry only per-machine, per-session, secret or test values, or a documented override, and `.ateam/` is runtime cache only | `state.LoadSettings`; `bootstrap.CheckParity`; `docs/adoption.md` § Team settings |
 | `verify` | OpenSpec changes/specs validate via `spec:check`, and `Hold:` / caveats (`HALT`, `RED`, `BLOCKED`, `WONTDO`, `OPEN-Q`) are parsed by `spec:queue` | `internal/state/openspec_test.go` (`TestOpenSpecQueueAndCheck`) |
 | `review` | Non-trivial work's OpenSpec `proposal.md` stays one page with `## Decisions you are making by approving` and an `Approved-by:` line filled only from the owner's own words at the digest `spec:queue` prints; its first task holds `Hold: OPEN-Q proposal awaits owner approval` until then (protocol § 2 step 1) | `internal/state/openspec_test.go` (`TestProposalApprovedByHeader`, `TestOpenQApprovalHoldKeepsChangeOpen`, `TestProposalLengthWarning`), `internal/state/approval_test.go` (`TestCheckOpenSpecApprovalStates`, `TestCheckOpenSpecSpecDeltaApproval`, `TestApproveEdits`); review |

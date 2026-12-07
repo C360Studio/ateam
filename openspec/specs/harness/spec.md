@@ -146,7 +146,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Dual-forge GitHub and Gitea state sync
 
-`ateam` SHALL support both GitHub (`gh` CLI and REST API) and Gitea (`tea` CLI and `/api/v1` REST API) for listing issues, pull requests, and bootstrapping standard workflow labels (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`).
+`ateam` SHALL support both GitHub (`gh` CLI and REST API) and Gitea (`/api/v1` REST API) for listing issues, pull requests, and bootstrapping standard workflow labels (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`).
 
 #### Scenario: Gitea API sync
 
@@ -185,6 +185,11 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** a sync returns a card that carries no decision summary while the cached card with the same ID carries one
 - **THEN** reconciliation SHALL keep the cached summary only when the sync could not have read it: the returned card is an open issue whose comments the sync did not fully read (`comments_unread`), or a closed issue (closed issues are listed without comments)
 - **AND** otherwise it SHALL keep only the `resolved -> <column>` marker reconciliation writes when a card leaves `needs-decision`, and not even that once the returned card is in `needs-decision` again, so `ateam state queue-check` stops reporting Q3 after the decision line is removed or the label is re-added
+
+#### Scenario: Gitea without a target does not call tea
+
+- **WHEN** the forge is Gitea and neither the git remote nor saved forge settings name a base URL, owner and repository
+- **THEN** synchronization SHALL return an error naming `GITEA_URL`, a Gitea remote or saved forge settings, without running the `tea` CLI, and pickup SHALL fall back to the cache
 
 ### Requirement: Forge token roles
 
@@ -476,6 +481,7 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
 - **THEN** the unit tests fail, naming the path and its row
 - **AND** they also fail when the index names no test file at all
+- **AND** they fail, naming the function and its row, when the column names a backticked `Test`, `Fuzz` or `Example` function that no `_test.go` file declares in the directory of the path named before it in the same cell, or that has no path before it in that cell
 - **AND** `ateam doctor` and the index `ateam init` writes are unchanged
 
 ### Requirement: Board state and authenticated API access
@@ -1799,6 +1805,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Generated instructions name no other task target
 - **WHEN** `ateam init` writes its files into an empty repository
 - **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
+
+#### Scenario: Generated instructions name no script init does not ship
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `scripts/` path other than `scripts/gate-files.sh`, whose every mention is conditional on the script existing, and the generated `merge:check+review` rows cite `ateam review gate`
 
 ### Requirement: Recorded decision lines
 
