@@ -1,5 +1,6 @@
 # Proposal: rules-index-names-680
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:42e50496fa10
 
 ## Decisions you are making by approving
 
