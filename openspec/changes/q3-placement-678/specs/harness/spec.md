@@ -2,7 +2,7 @@
 
 ### Requirement: Recorded decision lines
 
-An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`, skipping placement records, else the newest one. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. Q3 SHALL NOT report a placement record. Queue-check and the session summary SHALL read it.
+An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`, skipping placement-only records, else the newest placement-only record, stored whole. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. Q3 SHALL NOT report a placement-only record.
 
 #### Scenario: A dated owner ruling is recorded
 
@@ -24,7 +24,7 @@ An issue's recorded decision SHALL be the first matching line of its newest comm
 - **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-03 (recorded by claude on the owner's approval): placed in v0.4.17 Cleanup.`
 - **THEN** that line is the issue's recorded decision and the session-start summary lists it
 - **AND** `ateam state queue-check` does not report the issue as decided
-- **AND** a line is a placement record when its text after its first `:`, trimmed of whitespace, `*` and `_`, starts, ignoring case, with `placed in`, `placed on`, `placed at` or `scheduled in`, and it contains the first word of the issue's milestone title as a whole word
+- **AND** a line is a placement record when its text after its first `:`, trimmed of whitespace, `*` and `_`, starts, ignoring case, with `placed in`, `placed on`, `placed at` or `scheduled in`, and it contains the first word of the issue's milestone title as a whole word; it is placement-only when it has no `Decision:` or `Ruling:` after that first `:`
 
 #### Scenario: A substantive ruling wins over a newer placement
 
@@ -34,8 +34,20 @@ An issue's recorded decision SHALL be the first matching line of its newest comm
 #### Scenario: A ruling on the placement line wins
 
 - **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.`
-- **THEN** `Ruling: keep the cap.` is the issue's recorded decision and `ateam state queue-check` reports the issue as decided
-- **AND** a placement record carrying `Decision:` or `Ruling:` after its first `:` is classified on its full text and recorded from that marker
+- **THEN** the entire line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.` is the recorded decision and queue-check reports the issue as decided
+- **AND** the session summary and the Q3 message display `Ruling: keep the cap.`
+- **AND** an accompanying marker is authoritative even if its own text matches placement syntax; display starts at that marker before the 120-character display limit, without changing the stored value or its classification
+
+#### Scenario: A standalone marker line with placement syntax is a placement
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **THEN** that line is the recorded decision and queue-check does not report the issue as decided
+
+#### Scenario: A combined line wins over an older ruling and is kept whole
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has an older comment `Ruling: proceed with the work` and a newer comment `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **THEN** the newer line, whole, is the recorded decision, queue-check reports the issue as decided, and the summary and the Q3 message display `Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **AND** a combined placement-and-ruling line is stored whole and classified before any display transformation
 
 #### Scenario: A placement word without the issue's milestone is a ruling
 

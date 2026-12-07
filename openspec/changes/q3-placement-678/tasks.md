@@ -3,6 +3,7 @@
 ## 1. Approval
 
 - [x] 1.1 Owner approves the proposal.
+- [ ] 1.2 Owner (or a judge) approves the D3 amendment (judge ruling https://github.com/C360Studio/ateam/pull/699#issuecomment-7488099119) at its new digest. Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
@@ -24,6 +25,10 @@ Evidence (2026-12-07, claude opus medium): `go test ./internal/state -run 'Decis
 ## 2R3. Review round 3 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/699#issuecomment-7487567648; judge ruling https://github.com/C360Studio/ateam/pull/699#issuecomment-7487643013)
 
 - [x] 2R3.1 An explicit `Decision:`/`Ruling:` marker on a placement line stays a ruling, recorded from the marker, in extraction and Q3, with no reclassification of its suffix (premise: `internal/state/forge.go:863-870` re-ran `placementOnly` on the suffix, so `Ruling: placed on hold until v0.4.17 gate fixes land.` was demoted and an older `Ruling: proceed with the work` won). `placementRecord` never reads a line starting with an explicit marker as a placement, which is how a marker ruling is stored, so Q3 classifies it as extraction did; extraction returns the marker text directly again, still uncut. Accept: `TestExplicitMarkerStaysRuling`, both spellings, the judge's single-comment and older-proceed histories through Gitea comments, GitHub JSON comments and the issue body: the decision is the literal marker text and Q3 reports it; `TestPlacementRecord` gains `Ruling: placed on hold until v0.4.17 gate fixes land.` and `**Decision:** placed in v0.4.17 Cleanup` as non-placements; the round-2 oracle in `TestDecisionClassifiedWhole` that expected no Q3 for a marker ruling is corrected to expect it. Mutation removing the marker guard -> `detection` (TestExplicitMarkerStaysRuling, TestPlacementRecord); the round-2 `forge.go` at `f699680` as the mutant -> `detection` (TestExplicitMarkerStaysRuling).
+
+## 2R4. Review round 4 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/699#issuecomment-7487929908; rulings https://github.com/C360Studio/ateam/pull/699#issuecomment-7488003507 and https://github.com/C360Studio/ateam/pull/699#issuecomment-7488099119)
+
+- [ ] 2R4.1 D3 amended: remove the leading-marker exception in `placementRecord` (premise: `internal/state/forge.go:921-925` makes a standalone `Ruling: placed in v0.4.17 Cleanup.` substantive, against D2); the marker branch of `extractDecisionSummary` (premise: `forge.go:867` returns `line[marker:]`) returns the whole line; the session summary (`state.go:3361`) and the Q3 message (`queuecheck.go:243`) display a combined line from its marker (`placementRecord` gives the offset), then `cutDecision`. Accept, literal expected values: standalone `Ruling: placed on hold until v0.4.17 gate fixes land.` and `Decision: placed on hold …` through Gitea comments, GitHub JSON comments and the issue body are recorded whole and give no Q3 finding; the combined line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: placed on hold until v0.4.17 gate fixes land.` (and its `Decision:` spelling), alone and after an older `Ruling: proceed with the work`, is stored whole, gives Q3, and the summary and Q3 message show `Ruling: placed on hold until v0.4.17 gate fixes land.`; a combined line whose marker starts past character 120 is stored whole and displayed from its marker; the round-1 and round-2 truncation tests keep passing with their stored values whole. `TestPlacementRecord` drops the two marker-led non-placement cases in favour of placement-only expectations. Mutations: restoring the guard, restoring `line[marker:]` storage, and dropping marker-first display each give `detection`. `task verify` and `ateam doctor --check` green.
 
 ## 3. Close
 
