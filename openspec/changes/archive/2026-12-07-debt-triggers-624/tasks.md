@@ -25,4 +25,4 @@ Evidence at `609aa71` (implementer: claude (opus, medium)):
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, then wait for the coordinator's message to release the PR; ask the owner for `gate-change-approved` at the live head last.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, then wait for the coordinator's message to release the PR; ask the owner for `gate-change-approved` at the live head last.
