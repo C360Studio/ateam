@@ -476,6 +476,7 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
 - **THEN** the unit tests fail, naming the path and its row
 - **AND** they also fail when the index names no test file at all
+- **AND** they fail, naming the function and its row, when the column names a backticked `Test`, `Fuzz` or `Example` function that no `_test.go` file declares in the directory of the path named before it in the same cell, or that has no path before it in that cell
 - **AND** `ateam doctor` and the index `ateam init` writes are unchanged
 
 ### Requirement: Board state and authenticated API access
@@ -1799,6 +1800,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Generated instructions name no other task target
 - **WHEN** `ateam init` writes its files into an empty repository
 - **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
+
+#### Scenario: Generated instructions name no script init does not ship
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `scripts/` path other than `scripts/gate-files.sh`, whose every mention is conditional on the script existing, and the generated `merge:check+review` rows cite `ateam review gate`
 
 ### Requirement: Recorded decision lines
 
