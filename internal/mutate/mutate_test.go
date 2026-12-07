@@ -3,6 +3,7 @@ package mutate
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -266,5 +267,110 @@ func TestClampMax(t *testing.T) {
 	afterBytes, _ := os.ReadFile(target)
 	if !bytes.Equal(origBytes, afterBytes) {
 		t.Fatal("target file in repository was modified during mutation check")
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
+func TestDiffChangedLines(t *testing.T) {
+	// Original lines, 1-based: 1 a, 2 b, 3 c, 4 d, 5 e, 6 f, 7 g, 8 h, 9 i
+	// (a trailing newline adds line 10, the empty string after it).
+	orig := "a\nb\nc\nd\ne\nf\ng\nh\ni\n"
+	cases := []struct {
+		name   string
+		orig   string
+		mutant string
+		want   []int
+	}{
+		{"replace one line", orig, "a\nb\nC\nd\ne\nf\ng\nh\ni\n", []int{3}},
+		{"two separated in-place edits", orig, "a\nb\nC\nd\ne\nf\ng\nh\nI\n", []int{3, 9}},
+		{"insert at start", orig, "z\na\nb\nc\nd\ne\nf\ng\nh\ni\n", []int{1}},
+		{"insert in the middle", orig, "a\nb\nc\nz\nd\ne\nf\ng\nh\ni\n", []int{4}},
+		{"append after the last line", orig, "a\nb\nc\nd\ne\nf\ng\nh\ni\nz\n", []int{10}},
+		{"append without trailing newline", "a\nb", "a\nb\nz", []int{2}},
+		{"delete one line", orig, "a\nb\nc\ne\nf\ng\nh\ni\n", []int{4}},
+		{"delete two lines", orig, "a\nb\nc\nf\ng\nh\ni\n", []int{4, 5}},
+		// The insertion point inside identical lines is ambiguous; the common
+		// prefix takes the whole run, so the line below the run stands in.
+		{"insert inside a run of identical lines", "a\nx\nx\nb\n", "a\nx\nx\nx\nb\n", []int{4}},
+		{"replace one line and insert another", orig, "a\nB\nc\nd\nz\ne\nf\ng\nh\ni\n", []int{2, 3, 4}},
+	}
+	for _, tc := range cases {
+		got := diffChangedLines([]byte(tc.orig), []byte(tc.mutant))
+		want := make(map[int]bool, len(tc.want))
+		for _, ln := range tc.want {
+			want[ln] = true
+		}
+		if len(got) != len(want) {
+			t.Errorf("%s: changed lines = %v, want %v", tc.name, got, tc.want)
+			continue
+		}
+		for ln := range want {
+			if !got[ln] {
+				t.Errorf("%s: changed lines = %v, want %v", tc.name, got, tc.want)
+				break
+			}
+		}
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
+func TestRunReachUsesChangedLines(t *testing.T) {
+	repo := t.TempDir()
+	mustWrite(t, filepath.Join(repo, "go.mod"), "module example.com/reach\n\ngo 1.24\n")
+	src := `package reach
+
+func DeadAbove(x int) int {
+	return x + 1
+}
+
+func Live(n int) int {
+	return n * 2
+}
+
+func DeadBelow(x int) int {
+	return x - 1
+}
+`
+	mustWrite(t, filepath.Join(repo, "reach.go"), src)
+	mustWrite(t, filepath.Join(repo, "reach_test.go"), `package reach
+
+import "testing"
+
+func TestLive(t *testing.T) {
+	if got := Live(2); got != 4 {
+		t.Fatalf("want doubled 4, got %d", got)
+	}
+}
+`)
+	outsideDir := t.TempDir()
+	cases := []struct {
+		name   string
+		mutant string
+		want   Outcome
+	}{
+		// Inserting a line shifts every later line; only the insertion counts.
+		{"insert into the unreached function above", strings.Replace(src, "\treturn x + 1\n", "\tx++\n\treturn x + 1\n", 1), OutcomeInvalid},
+		// Equal line counts: the reached function between the edits is unchanged.
+		{"in-place edits on either side of the reached function", strings.Replace(strings.Replace(src, "return x + 1", "return x + 2", 1), "return x - 1", "return x - 2", 1), OutcomeInvalid},
+		// Assertion activation: the fixture does report reach (2*2 == 2+2).
+		{"reached wrong change in Live", strings.Replace(src, "return n * 2", "return n + 2", 1), OutcomeSurvivor},
+	}
+	for i, tc := range cases {
+		mutant := filepath.Join(outsideDir, fmt.Sprintf("mutant%d.go", i))
+		mustWrite(t, mutant, tc.mutant)
+		var out, errBuf bytes.Buffer
+		rep, code := Run(context.Background(), repo, Options{
+			Pkg:        ".",
+			Test:       "TestLive",
+			File:       "reach.go",
+			Mutant:     mutant,
+			ExpectText: []string{"want doubled 4"},
+			Runs:       1,
+			Timeout:    30 * time.Second,
+			Seed:       1,
+		}, &out, &errBuf)
+		if code != 1 || rep.Verdict != tc.want {
+			t.Errorf("%s: got code=%d verdict=%s reason=%s, want %s", tc.name, code, rep.Verdict, rep.Reason, tc.want)
+		}
 	}
 }

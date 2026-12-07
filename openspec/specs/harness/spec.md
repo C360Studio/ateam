@@ -282,6 +282,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** `ateam mutate` runs against a non-test `.go` file and an out-of-tree mutant that causes the named test to fail with the expected assertion
 - **THEN** it prints `verdict: detection`, leaves the target file's SHA-256 unchanged, and exits with status 0
 
+#### Scenario: Reach is judged on the changed lines only
+
+- **WHEN** the named test passes in every mutant run and the mutant inserts or deletes lines in a function the test never runs, above code the test does run
+- **THEN** only the original lines between the common leading and trailing lines of the two files count as changed, or the original line just below the insertion when the mutant only inserts, so the verdict is `invalid`, not `survivor`
+- **AND** when the mutant has as many lines as the original, each line counts as changed only where it differs at the same position, so in-place edits in unreached functions on either side of a reached one still give `invalid`
+
 ### Requirement: Durable shared state and five-field handoff
 
 State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve corrupt cache bytes on refresh failure, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
@@ -464,7 +470,7 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 
 ### Requirement: Board state and authenticated API access
 
-The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
+The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, and filter by text, agent, forge, and column.
 
 #### Scenario: Repository and dashboard behavior
 
