@@ -10,7 +10,8 @@
 - [x] 2.2 `InitResult` gains `Warnings`; `ateam init` prints each on stderr as `ateam init: warning: <text>` and exits 0 with stdout JSON unchanged (premise: `cmd/ateam/main.go:651-664` prints only `written`, `backed_up`, `next_steps`). Accept: an `InitRepo` test over a symlinked `.gitignore` returns the warning and no error.
 - [x] 2.3 Mutation: drop the symlink branch so the write goes through; expect `detection` via `task mutate:check`. Generated checks: not used; the decision is one branch over the file kind (regular, link, dangling link, missing) and the examples cover each.
   Evidence (`ateam mutate`, overlay), all `detection` against `TestEnsureGitignoreNeverWritesThroughSymlink`: `if link` → `if false && link` fails with `want its bytes unchanged` (live link) and with `dangling link's target was created`; `if len(add) == 0` → `if false && …` fails with `want none` (link with every entry). Oracles are literal target bytes and literal warning lines.
-- [ ] 2.4 Spec delta written; `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: this change will touch none (`internal/bootstrap/`, `cmd/ateam/main.go`, `openspec/` only).
+- [x] 2.4 Spec delta written; `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: this change will touch none (`internal/bootstrap/`, `cmd/ateam/main.go`, `openspec/` only).
+  Evidence at `5621731`: `task verify` exit 0 (after `npm ci` in `ui/`); `ateam doctor --check` exit 0. The spec delta is applied to `openspec/specs/harness/spec.md` at archive (task 3.1).
 
 ## 3. Close
 
