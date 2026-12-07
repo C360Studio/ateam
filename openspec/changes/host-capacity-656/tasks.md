@@ -12,7 +12,8 @@
 - [x] 2.4 One sentence in `.agents/contracts/coordinator.md` (premise: `coordinator.md:5`) and a paragraph in `docs/hosts.md` on the overrides. Accept: wording matches the skill.
 - [x] 2.5 Template test in `internal/bootstrap/coordinator_test.go` citing `// spec: openspec/specs/harness/spec.md#Requirement: Coordinator host capacity`. Accept: passes; `task mutate:check` on the embedded skill text records `detection` for removing the hold rule, the reserved helper slot and the keep-reviewer-awaiting-fixes rule; the test cites each scenario's phrases (all-developers-waiting deadlock, `REQUEST CHANGES` -> fixes -> same-session re-review).
   Evidence: test `TestInitShipsHostCapacityCheck` (`internal/bootstrap/coordinator_test.go`); `TestInitShipsReviewOnGreenChecks` phrase updated for the § 3 edit. SKILL.md is embedded with `go:embed`, so mutation used the protocol's non-Go method (`cp` backup, SHA-256 d6953061… before and after, matching): M1 hold rule replaced by "dropped" → `detection`; M2 reserved helper slot removed → `detection`; M3 REQUEST CHANGES reviewer closed after any record → `detection`; each failed at the expected `lacks` assertion and the restored file passes. Generated checks: not applicable, shipped instruction text only (no parser, loop or state logic in Go).
-- [ ] 2.6 `task verify`, `ateam doctor --check` green; evidence recorded here, with `scripts/gate-files.sh` output.
+- [x] 2.6 `task verify`, `ateam doctor --check` green; evidence recorded here, with `scripts/gate-files.sh` output.
+  Evidence at 098f372: `task verify` exit 0 on a clean tree (after `npm ci` in `ui/`); `ateam doctor --check` exit 0 with a binary built from this tree (warnings only: hook latency 16.6 ms over the 10 ms target, stale MCP processes, an unranked codex model in the user's `~/.codex/config.toml`). Gate files: none in the plan; `scripts/gate-files.sh` output is in the ready handoff.
 
 ## 3. Close
 
