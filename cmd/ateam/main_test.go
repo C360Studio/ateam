@@ -288,6 +288,42 @@ func TestInitFailureReportsBackups(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
+func TestInitRejectsPositionalPath(t *testing.T) {
+	// `ateam init <dir>` once bootstrapped the current directory and ignored <dir> (#679).
+	for _, tc := range []struct {
+		name string
+		args func(target string) []string
+	}{
+		{"path only", func(target string) []string { return []string{target} }},
+		{"flag then path", func(target string) []string { return []string{"-force", target} }},
+		{"dir then extra", func(target string) []string { return []string{"-dir", target, "extra"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, target := t.TempDir(), t.TempDir()
+			args := tc.args(target)
+			var code int
+			var stdout string
+			_, stderr := captureStderr(t, func() int {
+				code, stdout = captureStdout(t, func() int { return runInit(root, args) })
+				return code
+			})
+			if code != 2 || !strings.Contains(stderr, "ateam init: unexpected argument") || !strings.Contains(stderr, "use --dir <path>") {
+				t.Fatalf("runInit(%q) = %d, stderr %q; want 2 and an unexpected-argument usage error", args, code, stderr)
+			}
+			if stdout != "" {
+				t.Fatalf("runInit(%q) printed %q, want nothing", args, stdout)
+			}
+			for _, dir := range []string{root, target} {
+				entries, err := os.ReadDir(dir)
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("runInit(%q) left %d entries in %s (err %v), want none", args, len(entries), dir, err)
+				}
+			}
+		})
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Agent initialization and configuration parity
 func TestInitNextStepsCodexTrustInMainCheckout(t *testing.T) {
 	// Codex keys a linked worktree's hook approval to its main checkout (#529), so init must not ask for one per worktree (#617).
 	root := t.TempDir()

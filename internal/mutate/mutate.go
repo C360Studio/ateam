@@ -480,29 +480,43 @@ func checkReach(orig, mutant []byte, relTarget, coverPath string) (bool, error) 
 	return false, nil
 }
 
+// diffChangedLines returns the original-file line numbers (1-based) a
+// mutant changes, since reach is read from the unchanged file's coverage.
+// Equal line counts compare by position, so separated in-place edits mark
+// only their own lines. Otherwise the common leading and trailing lines are
+// skipped and the original lines between them are marked; a pure insertion
+// marks the original line just below it (the last line when appended).
 func diffChangedLines(orig, mutant []byte) map[int]bool {
 	origLines := strings.Split(string(orig), "\n")
 	mutLines := strings.Split(string(mutant), "\n")
 	changed := make(map[int]bool)
-	maxLen := len(origLines)
-	if len(mutLines) > maxLen {
-		maxLen = len(mutLines)
-	}
-	for i := 0; i < maxLen; i++ {
-		var a, b string
-		if i < len(origLines) {
-			a = origLines[i]
-		}
-		if i < len(mutLines) {
-			b = mutLines[i]
-		}
-		if a != b {
-			lineNo := i + 1
-			if lineNo > len(origLines) && len(origLines) > 0 {
-				lineNo = len(origLines)
+	if len(origLines) == len(mutLines) {
+		for i := range origLines {
+			if origLines[i] != mutLines[i] {
+				changed[i+1] = true
 			}
-			changed[lineNo] = true
 		}
+		return changed
+	}
+	// shortcut: one bounding range, not a full diff, so separated edits in a mutant that also adds or removes lines mark the unchanged lines between them; upgrade to a line diff if such mutants show false survivors.
+	shorter := min(len(origLines), len(mutLines))
+	prefix := 0
+	for prefix < shorter && origLines[prefix] == mutLines[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < shorter-prefix && origLines[len(origLines)-1-suffix] == mutLines[len(mutLines)-1-suffix] {
+		suffix++
+	}
+	last := len(origLines) - suffix // original lines prefix+1..last differ
+	if last <= prefix {
+		// Pure insertion: stand in with the original line below it.
+		last = min(prefix+1, len(origLines))
+		changed[last] = true
+		return changed
+	}
+	for ln := prefix + 1; ln <= last; ln++ {
+		changed[ln] = true
 	}
 	return changed
 }
