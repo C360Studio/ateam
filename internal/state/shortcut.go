@@ -18,9 +18,11 @@ type ShortcutItem struct {
 	Raw            string `json:"raw"`
 }
 
-// shortcutPattern accepts `//`, rustdoc `///` and `//!` (optionally followed by a nested `//`), `#`, and `--` (#396).
-var shortcutPattern = regexp.MustCompile(`(?i)^\s*(?://[/!]?(?:\s*//)?|#|--)\s*shortcut:\s*(.+)$`)
+// shortcutPattern accepts `//`, rustdoc `///` and `//!` (optionally followed by a nested `//`), and `#` (#396): the
+// comment markers of the scanned extensions. No scanned extension comments with `--`, so it is not a marker (#623 D9).
+var shortcutPattern = regexp.MustCompile(`(?i)^\s*(?://[/!]?(?:\s*//)?|#)\s*shortcut:\s*(.+)$`)
 
+// skippedDirs are dependency, output and tool directories, skipped at any depth.
 var skippedDirs = map[string]bool{
 	".git":              true,
 	".ateam":            true,
@@ -32,20 +34,25 @@ var skippedDirs = map[string]bool{
 	".enjoy-logs":       true,
 	".svelte-kit":       true,
 	"node_modules":      true,
-	"vendor":            true,
 	"dist":              true,
-	"build":             true,
-	"bin":               true,
 	"coverage":          true,
 	"playwright-report": true,
 	"test-results":      true,
 	"openspec":          true,
-	"docs":              true,
 	"testdata":          true,
-	"benchmarks":        true,
 	"target":            true,
 	".venv":             true,
 	"__pycache__":       true,
+}
+
+// rootSkippedDirs are generic names skipped only directly under the scan root, so internal/build/ or a Rust
+// crate's src/bin/ is still scanned (#471).
+var rootSkippedDirs = map[string]bool{
+	"vendor":     true,
+	"build":      true,
+	"bin":        true,
+	"docs":       true,
+	"benchmarks": true,
 }
 
 var sourceExts = map[string]bool{
@@ -63,12 +70,13 @@ var sourceExts = map[string]bool{
 // ScanShortcuts walks root and extracts all // shortcut: <limit>, <when to upgrade> comments.
 func ScanShortcuts(root string) ([]ShortcutItem, error) {
 	var items []ShortcutItem
+	cleanRoot := filepath.Clean(root)
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
-			if skippedDirs[d.Name()] {
+			if skippedDirs[d.Name()] || (rootSkippedDirs[d.Name()] && filepath.Dir(path) == cleanRoot) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -84,10 +92,9 @@ func ScanShortcuts(root string) ([]ShortcutItem, error) {
 			rel = path
 		}
 		rel = filepath.ToSlash(rel)
-		found, err := scanFileShortcuts(path, rel)
-		if err == nil {
-			items = append(items, found...)
-		}
+		// A file that fails mid-scan still reports the shortcuts found before the failure (#471).
+		found, _ := scanFileShortcuts(path, rel)
+		items = append(items, found...)
 		return nil
 	})
 	return items, err
@@ -104,6 +111,9 @@ func scanFileShortcuts(absPath, relPath string) ([]ShortcutItem, error) {
 
 	var out []ShortcutItem
 	scanner := bufio.NewScanner(bytes.NewReader(data))
+	// The whole file is in memory, so no line can exceed it; the default 64 KB limit dropped every shortcut in a file
+	// with a longer line (#471).
+	scanner.Buffer(make([]byte, 0, 64*1024), len(data)+1)
 	lineNo := 0
 	for scanner.Scan() {
 		lineNo++

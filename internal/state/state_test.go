@@ -103,6 +103,25 @@ func compute() int {
 	}
 }
 
+// TestScanShortcutsDashIsNotAMarker: no scanned extension comments with `--`, so a `-- shortcut:` line (a shell
+// long option, a YAML list item) is not a shortcut, while the `#` form beside it is (#623 D9).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsDashIsNotAMarker(t *testing.T) {
+	dir := t.TempDir()
+	src := "#!/bin/sh\n-- shortcut: not a comment, never\n# shortcut: a real one, when it matters\n"
+	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Line != 3 || items[0].Limit != "a real one" {
+		t.Fatalf("items = %+v, want only the # shortcut on line 3", items)
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
 func TestScanShortcutsAnyCaseAndSkipsTestArtifacts(t *testing.T) {
 	dir := t.TempDir()
@@ -166,6 +185,60 @@ func TestScanShortcutsRustPythonAndNestedBuildDirs(t *testing.T) {
 		if got[f] != limit {
 			t.Errorf("%s: limit %q, want %q (all: %+v)", f, got[f], limit, items)
 		}
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsAfterLongLine(t *testing.T) {
+	// Wrong behavior: a line over bufio.Scanner's 64 KB default fails the scan and the file's shortcuts vanish (#471).
+	dir := t.TempDir()
+	body := "// shortcut: before the long line, kept\n" +
+		"var blob = \"" + strings.Repeat("x", 70*1024) + "\"\n" +
+		"// shortcut: after the long line, kept too\n"
+	if err := os.WriteFile(filepath.Join(dir, "gen.go"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatalf("ScanShortcuts: %v", err)
+	}
+	if len(items) != 2 || items[0].Line != 1 || items[1].Line != 3 || items[1].Limit != "after the long line" {
+		t.Fatalf("got %+v, want shortcuts at lines 1 and 3 of gen.go", items)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsGenericDirsSkippedOnlyAtRoot(t *testing.T) {
+	// Wrong behavior: build, bin, docs, vendor or benchmarks skipped at any depth, hiding internal/build/ or
+	// src/bin/ (#471); or skipped nowhere, scanning the root's output and vendored code.
+	dir := t.TempDir()
+	nested := []string{"internal/build/b.go", "crate/src/bin/main.rs", "pkg/docs/gen.sh", "pkg/vendor/v.go", "pkg/benchmarks/x.py"}
+	skipped := []string{"build/b.go", "bin/run.sh", "docs/gen.sh", "vendor/v.go", "benchmarks/x.py",
+		"pkg/target/out.rs", "ui/node_modules/m.js", "internal/web/dist/app.js"}
+	for _, name := range append(append([]string{}, nested...), skipped...) {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("# shortcut: "+name+", upgrade later\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatalf("ScanShortcuts: %v", err)
+	}
+	got := map[string]bool{}
+	for _, it := range items {
+		got[it.File] = true
+	}
+	for _, name := range nested {
+		if !got[name] {
+			t.Errorf("%s not reported (all: %+v)", name, items)
+		}
+	}
+	if len(got) != len(nested) {
+		t.Errorf("got %d files, want only the %d nested ones (all: %+v)", len(got), len(nested), items)
 	}
 }
 
@@ -314,20 +387,18 @@ func TestConcurrentUpdateAndCorruptCachePreservation(t *testing.T) {
 		t.Fatalf("LastHandoff lost after concurrent Update: %+v", st.LastHandoff)
 	}
 
-	// Probe 3: Malformed cache must not be overwritten by Refresh.
+	// Probe 3: Refresh over a malformed cache keeps its exact bytes in a side copy before replacing it (#621).
 	corruptRaw := []byte(`{"mode":"ultra","last_handoff":{"goal":"partialcorrupt`)
 	if err := os.WriteFile(CacheFilePath(dir), corruptRaw, 0o644); err != nil {
 		t.Fatalf("write corrupt cache: %v", err)
 	}
-	if _, err := Refresh(context.Background(), dir, false); err == nil {
-		t.Fatal("expected Refresh to fail on malformed state.json, got nil")
+	if _, err := Refresh(context.Background(), dir, false); err != nil {
+		t.Fatalf("Refresh over a malformed cache: %v", err)
 	}
-	afterBytes, err := os.ReadFile(CacheFilePath(dir))
-	if err != nil {
-		t.Fatalf("read cache after failed Refresh: %v", err)
-	}
-	if string(afterBytes) != string(corruptRaw) {
-		t.Fatalf("Refresh overwrote corrupt cache: got %q, want %q", string(afterBytes), string(corruptRaw))
+	// sha256 of corruptRaw, computed with shasum -a 256: 12-hex prefix below.
+	saved, err := os.ReadFile(CacheFilePath(dir) + ".corrupt-" + corruptRawSHA12)
+	if err != nil || string(saved) != string(corruptRaw) {
+		t.Fatalf("side copy = %q, %v; want the exact corrupt bytes", saved, err)
 	}
 }
 
