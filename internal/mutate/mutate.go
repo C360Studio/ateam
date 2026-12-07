@@ -488,7 +488,7 @@ func diffChangedLines(orig, mutant []byte) map[int]bool {
 		}
 		return changed
 	}
-	// shortcut: one bounding range, not a full diff, so separated edits in a mutant that also adds or removes lines mark the unchanged lines between them; upgrade to a line diff if such mutants show false survivors.
+	// shortcut: one bounding range and not a full diff (separated edits in a mutant that also adds or removes lines mark the unchanged lines between them), upgrade to a line diff if such mutants show false survivors.
 	shorter := min(len(origLines), len(mutLines))
 	prefix := 0
 	for prefix < shorter && origLines[prefix] == mutLines[prefix] {
