@@ -1,5 +1,6 @@
 # Proposal: init-gitignore-symlink-671
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:ca564fff3af7
 
 ## Track
 
