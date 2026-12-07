@@ -1865,7 +1865,7 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 
 ### Requirement: Recorded decision lines
 
-An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. `ateam state queue-check` and the session-start summary SHALL read it.
+An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`, skipping placement-only records, else the newest placement-only record, stored whole. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. Q3 SHALL NOT report a placement-only record.
 
 #### Scenario: A dated owner ruling is recorded
 
@@ -1881,6 +1881,41 @@ An issue's recorded decision SHALL be the first matching line of its newest comm
 
 - **WHEN** an issue comment has the line `Decision: use Gitea v1 issues`
 - **THEN** that line is the issue's recorded decision
+
+#### Scenario: A placement record is recorded but does not resolve Q3
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-03 (recorded by claude on the owner's approval): placed in v0.4.17 Cleanup.`
+- **THEN** that line is the issue's recorded decision and the session-start summary lists it
+- **AND** `ateam state queue-check` does not report the issue as decided
+- **AND** a line is a placement record when its text after its first `:`, trimmed of whitespace, `*` and `_`, starts, ignoring case, with `placed in`, `placed on`, `placed at` or `scheduled in`, and it contains the first word of the issue's milestone title as a whole word; it is placement-only when it has no `Decision:` or `Ruling:` after that first `:`
+
+#### Scenario: A substantive ruling wins over a newer placement
+
+- **WHEN** an issue's newest comment is a placement record and an older comment, or a later line of the same comment, has `Ruling: keep the cap`, and every line of each comment is scanned
+- **THEN** `Ruling: keep the cap` is the issue's recorded decision and `ateam state queue-check` reports a `status:needs-decision` issue as decided
+
+#### Scenario: A ruling on the placement line wins
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.`
+- **THEN** the entire line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.` is the recorded decision and queue-check reports the issue as decided
+- **AND** the session summary and the Q3 message display `Ruling: keep the cap.`
+- **AND** an accompanying marker is authoritative even if its own text matches placement syntax; display starts at that marker before the 120-character display limit, without changing the stored value or its classification
+
+#### Scenario: A standalone marker line with placement syntax is a placement
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **THEN** that line is the recorded decision and queue-check does not report the issue as decided
+
+#### Scenario: A combined line wins over an older ruling and is kept whole
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has an older comment `Ruling: proceed with the work` and a newer comment `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **THEN** the newer line, whole, is the recorded decision, queue-check reports the issue as decided, and the summary and the Q3 message display `Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **AND** a combined placement-and-ruling line is stored whole and classified before any display transformation
+
+#### Scenario: A placement word without the issue's milestone is a ruling
+
+- **WHEN** an issue in milestone `v0.4.17 Cleanup` has the comment line `Ruling: placed on hold until the gate lands`
+- **THEN** that line is a substantive recorded decision
 
 ### Requirement: Gate reads retry transient forge failures
 
@@ -2243,3 +2278,25 @@ The approval digest SHALL cover each `specs/<capability>/spec.md` under the chan
 
 - **WHEN** the owner approves from the board a change with spec deltas and one of them differs at the branch head from what the board showed, or moves before the write
 - **THEN** the endpoint returns 409 and writes nothing
+
+### Requirement: Command-line help and doctor exit status
+
+Every `ateam` command and subcommand SHALL print its usage and exit 0 on `-h`, `--help` or `help`, with no other effect, and usage SHALL name every command and `state` subcommand. `ateam doctor` SHALL exit 1 on a violation only with `--check`. `ateam review gate` SHALL read `--awaiting` in any position and exit 2 with usage on extra arguments, before any forge call.
+
+#### Scenario: Help on a subcommand
+
+- **WHEN** `ateam review --help`, `ateam review gate --help`, `ateam task --help`, `ateam mcp --help`, `ateam mutate --help`, `ateam doctor --help` or `ateam state sync --help` runs
+- **THEN** it prints usage naming that command's subcommands or flags and exits 0
+- **AND** no forge is contacted, no task runs, and no MCP server starts
+
+#### Scenario: Doctor without and with check
+
+- **WHEN** `ateam doctor` runs in a repository whose report has a violation
+- **THEN** it prints the report with `"passed": false` and exits 0
+- **AND WHEN** `ateam doctor --check` runs there, it prints the same report and exits 1
+
+#### Scenario: Merge check arguments
+
+- **WHEN** `ateam review gate 7 --awaiting` runs
+- **THEN** it judges pull request 7 as the `--awaiting` probe, as `ateam review gate --awaiting 7` does
+- **AND** `ateam review gate 7 8` and `ateam review gate --bogus 7` exit 2 with usage and contact no forge

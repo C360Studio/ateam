@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/c360studio/ateam/internal/review"
 	"github.com/c360studio/ateam/internal/testspec"
@@ -823,7 +824,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		Agent:     inferAgentFromBranch(branch),
 		Branch:    branch,
 		Milestone: ms,
-		Decision:  extractDecisionSummary(it, labels),
+		Decision:  extractDecisionSummary(it, labels, ms),
 		// shortcut: every card copies its milestone's description; keep one per milestone if open issues reach the hundreds.
 		MilestoneDescription: msDesc,
 		DependsOn:            dependsOn,
@@ -840,42 +841,123 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 	}
 }
 
-func extractDecisionSummary(it forgeIssuePayload, labels []string) string {
+// extractDecisionSummary returns an issue's recorded decision: the first decision line of its newest comment that has
+// one, else of its body, else a decision: label, skipping placement-only records for milestone, else the newest
+// placement-only record. A placement line that also rules is a ruling and is stored whole, like every decision; only
+// display transforms it (#678, amended D3).
+func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone string) string {
 	bodies, _ := parseIssueComments(it.Comments)
 	bodies = append(bodies, it.CommentBodies...)
+	sources := make([]string, 0, len(bodies)+1)
 	for i := len(bodies) - 1; i >= 0; i-- {
-		if line := findDecisionLine(bodies[i]); line != "" {
-			return line
-		}
+		sources = append(sources, bodies[i])
 	}
-	if line := findDecisionLine(it.Body); line != "" {
-		return line
+	sources = append(sources, it.Body)
+	// Every decision is stored whole: a cut can drop or create the colon, verb or milestone token Q3 re-reads, and a
+	// ruling's text taken alone can read as a standalone placement, so Q3 classifies exactly the line extraction did
+	// (#678 review rounds 1 to 4). displayDecision transforms it for display only.
+	placement := ""
+	for _, text := range sources {
+		for _, line := range decisionLines(text) {
+			isPlacement, marker := placementRecord(line, milestone)
+			switch {
+			case !isPlacement:
+				return line
+			case marker >= 0:
+				return line
+			case placement == "":
+				placement = line
+			}
+		}
 	}
 	for _, l := range labels {
 		if strings.HasPrefix(strings.ToLower(l), "decision:") {
 			return l
 		}
 	}
-	return ""
+	return placement
 }
 
 // decisionDateRe marks an "Owner decision"/"Owner ruling" line as a ruling: the dateless form is how an owner question
 // reads ("Owner decision needed: ..."), and Q3 must not report an issue still waiting on the owner as decided (#421).
 var decisionDateRe = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}\b`)
 
-func findDecisionLine(text string) string {
+// decisionLines returns every decision line of text, trimmed and uncut, so a placement is classified before the cut
+// can drop a ruling marker (#678).
+func decisionLines(text string) []string {
+	var out []string
 	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
 		lower := strings.ToLower(strings.TrimLeft(line, "*_"))
 		owner := strings.HasPrefix(lower, "owner decision") || strings.HasPrefix(lower, "owner ruling")
 		if strings.HasPrefix(lower, "decision:") || strings.HasPrefix(lower, "ruling:") || (owner && decisionDateRe.MatchString(line)) {
-			if len(line) > 120 {
-				line = line[:120]
-			}
-			return line
+			out = append(out, line)
 		}
 	}
-	return ""
+	return out
+}
+
+// displayDecision is how the session summary and the Q3 message show a recorded decision: a placement line carrying a
+// ruling is shown from its marker, then every decision is cut to 120 characters. Display only; the stored decision and
+// its classification are unchanged (#678 amended D3).
+func displayDecision(decision, milestone string) string {
+	if isPlacement, marker := placementRecord(decision, milestone); isPlacement && marker >= 0 {
+		decision = decision[marker:]
+	}
+	return cutDecision(decision)
+}
+
+func cutDecision(line string) string {
+	if len(line) > 120 {
+		return line[:120]
+	}
+	return line
+}
+
+// rulingMarkerRe finds an explicit ruling on a placement line, such as "placed in v0.4.17 Cleanup. Ruling: keep the cap."
+var rulingMarkerRe = regexp.MustCompile(`(?i)\b(decision|ruling):`)
+
+// placementRecord reports whether line is a note placing the issue in milestone (#678): its text after the first colon
+// starts with a placement verb and the line names the milestone title's first word. A Decision: or Ruling: marker after that colon makes it a ruling too; marker is
+// its offset in line, else -1. A placement record that is not a ruling does not resolve Q3, though it stays the
+// recorded decision when an issue has nothing else.
+func placementRecord(line, milestone string) (isPlacement bool, marker int) {
+	colon := strings.Index(line, ":")
+	words := strings.Fields(milestone)
+	if colon < 0 || len(words) == 0 {
+		return false, -1
+	}
+	rest := line[colon+1:]
+	lead := strings.ToLower(strings.TrimLeft(rest, " \t*_"))
+	verb := false
+	for _, p := range []string{"placed in ", "placed on ", "placed at ", "scheduled in "} {
+		verb = verb || strings.HasPrefix(lead, p)
+	}
+	if !verb || !hasWord(line, words[0]) {
+		return false, -1
+	}
+	if loc := rulingMarkerRe.FindStringIndex(rest); loc != nil {
+		return true, colon + 1 + loc[0]
+	}
+	return true, -1
+}
+
+// placementOnly reports whether a recorded decision is a placement record that does not rule, which Q3 skips (#678).
+func placementOnly(decision, milestone string) bool {
+	isPlacement, marker := placementRecord(decision, milestone)
+	return isPlacement && marker < 0
+}
+
+// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots, so
+// "v0.4.17." holds v0.4.17 and "v0.4.170" does not.
+func hasWord(line, word string) bool {
+	tokens := strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' })
+	for _, t := range tokens {
+		if strings.EqualFold(strings.Trim(t, "."), strings.Trim(word, ".")) {
+			return true
+		}
+	}
+	return false
 }
 
 func classifyCardColumn(stateStr string, isPR, draft bool, labels []string) string {
