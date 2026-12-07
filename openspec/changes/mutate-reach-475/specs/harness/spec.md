@@ -13,3 +13,4 @@
 
 - **WHEN** the named test passes in every mutant run and the mutant inserts or deletes lines in a function the test never runs, above code the test does run
 - **THEN** only the original lines between the common leading and trailing lines of the two files count as changed, or the original line just below the insertion when the mutant only inserts, so the verdict is `invalid`, not `survivor`
+- **AND** when the mutant has as many lines as the original, each line counts as changed only where it differs at the same position, so in-place edits in unreached functions on either side of a reached one still give `invalid`
