@@ -80,6 +80,8 @@ func TestHandoffEndpointOwnsServerFields(t *testing.T) {
 
 // spec: harness / Durable shared state and five-field handoff
 func TestHandoffEndpointReleasesCallerLease(t *testing.T) {
+	// The agent is sent explicitly: resolved from the host environment it could differ between handoffs and
+	// put them in different slots.
 	t.Setenv("ATEAM_SESSION_ID", "")
 	dir := t.TempDir()
 	srv, err := NewServer(dir)
@@ -92,7 +94,7 @@ func TestHandoffEndpointReleasesCallerLease(t *testing.T) {
 	if _, err := state.WriteWriterLease(dir, "claude", "sess-B"); err != nil {
 		t.Fatal(err)
 	}
-	rec := postHandoff(t, h, "", `{"goal":"from A","session_id":"sess-A","post":false}`)
+	rec := postHandoff(t, h, "", `{"goal":"from A","agent":"claude","session_id":"sess-A","post":false}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"writer_lease_kept"`) {
 		t.Fatalf("handoff beside another session's lease = %d %s; want 200 reporting writer_lease_kept", rec.Code, rec.Body.String())
 	}
@@ -104,7 +106,7 @@ func TestHandoffEndpointReleasesCallerLease(t *testing.T) {
 	if _, err := state.WriteWriterLease(dir, "claude", "sess-A"); err != nil {
 		t.Fatal(err)
 	}
-	if rec := postHandoff(t, h, "", `{"goal":"from A again","session_id":"sess-A","post":false}`); rec.Code != http.StatusOK {
+	if rec := postHandoff(t, h, "", `{"goal":"from A again","agent":"claude","session_id":"sess-A","post":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("second handoff = %d: %s", rec.Code, rec.Body.String())
 	}
 	if wl, err := state.ReadWriterLease(dir); err != nil || wl != nil {
@@ -116,10 +118,10 @@ func TestHandoffEndpointReleasesCallerLease(t *testing.T) {
 	}
 
 	// A different session is refused while sess-A's handoff is fresh; ?force=1 replaces it.
-	if rec := postHandoff(t, h, "", `{"goal":"from C","session_id":"sess-C","post":false}`); rec.Code != http.StatusConflict {
+	if rec := postHandoff(t, h, "", `{"goal":"from C","agent":"claude","session_id":"sess-C","post":false}`); rec.Code != http.StatusConflict {
 		t.Fatalf("foreign session = %d, want 409: %s", rec.Code, rec.Body.String())
 	}
-	if rec := postHandoff(t, h, "?force=1", `{"goal":"from C","session_id":"sess-C","post":false}`); rec.Code != http.StatusOK {
+	if rec := postHandoff(t, h, "?force=1", `{"goal":"from C","agent":"claude","session_id":"sess-C","post":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("forced = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 }
