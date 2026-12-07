@@ -2,16 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
 	BOARD_COLUMNS,
 	buildOpsItems,
+	cardPRNumber,
 	cardMatchesRequirement,
 	compareInstants,
 	filterCards,
-	formatFiveFieldPrompt,
 	formatUserBadge,
 	groupCardsByColumn,
 	resolveCardRelations,
 	resolveConfiguredForges,
 	resolveRequirementCards,
 	safeHref,
+	sameCommitSHA,
 	specPanelRows,
 	worktreeHandoff,
 	type BoardCard,
@@ -77,23 +78,6 @@ describe('board helpers', () => {
 				column: 'needs-decision'
 			})
 		).toHaveLength(1);
-	});
-
-	// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
-	it('formats the 5-field SemEngine pickup prompt deterministically', () => {
-		const out = formatFiveFieldPrompt({
-			goal: 'Ship SvelteKit UI',
-			addresses: 'ATEAM-4',
-			constraints: '',
-			done_when: 'task verify green',
-			checks_to_run: 'task verify',
-			branch: 'gemini/ui',
-			checkpoint_sha: 'abc1234',
-			dirty: false
-		});
-		expect(out).toContain('Goal: Ship SvelteKit UI');
-		expect(out).toContain('Constraints: none');
-		expect(out).toContain('Checks to run: task verify');
 	});
 
 	// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
@@ -541,4 +525,86 @@ it('the newest-on-branch handoff fallback is chronological, tie-broken by key, a
 	expect(worktreeHandoff(state(tie), '', 'main')?.goal).toBe('claude');
 	// The exact <agent>@<branch> slot still wins over a newer handoff on the branch.
 	expect(worktreeHandoff(state(fraction), 'claude', 'main')?.goal).toBe('older');
+});
+
+// The expected values are Go's SameCommitSHA and cardPRNumber results (internal/state/state.go), read by hand (#476).
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('matches commits and pull request numbers by the same rules as the CLI', () => {
+	const sha: [string | undefined, string | undefined, boolean][] = [
+		['abc1234', 'ABC1234def', true],
+		[' abc1234 ', 'abc12', true],
+		['abc1234', 'abd1234', false],
+		['', '', true],
+		['', 'abc', false],
+		[undefined, 'abc', false],
+		['uncommitted', 'UNCOMMITTED', true],
+		['uncommitted', 'uncommittedx', false],
+		['HEAD', 'headab', true]
+	];
+	for (const [a, b, want] of sha) {
+		expect(sameCommitSHA(a, b), `${a} vs ${b}`).toBe(want);
+	}
+	const card = (id: string, number?: number): BoardCard =>
+		({ id, number, title: '', column: 'done', type: 'pr' }) as BoardCard;
+	const nums: [BoardCard, bigint][] = [
+		[card('GH-PR-7'), 7n],
+		[card('GT-PR-8'), 8n],
+		[card('PR-9'), 9n],
+		[card('GH-PR-7', 42), 42n],
+		[card('GH-PR-7', 0), 7n],
+		[card('GH-PR-7', -3), 7n],
+		[card('GH-12'), 0n],
+		[card('ATEAM-4'), 0n],
+		[card('GH-PR-x7'), 0n],
+		[card('GH-PR-0'), 0n],
+		[card('PR-+0'), 0n],
+		[card('GH-PR--5'), 0n],
+		[card('GH-PR-+6'), 6n],
+		[card('GT-PR-007'), 7n],
+		// Number.MAX_SAFE_INTEGER, one past it, and two adjacent IDs a JavaScript Number cannot tell apart.
+		[card('GH-PR-9007199254740991'), 9007199254740991n],
+		[card('GT-PR-9007199254740992'), 9007199254740992n],
+		[card('PR-9007199254740993'), 9007199254740993n],
+		// Go's largest int is accepted; one more overflows strconv.Atoi, so Go returns 0.
+		[card('GH-PR-9223372036854775807'), 9223372036854775807n],
+		[card('GH-PR-9223372036854775808'), 0n],
+		[card('GT-PR-9223372036854775808'), 0n],
+		[card('PR-99999999999999999999'), 0n]
+	];
+	for (const [c, want] of nums) {
+		expect(cardPRNumber(c), `${c.id} number=${c.number}`).toBe(want);
+	}
+});
+
+// Labels and ordering keep every digit of a large ID number, and an ID past Go's int range is shown as its ID, as
+// the CLI's label does (#476 review R1). Expected labels are the ID digits copied by hand.
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('keeps large pull request numbers exact in merge evidence and ordering', () => {
+	const pr = (id: string, branch: string): BoardCard =>
+		({ id, title: id, column: 'done', type: 'pr', merged: true, head_sha: 'aaaa1111', branch, forge: 'github' }) as BoardCard;
+	const wt = (path: string, branch: string) => ({ path, branch, head: 'aaaa1111', dirty: false });
+	const items = buildOpsItems({
+		mode: 'on',
+		forge: { provider: 'github', owner: 'o', repo: 'r' },
+		board_synced_at: '2026-12-07T12:00:00Z',
+		git: {
+			branch: 'main',
+			head_sha: 'ffff0000',
+			dirty: false,
+			worktrees: [wt('/wt/adjacent', 'claude/adjacent'), wt('/wt/overflow', 'claude/overflow'), wt('/wt/max', 'claude/max')]
+		},
+		cards: [
+			pr('GH-PR-9007199254740993', 'claude/adjacent'),
+			pr('GH-PR-9007199254740992', 'claude/adjacent'),
+			pr('GH-PR-9223372036854775808', 'claude/overflow'),
+			pr('GT-PR-9223372036854775807', 'claude/max')
+		],
+		updated_at: '2026-12-07T12:00:00Z'
+	} as Parameters<typeof buildOpsItems>[0]);
+	const byPath = Object.fromEntries(items.filter((i) => i.kind === 'worktree').map((i) => [i.path, i]));
+	expect(byPath['/wt/adjacent'].mergeEvidence).toBe('Merged via PR #9007199254740993');
+	expect(byPath['/wt/adjacent'].prNumber).toBe('PR #9007199254740993');
+	expect(byPath['/wt/overflow'].mergeEvidence).toBe('Merged via GH-PR-9223372036854775808');
+	expect(byPath['/wt/overflow'].prNumber).toBe('GH-PR-9223372036854775808');
+	expect(byPath['/wt/max'].mergeEvidence).toBe('Merged via PR #9223372036854775807');
 });

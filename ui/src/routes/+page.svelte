@@ -214,8 +214,10 @@
 	const approvalRunner = createApprovals((next) => (approvals = next));
 
 	// digest is what the panel showed, so the server refuses to sign a forge copy the owner did not read (#464).
-	async function approve(change: string, branch: string, digest: string) {
-		if (await approvalRunner.approve(authHeaders(true), change, branch, digest, approvals)) {
+	// The row's <summary> is read before the request: on success the button unmounts and takes focus with it (#622).
+	async function approve(change: string, branch: string, digest: string, button: HTMLElement) {
+		const summary = button.closest('details')?.querySelector('summary');
+		if (await approvalRunner.approve(authHeaders(true), change, branch, digest, approvals, summary)) {
 			flashNotice(`Approved ${change} on ${branch}; the agent pulls the commit`);
 		}
 	}
@@ -367,7 +369,9 @@
 		if (banner.kind === 'error') errorMsg = banner.text;
 		else flashNotice(banner.text);
 	}
+	// A success means an earlier error no longer describes the board, so its alert banner goes (#622).
 	function flashNotice(msg: string) {
+		errorMsg = '';
 		statusNotice = msg;
 		setTimeout(() => {
 			if (statusNotice === msg) statusNotice = '';
@@ -414,6 +418,7 @@
 						type="button"
 						class="link-btn"
 						onclick={() => (showSettingsModal = true)}
+						data-focus-key="settings"
 						title="Add or manage repositories"
 					>
 						+ Repo
@@ -425,6 +430,7 @@
 				type="button"
 				class="user-btn"
 				onclick={() => (showSettingsModal = true)}
+				data-focus-key="settings"
 				aria-label="User profile and settings"
 				title={userBadge.email ? `${userBadge.name} (${userBadge.email}) — Settings` : `${userBadge.name} — Settings`}
 			>
@@ -645,7 +651,7 @@
 			{/if}
 		</nav>
 
-		<main class="main-area">
+		<main class="main-area" tabindex="-1">
 			{#if activeTab === 'board'}
 				<div class="kanban-grid">
 					{#each BOARD_COLUMNS as col}
@@ -662,6 +668,7 @@
 										type="button"
 										class="card {drawerCardId === card.id ? 'selected' : ''}"
 										onclick={() => openCardDrawer(card.id)}
+										data-focus-key="card:{card.id}"
 										aria-label="Inspect card {card.id}: {card.title}"
 									>
 										<div class="card-top">
@@ -719,12 +726,12 @@
 								{@const rel = resolveCardRelations(card, payload.state, opsItems)}
 								<tr>
 									<td>
-										<button type="button" class="link-btn" onclick={() => openCardDrawer(card.id)}>
+										<button type="button" class="link-btn" onclick={() => openCardDrawer(card.id)} data-focus-key="card:{card.id}">
 											<code>{card.id}</code>
 										</button>
 									</td>
 									<td>
-										<button type="button" class="table-title-btn" onclick={() => openCardDrawer(card.id)}>
+										<button type="button" class="table-title-btn" onclick={() => openCardDrawer(card.id)} data-focus-key="card:{card.id}">
 											<strong>{card.title}</strong>
 										</button>
 									</td>
@@ -824,8 +831,8 @@
 											<button
 												type="button"
 												class="btn primary"
-												onclick={() => approve(row.change.name, row.change.branch, row.change.approval?.current ?? '')}
-												disabled={approvals.pending !== ''}
+												onclick={(e) => approve(row.change.name, row.change.branch, row.change.approval?.current ?? '', e.currentTarget)}
+												aria-disabled={approvals.pending !== ''}
 											>
 												{approvals.pending === `${row.change.branch}/${row.change.name}` ? 'Approving…' : 'Approve'}
 											</button>
@@ -923,6 +930,7 @@
 																type="button"
 																class="link-btn card-pill"
 																onclick={() => openCardDrawer(lc.id)}
+																data-focus-key="card:{lc.id}"
 																title={lc.title}
 															>
 																{lc.id} · {lc.column}

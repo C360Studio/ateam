@@ -470,7 +470,7 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 
 ### Requirement: Board state and authenticated API access
 
-The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
+The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, and filter by text, agent, forge, and column.
 
 #### Scenario: Repository and dashboard behavior
 
