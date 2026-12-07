@@ -84,8 +84,9 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 
 #### Scenario: A nested state directory is shown, not read
 
-- **WHEN** `ateam state pickup` or session-start runs from a directory below the root, and a directory strictly between them holds `.ateam/state.json`
-- **THEN** the output names that `.ateam` directory as no longer read and lists each of its handoff slots as `    handoff: <goal> (<agent>@<branch>, <age>)`, or the path alone when the file cannot be read
+- **WHEN** `ateam state pickup` or session-start runs from a directory below the resolved repository root, and that directory or an ancestor of it below the root (the root itself excluded) holds `.ateam/state.json`
+- **THEN** the output names each such `.ateam` directory as no longer read and lists every one of its handoff slots as `    handoff: <goal> (<agent>@<branch>, <age>)`, or the path alone when the file is unreadable or malformed
+- **AND** when the current directory is the root, no nested-state notice is shown
 - **AND** nothing under that directory is written, merged or deleted
 
 ### Requirement: Board state and authenticated API access
