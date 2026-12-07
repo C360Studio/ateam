@@ -793,7 +793,7 @@ func forgeSpecDeltas(ctx context.Context, files state.ForgeFiles, head, dir stri
 // that digest must equal the one the board showed (#464), so a worktree behind or ahead of the branch is a 409. The
 // one commit is refused if any of the three moved after that read, so a push in between is a 409 too.
 func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
-	// shortcut: loopback clients can approve (owner ruling 2026-11-10), require ATEAM_API_TOKEN here if an agent is seen calling it
+	// shortcut: loopback clients can approve without a token (owner ruling 2026-11-10), require ATEAM_API_TOKEN here once this route's log line shows browser=false
 	if !s.validateMutationRequest(w, r) {
 		return
 	}
@@ -896,7 +896,10 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	// rewritten.
 	unchanged := append([]state.ForgeFile{read["design.md"]}, specFiles...)
 	err = files.Write(ctx, req.Branch, head, "docs(openspec): approve "+req.Change+" via ateam serve", writes, unchanged)
-	log.Printf("openspec approve %s on %s as %s from %s: %v", req.Change, req.Branch, login, r.RemoteAddr, err)
+	// Browsers send Sec-Fetch-Site on every fetch; curl and agent HTTP clients do not, so browser=false is the signal the
+	// shortcut at the top of this handler waits for. A caller can forge the header: this flags a careless agent only.
+	browser := r.Header.Get("Sec-Fetch-Site") != ""
+	log.Printf("openspec approve %s on %s as %s from %s browser=%t: %v", req.Change, req.Branch, login, r.RemoteAddr, browser, err)
 	if errors.Is(err, state.ErrForgeConflict) {
 		writeError(w, http.StatusConflict, err.Error()+retry)
 		return

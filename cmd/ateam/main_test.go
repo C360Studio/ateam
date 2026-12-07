@@ -580,3 +580,32 @@ func captureStderr(t *testing.T, run func() int) (int, string) {
 	}
 	return code, string(data)
 }
+
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestRunStateDebtWarnsOnMissingTrigger(t *testing.T) {
+	root := t.TempDir()
+	src := "package x\n\n// shortcut: has a trigger, revisit when it breaks\nvar a = 1\n\n// shortcut: no trigger; only a semicolon\nvar b = 2\n"
+	if err := os.WriteFile(filepath.Join(root, "x.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr string
+	code, stdout := captureStdout(t, func() int {
+		c, errOut := captureStderr(t, func() int { return runStateDebt(root) })
+		stderr = errOut
+		return c
+	})
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	var items []map[string]any
+	if err := json.Unmarshal([]byte(stdout), &items); err != nil {
+		t.Fatalf("stdout is not the JSON inventory: %v\n%s", err, stdout)
+	}
+	if len(items) != 2 {
+		t.Fatalf("inventory lists %d items, want both shortcuts: %s", len(items), stdout)
+	}
+	want := `ateam state debt: warning: x.go:6: shortcut has no revisit trigger; write "<the limit>, <when to upgrade>"` + "\n"
+	if stderr != want {
+		t.Fatalf("stderr = %q, want only the line-6 warning %q", stderr, want)
+	}
+}

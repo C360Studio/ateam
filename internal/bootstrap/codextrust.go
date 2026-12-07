@@ -52,9 +52,8 @@ func CodexHookTrust(root string) (status string, warnings []string) {
 	if main := mainCheckout(abs); main != "" && main != abs {
 		trustedPaths = append(trustedPaths, filepath.Join(main, ".codex", "hooks.json"))
 	}
-	// shortcut: trust is the key's presence only; trusted_hash is not recomputed, so an edit that revoked trust
-	// still reads trusted. Doctor keeps this read so task verify and CI never start codex (#552 D2); switch doctor
-	// to CodexHookTrustLive if a doctor run may start codex and write its state.
+	// shortcut: trust is the key's presence only (trusted_hash is not recomputed, so an edit that revoked trust still reads trusted), switch doctor to CodexHookTrustLive if a doctor run may start codex and write its state.
+	// Doctor keeps this read so task verify and CI never start codex (#552 D2).
 	var missing []string
 	for _, e := range claudeHookEvents {
 		event := snakeCase(e.native)

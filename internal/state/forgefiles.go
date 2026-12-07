@@ -411,9 +411,7 @@ func (g giteaFiles) Write(ctx context.Context, branch, _, message string, files,
 	// whose sha the server checks in the same commit.
 	for _, f := range unchanged {
 		if f.Missing {
-			// shortcut: an absent input (no design.md) is rechecked here, not in the commit, so one added between
-			// this read and the write lands unguarded; spec:check then fails on the stale digest. Close it if Gitea
-			// gains a base-commit option for POST contents.
+			// shortcut: an absent input (no design.md) is rechecked here and not in the commit (one added between this read and the write lands unguarded; spec:check then fails on the stale digest), close it if Gitea gains a base-commit option for POST contents.
 			now, err := g.Head(ctx, branch)
 			if err != nil {
 				return err

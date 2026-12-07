@@ -2415,7 +2415,7 @@ func (st *State) worktreePRStatusAndAge(wt Worktree) (string, string) {
 		return withForgeCacheAge(fmt.Sprintf("closed without merge (%s)", c.ID), age), age
 	}
 	if wt.MergedIntoMain && wt.AheadCount == 0 {
-		// shortcut: a branch at main's head reads as not started, so a fast-forward merge reads "no commits yet" until main moves, and a branch started from an older main still reads merged; upgrade when the branch's fork point is recorded.
+		// shortcut: a branch at main's head reads as not started (a fast-forward merge reads "no commits yet" until main moves; a branch started from an older main still reads merged), upgrade when the branch's fork point is recorded.
 		if head := st.defaultBranchHead(); head != "" && wt.Head != "" && SameCommitSHA(wt.Head, head) {
 			return "no commits yet", ""
 		}

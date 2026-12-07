@@ -328,7 +328,7 @@ func syncGiteaBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardC
 		return fetchGiteaRESTCards(ctx, root, validated)
 	}
 	// Fallback to tea CLI if installed.
-	// shortcut: the tea fallback lists only tea's default --limit (30) of issues and PRs; page it like the REST path if tea-only setups need older open work.
+	// shortcut: the tea fallback lists only tea's default --limit (30) of issues and PRs, page it like the REST path if tea-only setups need older open work.
 	if _, err := exec.LookPath("tea"); err == nil {
 		return fetchTeaCLICards(ctx, root)
 	}
@@ -629,8 +629,8 @@ func fetchTeaCLICards(ctx context.Context, root string) ([]BoardCard, error) {
 
 // ghCommentTimeout bounds the open-issues-with-comments call when the caller set no deadline. A variable so a test
 // can prove comment expansion without racing the bound on a loaded machine (#188).
-// shortcut: one call within 5s covers about 150 open issues at semengine's comment density (2.6s for 78 issues on
-// 2026-11-29), page or split the call when a repository's comments call nears 5s.
+// shortcut: one call within 5s covers about 150 open issues at semengine's comment density, page or split the call when a repository's comments call nears 5s.
+// Measured 2.6s for 78 issues on 2026-11-29.
 var ghCommentTimeout = 5 * time.Second
 
 // ghListCommentCap is how many comments per issue gh issue list --json comments returns at most (its GraphQL query
@@ -666,7 +666,7 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 
 	// G-06: Attempt issue fetch with comments under a bounded sub-timeout, leaving the rest for the comment-free fallback.
 	issueTimeout := ghCommentBudget(ctx)
-	// shortcut: open lists stop at 1000 items with no caveat; page them or record a sync caveat when a repo nears 1000 open issues or PRs.
+	// shortcut: open lists stop at 1000 items with no caveat, page them or record a sync caveat when a repo nears 1000 open issues or PRs.
 	const openLimit = "1000"
 	closedLimit := strconv.Itoa(closedItemCap)
 	// Closed lists are ordered by last update, so an old item that just closed or merged stays inside the cap. They come
@@ -856,7 +856,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		Branch:    branch,
 		Milestone: ms,
 		Decision:  extractDecisionSummary(it, labels),
-		// shortcut: every card copies its milestone's description; keep one per milestone if open issues reach the hundreds.
+		// shortcut: every card copies its milestone's description, keep one per milestone if open issues reach the hundreds.
 		MilestoneDescription: msDesc,
 		DependsOn:            dependsOn,
 		Claims:               claims,

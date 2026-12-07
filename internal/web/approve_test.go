@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -341,5 +343,35 @@ func TestApproveCoversSpecDeltas(t *testing.T) {
 	srv, h = approveServer(t, files)
 	if rec := postApprove(srv, h, approveBody, nil); rec.Code != http.StatusBadGateway || files.writes != nil {
 		t.Errorf("listing error = %d, writes %+v; want 502 and none", rec.Code, files.writes)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Approve an OpenSpec change from the board
+func TestApproveLogsWhetherTheCallerLookedLikeABrowser(t *testing.T) {
+	for _, tc := range []struct {
+		name, fetchSite, want string
+	}{
+		{"browser fetch", "same-origin", "browser=true"},
+		{"no Sec-Fetch-Site (curl, agent client)", "", "browser=false"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logged bytes.Buffer
+			log.SetOutput(&logged)
+			defer log.SetOutput(os.Stderr)
+			files := &fakeFiles{tree: approveTree(approveTasks)}
+			srv, h := approveServer(t, files)
+			rec := postApprove(srv, h, approveBody, func(r *http.Request) {
+				if tc.fetchSite != "" {
+					r.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+				}
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("approve = %d: %s", rec.Code, rec.Body.String())
+			}
+			want := "openspec approve alpha on claude/alpha as Ann Owner from 127.0.0.1:1234 " + tc.want + ": <nil>"
+			if !strings.Contains(logged.String(), want) {
+				t.Fatalf("log = %q, want a line containing %q", logged.String(), want)
+			}
+		})
 	}
 }
