@@ -15,6 +15,10 @@
 - [x] 2.7 `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: under D1 this change touches none.
 - [ ] 2.8 Archive the change after the approving review record.
 
+## 3. Review round 1 (REQUEST CHANGES, R1)
+
+- [x] 3.1 R1 ([record](https://github.com/C360Studio/ateam/pull/683#issuecomment-7483575257)): `cardPRNumber` (`ui/src/lib/board.ts`) returns a `bigint` parsed exactly from the ID and accepts only `1..9223372036854775807`, as Go's `strconv.Atoi` on a 64-bit `int` does; `formatPRLabel` and `selectDoneBranchPR` use it unchanged. Sibling: `extractPRRef` parsed a type-`pr` card's ID with its own `Number` of any trailing digits; it now calls `cardPRNumber`. Accept: literal boundary rows (safe-integer edge, adjacent large IDs, Go-int edge and overflow, signed and zero forms, all three prefixes) and a `buildOpsItems` test of label, `prNumber` and ordering pass, and fail on the reviewed code.
+
 ### Evidence
 
 - 1.1: judged under hold-my-beer by codex (gpt-6-astra, medium), run judge-476-1796649440, at sha256:df9826ae0394 ([ruling](https://github.com/C360Studio/ateam/pull/683#issuecomment-7483268413)); committed in 701b766.
@@ -27,3 +31,4 @@
 - 2.6: `sameCommitSHA` and `cardPRNumber` follow Go, including the judge's remark: an explicit positive `number` wins, otherwise only a `GH-PR-`/`GT-PR-`/`PR-` id with a positive `strconv.Atoi`-shaped number counts. The literal table fails on the old helpers, each alone (`cp` + SHA-256 `07160576…092a` restored): old `sameCommitSHA` → `HEAD vs headab: expected false to be true`; old `cardPRNumber` → `GH-PR-7 number=0: expected +0 to be 7`.
 - 2.7: `task verify` exit 0 on a clean tree at 8be2abe; `ateam doctor --check` (built from 8be2abe) exit 0, with two environment warnings (installed hook binary is build 59afa83; one shared forge token).
 - Not covered: the board's merge-status rendering in a browser; `isPRCard` already matched Go and is unchanged.
+- 3.1: the table's 18 ID rows equal Go's results, computed by a scratch program running the `GH-PR-`/`GT-PR-`/`PR-` loop with `strconv.Atoi` (not committed). `cp` + SHA-256 `9beee022…8bdd` restored after each: mutant "range check dropped" → `detection` (`GH-PR-9223372036854775808 … expected 9223372036854775808n to be 0n`; `Merged via PR #9223372036854775808`); mutant "the reviewed `Number` parse" → `detection` (`PR-9007199254740993 … expected 9007199254740992n`; `Merged via PR #9007199254740992`). Explicit `number` values arrive as JSON numbers, so one above 2^53 is already rounded by `JSON.parse`; R1 leaves that transport out of scope, and the review did too.
