@@ -315,6 +315,9 @@ func runStatePickup(repoRoot string, args []string) int {
 	st.CurrentAgent = state.ResolveActiveAgentForSession(repoRoot, *agent, st.CurrentSessionID, st.Git.Branch, st.Writer)
 	state.ReconcilePickup(repoRoot, st, *agent, st.CurrentSessionID)
 	fmt.Println(state.BuildPickupSummary(st))
+	if cwd, err := os.Getwd(); err == nil {
+		fmt.Print(state.NestedStateNotice(cwd, repoRoot))
+	}
 	return 0
 }
 
@@ -517,6 +520,12 @@ func runStateSync(repoRoot string, args []string) int {
 	if err := parseFlags(fs, args); err != nil {
 		return parseExit(err, 1)
 	}
+	p := state.ForgeProvider(strings.ToLower(strings.TrimSpace(*forge)))
+	// An unknown name would sync nothing, write its own milestone entry and exit 0 (#621).
+	if *forge != "" && p != state.ForgeGitHub && p != state.ForgeGitea {
+		fmt.Fprintf(os.Stderr, "ateam state sync: unknown --forge %q: want github or gitea\n", *forge)
+		return 2
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	st, err := state.Refresh(ctx, repoRoot, false)
@@ -526,7 +535,6 @@ func runStateSync(repoRoot string, args []string) int {
 	}
 	cfg := st.Forge
 	if *forge != "" {
-		p := state.ForgeProvider(strings.ToLower(strings.TrimSpace(*forge)))
 		if resolved := st.ResolveForge(p); resolved.Provider != "" {
 			cfg = resolved
 		} else {
@@ -801,6 +809,9 @@ func runDoctor(repoRoot string, args []string) int {
 	adopterSkills, skillAliases := bootstrap.SkillInventory(repoRoot)
 
 	passed := len(violations) == 0
+	if violations == nil {
+		violations = []string{} // a passing report prints "violations": [], not null (#621)
+	}
 	report := map[string]any{
 		"passed":                 passed,
 		"build_commit":           state.BuildLabel(),
@@ -889,18 +900,27 @@ func printJSON(v any) {
 	_ = enc.Encode(v)
 }
 
+// findRepoRoot returns the nearest ancestor holding .git (a directory, or a file in a linked worktree), so a
+// nested AGENTS.md does not give a subdirectory its own state (#621). With no .git above, the nearest AGENTS.md
+// directory is the root, else start.
 func findRepoRoot(start string) string {
-	dir := start
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err == nil {
+	for _, marker := range []string{".git", "AGENTS.md"} {
+		if dir, ok := findAncestorWith(start, marker); ok {
 			return dir
 		}
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return dir
+	}
+	return start
+}
+
+func findAncestorWith(start, name string) (string, bool) {
+	dir := start
+	for {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return dir, true
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return start
+			return "", false
 		}
 		dir = parent
 	}

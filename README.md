@@ -42,7 +42,7 @@ ateam version   # ateam v0.4.15 (module)
 
 ### Build from source
 
-You need Go 1.26.4+ (the version in `go.mod`) and Node.js 20+ with npm, which builds the board UI embedded in the binary. [Task](https://taskfile.dev), and `gh` or `tea` with `GITEA_TOKEN` for forge sync, are optional ([forge tokens](docs/adoption.md#forge-tokens)).
+You need Go 1.26.4+ (the version in `go.mod`) and Node.js 20+ with npm, which builds the board UI embedded in the binary. [Task](https://taskfile.dev), and `gh` (GitHub) or `GITEA_TOKEN` (Gitea) for forge sync, are optional ([forge tokens](docs/adoption.md#forge-tokens)).
 
 ```bash
 git clone https://github.com/C360Studio/ateam.git

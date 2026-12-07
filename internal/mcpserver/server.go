@@ -127,7 +127,8 @@ func Serve(ctx context.Context, root string, in io.Reader, out io.Writer) error 
 			})
 			continue
 		}
-		if req.ID == nil && strings.HasPrefix(req.Method, "notifications/") {
+		// A request without an id is a JSON-RPC notification, which gets no response (#621).
+		if req.ID == nil {
 			continue
 		}
 		resp := handleRPC(ctx, root, req, &sessionID, serverBuildLabel)

@@ -121,7 +121,24 @@ func TestExplicitGiteaFailureDoesNotFallback(t *testing.T) {
 		t.Fatal("explicit Gitea failure was hidden by fallback")
 	}
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Fatal("tea fallback invoked for explicit target")
+		t.Fatal("tea was run for an explicit Gitea target")
+	}
+}
+
+// A Gitea forge with no target errors and never runs tea, whose JSON is table text, not the API payload (#508).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
+func TestGiteaWithoutTargetDoesNotCallTea(t *testing.T) {
+	log := installForgeCLI(t, "tea", "printf '[]'\n")
+	cards, err := SyncForgeBoard(context.Background(), t.TempDir(), ForgeConfig{Provider: ForgeGitea})
+	if err == nil || !strings.Contains(err.Error(), "GITEA_URL") || !strings.Contains(err.Error(), "saved forge settings") {
+		t.Fatalf("err = %v, want one naming GITEA_URL and saved forge settings", err)
+	}
+	if len(cards) != 0 {
+		t.Fatalf("cards = %v, want none", cards)
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("tea was run for a Gitea forge with no target")
 	}
 }
 

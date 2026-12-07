@@ -72,3 +72,39 @@ func TestQuickStartVerifyRunsAteamChecks(t *testing.T) {
 		}
 	}
 }
+
+// shippedScriptPath matches a repository script path the generated text names.
+var shippedScriptPath = regexp.MustCompile(`\bscripts/[A-Za-z0-9_.-]+`)
+
+// ateam init writes no scripts/ directory (#681): a generated row citing scripts/merge-check.sh names a file the
+// adopter lacks. scripts/gate-files.sh is allowed because every generated mention is conditional on it existing.
+//
+// spec: harness / Doctor checks the verify target
+func TestInitNamesNoUnshippedScript(t *testing.T) {
+	dir := t.TempDir()
+	result, err := InitRepo(context.Background(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateFilesSeen := 0
+	for _, rel := range result.Written {
+		if strings.HasPrefix(rel, "scripts/") {
+			t.Errorf("InitRepo wrote %s; this test assumes init ships no script", rel)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range shippedScriptPath.FindAllString(string(data), -1) {
+			if path == "scripts/gate-files.sh" {
+				gateFilesSeen++
+				continue
+			}
+			t.Errorf("generated %s names %s, which ateam init does not ship", rel, path)
+		}
+	}
+	// Assertion activation: the generated protocol names scripts/gate-files.sh, so a scan that matched nothing shows here.
+	if gateFilesSeen == 0 {
+		t.Fatal("no generated file names scripts/gate-files.sh: the pattern no longer matches the shipped text")
+	}
+}
