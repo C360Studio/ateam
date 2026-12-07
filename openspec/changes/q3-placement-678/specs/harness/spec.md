@@ -28,8 +28,14 @@ An issue's recorded decision SHALL be the first matching line of its newest comm
 
 #### Scenario: A substantive ruling wins over a newer placement
 
-- **WHEN** an issue's newest comment is a placement record and an older comment, or a later line of the same comment, has `Ruling: keep the cap`
+- **WHEN** an issue's newest comment is a placement record and an older comment, or a later line of the same comment, has `Ruling: keep the cap`, and every line of each comment is scanned
 - **THEN** `Ruling: keep the cap` is the issue's recorded decision and `ateam state queue-check` reports a `status:needs-decision` issue as decided
+
+#### Scenario: A ruling on the placement line wins
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.`
+- **THEN** `Ruling: keep the cap.` is the issue's recorded decision and `ateam state queue-check` reports the issue as decided
+- **AND** a placement record carrying `Decision:` or `Ruling:` after its first `:` is classified on its full text and recorded from that marker
 
 #### Scenario: A placement word without the issue's milestone is a ruling
 
