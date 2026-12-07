@@ -853,21 +853,20 @@ func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone str
 		sources = append(sources, bodies[i])
 	}
 	sources = append(sources, it.Body)
-	// Every decision is stored whole and judged by placementOnly on exactly the text stored, the test Q3 repeats, so
-	// the two never disagree; any cut, which can drop or create the colon, verb or milestone token, happens only at
-	// display (#678 review rounds 1 and 2).
+	// Every decision is stored whole, since a cut can drop or create the colon, verb or milestone token Q3 re-reads;
+	// only display cuts (#678 review rounds 1 and 2). A ruling recorded from its marker starts with that marker, which
+	// placementRecord never reads as a placement, so Q3 classifies the stored text as extraction did (round 3).
 	placement := ""
 	for _, text := range sources {
 		for _, line := range decisionLines(text) {
-			stored := line
-			if isPlacement, marker := placementRecord(line, milestone); isPlacement && marker >= 0 {
-				stored = line[marker:]
-			}
-			if !placementOnly(stored, milestone) {
-				return stored
-			}
-			if placement == "" {
-				placement = stored
+			isPlacement, marker := placementRecord(line, milestone)
+			switch {
+			case !isPlacement:
+				return line
+			case marker >= 0:
+				return line[marker:]
+			case placement == "":
+				placement = line
 			}
 		}
 	}
@@ -908,14 +907,21 @@ func cutDecision(line string) string {
 // rulingMarkerRe finds an explicit ruling on a placement line, such as "placed in v0.4.17 Cleanup. Ruling: keep the cap."
 var rulingMarkerRe = regexp.MustCompile(`(?i)\b(decision|ruling):`)
 
-// placementRecord reports whether line is a note placing the issue in milestone (#678): its text after the first colon
-// starts with a placement verb and the line names the milestone title's first word. A Decision: or Ruling: marker after
-// that colon makes it a ruling too; marker is its offset in line, else -1. A placement record that is not a ruling
-// does not resolve Q3, though it stays the recorded decision when an issue has nothing else.
+// placementRecord reports whether line is a note placing the issue in milestone (#678): it does not start with an
+// explicit Decision: or Ruling: marker, its text after the first colon starts with a placement verb and the line names
+// the milestone title's first word. A Decision: or Ruling: marker after that colon makes it a ruling too; marker is
+// its offset in line, else -1. A placement record that is not a ruling does not resolve Q3, though it stays the
+// recorded decision when an issue has nothing else.
 func placementRecord(line, milestone string) (isPlacement bool, marker int) {
 	colon := strings.Index(line, ":")
 	words := strings.Fields(milestone)
 	if colon < 0 || len(words) == 0 {
+		return false, -1
+	}
+	// An explicit Decision: or Ruling: line is a ruling whatever it says (approved D3), and it is how a ruling taken
+	// from a placement line is stored, so Q3 must read it as one too (#678 review round 3).
+	head := strings.ToLower(strings.TrimLeft(line, "*_"))
+	if strings.HasPrefix(head, "decision:") || strings.HasPrefix(head, "ruling:") {
 		return false, -1
 	}
 	rest := line[colon+1:]

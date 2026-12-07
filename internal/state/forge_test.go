@@ -751,6 +751,8 @@ func TestPlacementRecord(t *testing.T) {
 		{placement508, "v0.4.18 Coordinator and hosts", false, -1},
 		{"Owner decision 2026-12-07: placed in v0.4.170 Later.", cleanup, false, -1},
 		{"Ruling: placed on hold until the gate lands", cleanup, false, -1},
+		{"Ruling: placed on hold until v0.4.17 gate fixes land.", cleanup, false, -1},
+		{"**Decision:** placed in v0.4.17 Cleanup", cleanup, false, -1},
 		{"Decision: use Gitea v1 issues", cleanup, false, -1},
 		{placement508, "", false, -1},
 		{"resolved -> backlog", cleanup, false, -1},
@@ -906,8 +908,8 @@ func TestPlacementWholeAcrossSources(t *testing.T) {
 
 // A cut can create a milestone token as well as drop one (#678 review round 2): cutting "v0.4.170" after "v0.4.17"
 // turns a line D2 does not count as a placement into one. Every decision is stored whole, so Q3 judges the full
-// line; only the Q3 message and the summary cut. The last case is a marker whose own text is a placement note:
-// extraction and Q3 both judge the stored text, so both read it as a placement.
+// line; only the Q3 message and the summary cut. The last case is a marker whose own text reads like a placement
+// note: an explicit Ruling: stays a ruling (approved D3, #678 review round 3), so Q3 reports it.
 // spec: harness / Recorded decision lines
 func TestDecisionClassifiedWhole(t *testing.T) {
 	wrongMilestone := "Owner decision 2026-12-07 (" + strings.Repeat("a", 73) + "): placed in v0.4.170 Later."
@@ -924,7 +926,7 @@ func TestDecisionClassifiedWhole(t *testing.T) {
 		q3                   bool
 	}{
 		{"wrong milestone cut into the current one", wrongMilestone, wrongMilestone, true},
-		{"marker whose text is a placement", nested, "Ruling: placed in v0.4.17 Cleanup.", false},
+		{"marker whose text is a placement", nested, "Ruling: placed in v0.4.17 Cleanup.", true},
 	}
 	for _, tc := range cases {
 		card := issue(1, cleanup, "Order: #1", withLabels("status:needs-decision"))
@@ -934,10 +936,56 @@ func TestDecisionClassifiedWhole(t *testing.T) {
 		}
 		var want []QueueFinding
 		if tc.q3 {
-			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + tc.line[:120]}}
+			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + cutDecision(tc.decision)}}
 		}
 		if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
 			t.Errorf("%s: findings = %+v, want %+v", tc.name, got.Findings, want)
+		}
+	}
+}
+
+// An explicit marker on a placement line stays a ruling, recorded from the marker, in extraction and in Q3 (#678
+// review round 3, judge ruling https://github.com/C360Studio/ateam/pull/699#issuecomment-7487643013). The judge's two
+// histories, for both marker spellings and every comment source: the newer hold alone resolves Q3, and with an older
+// proceed instruction the newer hold is still the recorded decision. Expected values are the literal marker text.
+// spec: harness / Recorded decision lines
+func TestExplicitMarkerStaysRuling(t *testing.T) {
+	ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: cleanup, OpenIssues: 1}}}
+	jsonComments := func(bodies ...string) json.RawMessage {
+		list := make([]struct {
+			Body string `json:"body"`
+		}, len(bodies))
+		for i, b := range bodies {
+			list[i].Body = b
+		}
+		raw, err := json.Marshal(list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	const proceed = "Ruling: proceed with the work"
+	for _, spelling := range []string{"Ruling:", "Decision:"} {
+		want := spelling + " placed on hold until v0.4.17 gate fixes land."
+		hold := "Owner decision 2026-12-07: placed in v0.4.17 Cleanup. " + want
+		histories := map[string]forgeIssuePayload{
+			"gitea comments, hold alone":          {CommentBodies: []string{hold}},
+			"gitea comments, older proceed":       {CommentBodies: []string{proceed, hold}},
+			"github comments, hold alone":         {Comments: jsonComments(hold)},
+			"github comments, older proceed":      {Comments: jsonComments(proceed, hold)},
+			"issue body, hold alone":              {Body: hold},
+			"body proceed, comment hold is newer": {Body: proceed, CommentBodies: []string{hold}},
+		}
+		for name, it := range histories {
+			card := issue(1, cleanup, "Order: #1", withLabels("status:needs-decision"))
+			card.Decision = extractDecisionSummary(it, card.Labels, card.Milestone)
+			if card.Decision != want {
+				t.Errorf("%s %s: decision = %q, want %q", spelling, name, card.Decision, want)
+			}
+			wantQ3 := []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + want}}
+			if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, wantQ3) {
+				t.Errorf("%s %s: findings = %+v, want %+v", spelling, name, got.Findings, wantQ3)
+			}
 		}
 	}
 }
