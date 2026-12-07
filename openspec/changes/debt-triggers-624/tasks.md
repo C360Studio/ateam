@@ -15,7 +15,7 @@
 Evidence at `609aa71` (implementer: claude (opus, medium)):
 
 - `task verify`: exit 0 on a clean tree (after `npm ci` in `ui/`). `ateam doctor --check`: exit 0; warnings are environmental (unprovenanced `go run` build, running MCP processes older than HEAD, hook latency 11.4ms over the 10ms target).
-- `ateam state debt`: 25 items, 0 `not specified`, no stderr warning.
+- After merging `main` (`eb940ab`) and the mutate.go note: `task verify` exit 0 again at `57f41f1`; `ateam state debt`: 26 items, 0 `not specified`, empty stderr.
 - Mutation 2.3: `-file cmd/ateam/main.go`, mutant tests `RevisitTrigger == ""`: `detection` (`TestRunStateDebtWarnsOnMissingTrigger`, "want only the line-6 warning").
 - Mutation 2.4: `-file internal/web/server.go`, mutant logs `browser=true` always: `detection` (`TestApproveLogsWhetherTheCallerLookedLikeABrowser`, "browser=false").
 - Generated checks: not used. The warning is one branch on one field the scanner already sets (its parser is covered by `TestScanShortcuts`); the test has one item on each side. The log flag is one header-presence branch, covered by both cases.
