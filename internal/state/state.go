@@ -657,6 +657,7 @@ type State struct {
 	Writer             *WriterLease                `json:"writer,omitempty"`
 	TaskLease          *TaskLease                  `json:"-"`
 	TaskLeaseError     string                      `json:"-"`
+	WriterLeaseError   string                      `json:"-"`
 	CurrentAgent       string                      `json:"-"`
 	CurrentSessionID   string                      `json:"-"`
 	MCPBuild           string                      `json:"-"`
@@ -808,13 +809,9 @@ func callerHerdrPane() string {
 	return strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
 }
 
-// ResolveActiveAgent resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
-// an active writer lease owned by the caller, the branch prefix (claude/*, codex/*, gemini/*, agy/*), or "agent".
-func ResolveActiveAgent(root, explicit, branch string, lease *WriterLease) string {
-	return ResolveActiveAgentForSession(root, explicit, "", branch, lease)
-}
-
-// ResolveActiveAgentForSession resolves the active agent name using callerSessionID to validate writer-lease ownership.
+// ResolveActiveAgentForSession resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
+// an active writer lease owned by the caller (callerSessionID validates ownership), the branch prefix
+// (claude/*, codex/*, gemini/*, agy/*), or "agent".
 func ResolveActiveAgentForSession(root, explicit, callerSessionID, branch string, lease *WriterLease) string {
 	if a := normalizeAgentKey(explicit); a != "" {
 		return a
@@ -1171,11 +1168,6 @@ func (st *State) HandoffStaleReasons() []string {
 	return st.HandoffStaleReasonsFor("", st.LastHandoff)
 }
 
-// IsHandoffStale reports whether st.LastHandoff has drifted or references completed work.
-func (st *State) IsHandoffStale() bool {
-	return len(st.HandoffStaleReasons()) > 0
-}
-
 // HasNonHeadDriftHandoffStalenessFor reports whether h in slotKey is stale for any reason other than HEAD SHA drift.
 func (st *State) HasNonHeadDriftHandoffStalenessFor(slotKey string, h *Handoff) bool {
 	if st == nil || h == nil {
@@ -1205,14 +1197,6 @@ func (st *State) HasNonHeadDriftHandoffStalenessFor(slotKey string, h *Handoff) 
 		}
 	}
 	return false
-}
-
-// HasNonHeadDriftHandoffStaleness reports whether st.LastHandoff is stale for any reason other than HEAD SHA drift.
-func (st *State) HasNonHeadDriftHandoffStaleness() bool {
-	if st == nil || st.LastHandoff == nil {
-		return false
-	}
-	return st.HasNonHeadDriftHandoffStalenessFor("", st.LastHandoff)
 }
 
 func (st *State) hasExplicitOrInferredAgent() bool {
@@ -1703,10 +1687,7 @@ func Load(root string) (*State, error) {
 		}
 		st.Cards = filtered
 	}
-	st.Writer = nil
-	if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-		st.Writer = wl
-	}
+	st.loadWriterLease(root)
 	st.loadTaskLease(root)
 	if st.Handoffs == nil && st.LastHandoff != nil {
 		lastBr := strings.TrimSpace(st.LastHandoff.Branch)
@@ -1722,9 +1703,7 @@ func Load(root string) (*State, error) {
 // live in their own files.
 func missingCacheState(root string) *State {
 	st := defaultState()
-	if wl, err := ReadWriterLease(root); err == nil && wl != nil {
-		st.Writer = wl
-	}
+	st.loadWriterLease(root)
 	st.loadTaskLease(root)
 	return st
 }
@@ -1757,6 +1736,18 @@ func preserveCorruptCache(root string, data []byte) (string, error) {
 		return "", err
 	}
 	return dest, nil
+}
+
+// loadWriterLease fills Writer from the lease file. A bad file is a pickup warning, never a load failure, and reads as
+// no lease, so session-start still replaces it (#623 D5, design.md): the warning is a diagnostic, not a guard.
+func (st *State) loadWriterLease(root string) {
+	st.Writer, st.WriterLeaseError = nil, ""
+	wl, err := ReadWriterLease(root)
+	if err != nil {
+		st.WriterLeaseError = err.Error()
+		return
+	}
+	st.Writer = wl
 }
 
 // Save writes st atomically to .ateam/state.json using a unique temporary file.
@@ -2286,13 +2277,6 @@ func staleForgeCacheAgeAt(syncedAt time.Time) string {
 	return formatCompactAge(d)
 }
 
-func (st *State) staleForgeCacheAgeFor(p ForgeProvider) string {
-	if st == nil {
-		return ""
-	}
-	return staleForgeCacheAgeAt(st.SyncedAtFor(st.forgeConfigForProvider(p)))
-}
-
 func withForgeCacheAge(status, age string) string {
 	if age != "" {
 		return fmt.Sprintf("%s (cache %s)", status, age)
@@ -2727,6 +2711,15 @@ func (st *State) MoveCard(id, column string, agent *string) (BoardCard, error) {
 	}
 	for i := range st.Cards {
 		if st.Cards[i].ID == id {
+			// A forge card's done is the forge's closed state, which next reads; a local move would fake it (#623 D8).
+			c := st.Cards[i]
+			if (c.Forge == "github" || c.Forge == "gitea") && (c.Column == "done") != (column == "done") {
+				verb := "close"
+				if c.Column == "done" {
+					verb = "reopen"
+				}
+				return BoardCard{}, fmt.Errorf("card %s is on %s: %s #%d on the forge, then sync", id, c.Forge, verb, c.Number)
+			}
 			st.Cards[i].Column = column
 			if agent != nil {
 				st.Cards[i].Agent = strings.TrimSpace(*agent)
@@ -3367,6 +3360,9 @@ func BuildPickupSummary(st *State) string {
 			fmt.Fprintf(&b, "WARNING: another writer may be active (agent=%s, session=%s, pid=%d, last_seen=%s ago)%s\n",
 				st.Writer.Agent, st.Writer.SessionID, st.Writer.PID, age, pane)
 		}
+	}
+	if st.WriterLeaseError != "" {
+		fmt.Fprintf(&b, "WARNING: writer lease unreadable: %s\n", st.WriterLeaseError)
 	}
 	writePickupTaskLease(&b, st)
 	writePickupWorktrees(&b, st)

@@ -77,7 +77,7 @@ Domain-grouped reference. `.agents/rules-index.md` carries the matching 3-column
 | Gate | Rule | Where |
 | --- | --- | --- |
 | `review` | Clarify Deliverable, Scope/non-goals, Definition of Done, and Stop boundary before mutating state | `.agents/protocol.md` |
-| `verify+review` | Shared state syncs with GitHub (`gh`/API) or Gitea (`tea`/API v1) and git worktrees, cached in gitignored `.ateam/state.json` | `internal/state`; `.agents/protocol.md` |
+| `verify+review` | Shared state syncs with GitHub (`gh`/API) or Gitea (API v1) and git worktrees, cached in gitignored `.ateam/state.json` | `internal/state`; `.agents/protocol.md` |
 | `review` | A setting a team commits lives in `.agents/ateam.json` (validated by `ateam doctor --check`) unless it can weaken a merge gate, which stays in `.agents/review-policy.json` or gate-protected workflow env; `ATEAM_*` env vars carry only per-machine, per-session, secret or test values, or a documented override, and `.ateam/` is runtime cache only | `internal/state`; `docs/adoption.md` § Team settings |
 | `verify` | OpenSpec changes/specs validate via `spec:check`, and `Hold:` / caveats (`HALT`, `RED`, `BLOCKED`, `WONTDO`, `OPEN-Q`) are parsed by `spec:queue` | `internal/state`; `openspec/specs/harness/spec.md` |
 | `review` | Non-trivial work's OpenSpec `proposal.md` stays one page with `## Decisions you are making by approving` and an `Approved-by:` line filled only from the owner's own words at the digest `spec:queue` prints; its first task holds `Hold: OPEN-Q proposal awaits owner approval` until then (protocol § 2 step 1) | `internal/state`; `.agents/protocol.md` § Clarify |

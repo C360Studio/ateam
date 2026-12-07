@@ -127,6 +127,11 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** an in-flight change's `Approved-by:` is filled without a `sha256:` token
 - **THEN** `ateam state spec-check` prints a warning labelling the change `approval unbound` and still exits 0, and a change under `archive/` is never checked
 
+#### Scenario: Approval without a name
+
+- **WHEN** an in-flight change's `Approved-by:` holds only `sha256:<current digest>`
+- **THEN** `ateam state spec-check` exits 1 naming the change and `Approved-by: names no approver`, and `ateam state spec-queue` labels the change `approval unnamed`, never `approved`
+
 #### Scenario: Proposal over one page
 
 - **WHEN** a change's `proposal.md` has 61 or more lines
@@ -146,7 +151,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Dual-forge GitHub and Gitea state sync
 
-`ateam` SHALL support both GitHub (`gh` CLI and REST API) and Gitea (`tea` CLI and `/api/v1` REST API) for listing issues, pull requests, and bootstrapping standard workflow labels (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`).
+`ateam` SHALL support both GitHub (`gh` CLI and REST API) and Gitea (`/api/v1` REST API) for listing issues, pull requests, and bootstrapping standard workflow labels (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`).
 
 #### Scenario: Gitea API sync
 
@@ -185,6 +190,11 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** a sync returns a card that carries no decision summary while the cached card with the same ID carries one
 - **THEN** reconciliation SHALL keep the cached summary only when the sync could not have read it: the returned card is an open issue whose comments the sync did not fully read (`comments_unread`), or a closed issue (closed issues are listed without comments)
 - **AND** otherwise it SHALL keep only the `resolved -> <column>` marker reconciliation writes when a card leaves `needs-decision`, and not even that once the returned card is in `needs-decision` again, so `ateam state queue-check` stops reporting Q3 after the decision line is removed or the label is re-added
+
+#### Scenario: Gitea without a target does not call tea
+
+- **WHEN** the forge is Gitea and neither the git remote nor saved forge settings name a base URL, owner and repository
+- **THEN** synchronization SHALL return an error naming `GITEA_URL`, a Gitea remote or saved forge settings, without running the `tea` CLI, and pickup SHALL fall back to the cache
 
 ### Requirement: Forge token roles
 
@@ -282,6 +292,12 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** `ateam mutate` runs against a non-test `.go` file and an out-of-tree mutant that causes the named test to fail with the expected assertion
 - **THEN** it prints `verdict: detection`, leaves the target file's SHA-256 unchanged, and exits with status 0
 
+#### Scenario: Reach is judged on the changed lines only
+
+- **WHEN** the named test passes in every mutant run and the mutant inserts or deletes lines in a function the test never runs, above code the test does run
+- **THEN** only the original lines between the common leading and trailing lines of the two files count as changed, or the original line just below the insertion when the mutant only inserts, so the verdict is `invalid`, not `survivor`
+- **AND** when the mutant has as many lines as the original, each line counts as changed only where it differs at the same position, so in-place edits in unreached functions on either side of a reached one still give `invalid`
+
 ### Requirement: Durable shared state and five-field handoff
 
 State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve corrupt cache bytes on refresh failure, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
@@ -372,6 +388,16 @@ Shortcut scanning SHALL report the source path, line, limit, and revisit trigger
 - **WHEN** a shortcut follows `///`, `//!`, or `/// //`, or its limit contains a comma inside parentheses or brackets
 - **THEN** the inventory reports it and splits the limit from the revisit trigger at the first comma outside those brackets
 
+#### Scenario: A long line does not hide a file's shortcuts
+
+- **WHEN** a source file has a line longer than 64 KB and a shortcut comment on a later line
+- **THEN** the inventory reports that shortcut with its line number
+
+#### Scenario: Generic directory names are skipped only at the root
+
+- **WHEN** shortcut comments sit under `build`, `bin`, `docs`, `vendor`, or `benchmarks` directories nested below the repository root, and under directories of those names at the root
+- **THEN** the inventory reports the nested ones and omits the root ones
+
 ### Requirement: Task target discovery and validation
 
 Task execution SHALL discover top-level targets in the project Taskfile and reject unknown targets before invoking the task runner.
@@ -437,6 +463,13 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **THEN** init removes the link and writes the template as a regular file at that path, so the link's target is never opened for writing and keeps its bytes
 - **AND** a symlinked file whose target differs from the template is still backed up first, and the backup holds the target's bytes
 
+#### Scenario: Init never writes through a symlinked .gitignore
+
+- **WHEN** `ateam init` finds `.gitignore` is a symbolic link, live or dangling, and the link's target lacks one of `.ateam/`, `.worktrees/` and `.enjoy-logs/`
+- **THEN** init writes neither the link nor its target, so the target keeps its bytes and a dangling link's target is not created
+- **AND** init still succeeds and prints on stderr `ateam init: warning:` naming the link and each missing line to add by hand
+- **AND** a symlinked `.gitignore` that already has every entry gets no warning
+
 #### Scenario: Gemini context file uses the nested key
 
 - **WHEN** `ateam init` writes `.gemini/settings.json`, or doctor checks a Gemini settings file
@@ -453,11 +486,12 @@ Initialization SHALL write usable canonical instructions, skill adapters, hook s
 - **WHEN** `task verify` runs in this repository and the enforcement column of `.agents/rules-index.md` names a test file, a backticked path ending in `_test.go` or in `.test.` or `.spec.` plus a JavaScript or TypeScript extension, that does not exist
 - **THEN** the unit tests fail, naming the path and its row
 - **AND** they also fail when the index names no test file at all
+- **AND** they fail, naming the function and its row, when the column names a backticked `Test`, `Fuzz` or `Example` function that no `_test.go` file declares in the directory of the path named before it in the same cell, or that has no path before it in that cell
 - **AND** `ateam doctor` and the index `ateam init` writes are unchanged
 
 ### Requirement: Board state and authenticated API access
 
-The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, filter by text, agent, forge, and column, and format five-field pickup prompts deterministically.
+The board SHALL expose state and support card creation, movement, handoff, and mode updates through its API, with the static application served at the root. Without an API token, protected reads and writes SHALL accept only loopback clients that address a loopback host; when a token is configured, every client SHALL supply it. Board helpers SHALL group cards into all six canonical columns, and filter by text, agent, forge, and column.
 
 #### Scenario: Repository and dashboard behavior
 
@@ -1548,12 +1582,13 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 ### Requirement: Whole-repository review marker
 
-`ateam review whole --at <sha>` SHALL record a whole-repository review as an annotated `review/whole/<date>-<short sha>` tag at a default-branch commit and push it to `origin` unless `--no-push` is given. `ateam state pickup` SHALL print `since-review=` with the first-parent commits and diff lines from the newest such tag to the default branch's remote tip, or `never` without one, and SHALL never fail on it.
+`ateam review whole --at <sha>` SHALL record a whole-repository review as an annotated `review/whole/<date>-<short sha>` tag at a default-branch commit and push it to `origin` unless `--no-push` is given. `ateam state pickup` SHALL print `since-review=` with the first-parent commits and diff lines from the newest such tag to the default branch's remote tip, `never` without one, or `unknown` when git cannot list that history, and SHALL never fail on it.
 
 #### Scenario: No review recorded
 
 - **WHEN** a repository has no `review/whole/` tag
 - **THEN** the pickup line shows `since-review=never` and pickup exits 0
+- **AND** when `git rev-list` fails on the remote tip, the pickup line shows `since-review=unknown`, never `never`
 
 #### Scenario: Commits and lines since the newest review
 
@@ -1575,6 +1610,11 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 - **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3`, an open PR body says `Closes #1`, and #2 has a comment `Depends on: #1`
 - **THEN** `ateam state next` names #3, with #1 skipped as claimed and #2 skipped as waiting on #1
+
+#### Scenario: Claims by URL, by repository, and on an epic-labelled PR
+
+- **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3 -> #4`, one open PR labelled `type:epic` says `Closes #1`, another says `Closes https://github.com/o/r/issues/2` from repository `o/r`, and a third says `Fixes other/repo#3`
+- **THEN** #1 and #2 are skipped as claimed, since a URL claims only when its host and `<owner>/<repo>` are the PR's own and `<owner>/<repo>#n` only on the PR's own host, #3 is named, and no PR is listed as an unplaced issue whatever its labels
 
 #### Scenario: Milestone order follows After lines
 
@@ -1649,6 +1689,11 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 - **WHEN** another session's lease past the TTL names another host or PID namespace
 - **THEN** session-start prints no warning and writes the writer lease
+
+#### Scenario: Unreadable lease
+
+- **WHEN** `.ateam/writer.json` cannot be read or decoded, with or without an existing state cache
+- **THEN** session-start and pickup print `WARNING: writer lease unreadable: <error>` and exit 0, and session-start still writes the writer lease as it would with no lease
 
 ### Requirement: Optional coordinator role
 
@@ -1776,6 +1821,10 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 #### Scenario: Generated instructions name no other task target
 - **WHEN** `ateam init` writes its files into an empty repository
 - **THEN** no written file names a `task` target other than `verify`, and the README Quick start's sample `verify` target runs `ateam state spec-check`, `ateam test-spec` and `ateam doctor --check`
+
+#### Scenario: Generated instructions name no script init does not ship
+- **WHEN** `ateam init` writes its files into an empty repository
+- **THEN** no written file names a `scripts/` path other than `scripts/gate-files.sh`, whose every mention is conditional on the script existing, and the generated `merge:check+review` rows cite `ateam review gate`
 
 ### Requirement: Recorded decision lines
 
@@ -1954,6 +2003,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** the open milestones are `v0.4.13 Review` and `v0.4.1 fixes` and `ateam state next --milestone v0.4.13` runs
 - **THEN** it prints `milestone: v0.4.13 Review` and walks that milestone, and `--milestone v0.4.1` resolves to `v0.4.1 fixes` only
+- **AND** `--milestone V0.4.13` resolves to `v0.4.13 Review` as `v0.4.13` does
 
 #### Scenario: An unknown milestone is an error
 

@@ -565,7 +565,7 @@ func FormatOpenSpecQueue(changes []OpenSpecChange) (string, bool) {
 	completedCount := 0
 	for _, ch := range changes {
 		fmt.Fprintf(&b, "  %-42s %d/%d%s\n", ch.Name, ch.CompletedTasks, ch.TotalTasks, approvalLabel(ch.Approval))
-		if s := ch.Approval.State; s == ApprovalUnapproved || s == ApprovalStale {
+		if s := ch.Approval.State; s == ApprovalUnapproved || s == ApprovalStale || s == ApprovalUnnamed {
 			fmt.Fprintf(&b, "      %-8s sha256:%s is the current digest to approve with\n", "digest", ch.Approval.Current)
 		}
 		if ch.IsCompletedUnarchived() {
@@ -616,6 +616,8 @@ func approvalLabel(a Approval) string {
 		return "  stale " + kind + " (" + a.File + " " + at + ")"
 	case ApprovalUnbound:
 		return "  " + kind + " unbound"
+	case ApprovalUnnamed:
+		return "  " + kind + " unnamed"
 	}
 	return ""
 }
@@ -705,7 +707,7 @@ func CheckOpenSpec(ctx context.Context, root string) (string, int, error) {
 		return out.String(), 1, fmt.Errorf("judged approval without hold_my_beer")
 	}
 	if stale {
-		return out.String(), 1, fmt.Errorf("stale approval")
+		return out.String(), 1, fmt.Errorf("stale or unnamed approval")
 	}
 	if missingDecisions(changes, &out) {
 		return out.String(), 1, fmt.Errorf("missing decisions section")
@@ -983,7 +985,7 @@ func ScanOpenSpecSpecs(root string) ([]OpenSpecSpec, error) {
 }
 
 // approvalFindings writes each change's judged-without-opt-in failure, stale approval and unbound warning to out,
-// and reports whether any judged line lacks the opt-in and whether any approval is stale.
+// and reports whether any judged line lacks the opt-in and whether any approval is stale or names no approver.
 func approvalFindings(root string, changes []OpenSpecChange, out *strings.Builder) (judgedOff, stale bool) {
 	holdMyBeer := sync.OnceValue(func() bool {
 		policy, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(reviewPolicyFile)))
@@ -1014,6 +1016,10 @@ func approvalFindings(root string, changes []OpenSpecChange, out *strings.Builde
 		case ApprovalUnbound:
 			fmt.Fprintf(out, "warning: openspec/changes/%s/proposal.md: %s unbound (%s has no sha256: digest); re-approve with sha256:%s\n",
 				ch.Name, kind, line, a.Current)
+		case ApprovalUnnamed:
+			stale = true
+			fmt.Fprintf(out, "openspec/changes/%s/proposal.md: %s unnamed (%s names no approver); re-approve as %s <name> (<YYYY-MM-DD>) sha256:%s\n",
+				ch.Name, kind, line, line, a.Current)
 		}
 	}
 	return judgedOff, stale

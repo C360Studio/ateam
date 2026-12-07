@@ -96,7 +96,9 @@ func NormalizeEvent(flagEvent, payloadEvent string) string {
 	}
 }
 
-// Handle processes a hook event against root without external subprocesses so latency stays <10ms.
+// Handle processes a hook event against root from local files and the state cache, without forge
+// calls, so latency stays <10ms. It is not subprocess-free: in the ateam checkout, session-start runs
+// `ps`, and on darwin `lsof`, once per session to check the client's MCP server build (#151).
 func Handle(root, flagEvent string, stdin io.Reader) (Output, error) {
 	return HandleWithAgent(root, flagEvent, "", stdin)
 }
