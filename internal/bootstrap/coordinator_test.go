@@ -486,8 +486,10 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"without its `env ATEAM_ROLE=review`, and the prompt as the last argument; then run `hc read dev-<n>-<S>` and confirm the task arrived.",
 			"it stays your child, so hc still tells you when it blocks or exits.",
 			"A claude run gets no permission flag: it runs under the owner's own permission settings.",
-			"Start an agy run only while your environment sets `ATEAM_AGY_UNATTENDED=1`",
-			"`agy --dangerously-skip-permissions --model <model> --effort <effort> -i '<prompt>'`, with no `--sandbox`. Without it, put an agy run's prompt in the owner message for the owner to start.",
+			// agy-optin-hosts-641 D1-D2: the opt-in covers every host, and an unset one is reported, not replaced by another agent.
+			"On every host, the herdr app and Enjoy included, start an agy run only while your environment sets `ATEAM_AGY_UNATTENDED=1`",
+			"under the herdr app `agy --dangerously-skip-permissions --model <model> --effort <effort> -i '<prompt>'`, with no `--sandbox`; on another host, its launch tool.",
+			"Without it, put an agy run's prompt in the owner message for the owner to start, say the opt-in is unset in your environment and name the adoption guide's *Unattended agy runs* section, and start no other agent in agy's place.",
 			"Never answer agy's folder-trust dialog",
 			"once with <wake-up>, where <reason> is",
 			"that command with your own session id for `{return_to}` and the message as its last argument (herdr: `hc send <your id> '<message>'`)",
@@ -533,6 +535,10 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
+		"On every host, the herdr app and Enjoy included, it starts an Antigravity (`agy`) developer or judge only on a machine where the owner has opted in.",
+		"says the opt-in is unset, and starts no other agent in agy's place.",
+		"The variable must be in the environment the host started the coordinator with",
+		"run `hc server restart --fresh` from a terminal outside herdr in which `printenv ATEAM_AGY_UNATTENDED` prints `1`, then open a new coordinator terminal",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
