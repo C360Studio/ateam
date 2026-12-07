@@ -1,5 +1,6 @@
 # Proposal: owner-status-table-640
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:0e4133b952f3
 
 ## Track
 
