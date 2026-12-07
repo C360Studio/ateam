@@ -12,6 +12,11 @@
 - [x] 2.4 Wording and parity tests updated where they pin a changed sentence; `task verify`, `ateam doctor --check` green; evidence recorded here. Gate files: this change will touch none.
   Evidence at `ff9539e`: `task verify` exit 0; `ateam doctor --check` exit 0 (parity row counts match); `AGENTS.md` 14,154 bytes (13,821 at `6fac218`). No wording or parity test pinned a changed sentence, so no test changed (`go test ./internal/bootstrap/ ./cmd/...` green before the commit). Mutation and generated checks: not applicable, instruction text only.
 
-## 3. Close
+## 3. Review round 1
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 R1 (https://github.com/C360Studio/ateam/pull/708#issuecomment-7494792330): `ateam init` writes `.agents/protocol.md` from `defaultProtocolMD` (premise: `internal/bootstrap/templates.go:285`, mapped at `:488`), which lacked the section the four shipped contracts name. Accept: the section is one constant, `protocolTextReadDuringWork`, spliced into `defaultProtocolMD` § 4 and held equal to this repository's copy by a test; `TestInitShipsTextReadDuringWork` checks the heading, four of its rules and each contract's reference under the default and `review_record: aip` inits; `namedProtocolSections` adds the name so `TestTaskScopedInstructionReads` resolves it in every shipped skill and contract.
+  Evidence: mutant dropping the splice from `defaultProtocolMD`: `detection` on `TestInitShipsTextReadDuringWork` (both policies) and on `TestTaskScopedInstructionReads` (`dangling *Text read during work*`). Fresh `go run ./cmd/ateam init` into an empty directory: exit 0, generated protocol carries `### Text read during work`.
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
