@@ -112,6 +112,10 @@ func (s *Server) registerRoutes() error {
 		return err
 	}
 	fileServer := http.FileServer(http.FS(sub))
+	// An unknown API path is an error, not the application's index.html with 200 (#621).
+	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "unknown API path: "+r.URL.Path)
+	})
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/")
 		if path == "" {
@@ -591,64 +595,136 @@ func (s *Server) handleCardMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handoffRequest holds the handoff fields a caller owns. Branch, checkpoint, dirty flag, time, staleness and
+// auto-compaction come from the server, never the body (#621).
+type handoffRequest struct {
+	Goal        string `json:"goal"`
+	Addresses   string `json:"addresses"`
+	Constraints string `json:"constraints"`
+	DoneWhen    string `json:"done_when"`
+	ChecksToRun string `json:"checks_to_run"`
+	Agent       string `json:"agent"`
+	SessionID   string `json:"session_id"`
+	Post        *bool  `json:"post"`
+}
+
+// handoffResponse is the saved handoff plus what happened to its forge side effects.
+type handoffResponse struct {
+	state.Handoff
+	PRComment       string             `json:"pr_comment"`
+	CommitStatuses  string             `json:"commit_statuses,omitempty"`
+	WriterLeaseKept *state.WriterLease `json:"writer_lease_kept,omitempty"`
+}
+
+// handleHandoff records a handoff with the effects ateam state handoff has: it releases the caller's writer
+// lease, posts the PR comment and writes the commit statuses (#621).
 func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	if !s.validateMutationRequest(w, r) {
 		return
 	}
-	var ho state.Handoff
-	if !decodeBody(w, r, &ho, "handoff") {
+	var req handoffRequest
+	if !decodeBody(w, r, &req, "handoff") {
 		return
 	}
-	if strings.TrimSpace(ho.Goal) == "" {
+	if strings.TrimSpace(req.Goal) == "" {
 		writeError(w, http.StatusBadRequest, "goal is required")
 		return
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.validateRepoSelection(w, r) {
+		s.mu.Unlock()
 		return
 	}
-
 	root := s.currentRepo()
 	st, err := state.Refresh(r.Context(), root, false)
 	if err != nil {
+		s.mu.Unlock()
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	resolvedSession := state.ResolveActiveSessionID(root, ho.SessionID)
-	resolvedAgent := state.ResolveActiveAgentForSession(root, ho.Agent, resolvedSession, st.Git.Branch, st.Writer)
-	var saved state.Handoff
-	_, err = state.Update(root, func(cur *state.State) error {
-		cur.CurrentAgent = resolvedAgent
-		ho.Agent = resolvedAgent
-		ho.SessionID = resolvedSession
-		ho.Branch = st.Git.Branch
-		ho.CheckpointSHA = st.Git.HeadSHA
-		ho.Dirty = st.Git.Dirty
-		ho.UpdatedAt = time.Now().UTC()
-		if strings.TrimSpace(ho.Addresses) == "" {
-			ho.Addresses = fmt.Sprintf("branch %s, SHA %s", st.Git.Branch, st.Git.HeadSHA)
-		}
-		if err := cur.SetHandoffGuarded(ho, r.URL.Query().Get("force") == "1"); err != nil {
-			return err
-		}
-		saved = *cur.LastHandoff
-		return nil
-	})
+	// The request's own session, never the serve process's environment or lease (#621).
+	sessionID := strings.TrimSpace(req.SessionID)
+	agent := state.ResolveActiveAgentForSession(root, req.Agent, sessionID, st.Git.Branch, st.Writer)
+	ho := state.Handoff{
+		Goal:          req.Goal,
+		Addresses:     req.Addresses,
+		Constraints:   req.Constraints,
+		DoneWhen:      req.DoneWhen,
+		ChecksToRun:   req.ChecksToRun,
+		Agent:         agent,
+		SessionID:     sessionID,
+		Branch:        st.Git.Branch,
+		CheckpointSHA: st.Git.HeadSHA,
+		Dirty:         st.Git.Dirty,
+		UpdatedAt:     time.Now().UTC(),
+	}
+	if strings.TrimSpace(ho.Addresses) == "" {
+		ho.Addresses = fmt.Sprintf("branch %s, SHA %s", st.Git.Branch, st.Git.HeadSHA)
+	}
+	force := r.URL.Query().Get("force") == "1"
+	var kept *state.WriterLease
+	if sessionID != "" {
+		kept, err = state.SaveHandoffReleasingLease(root, ho, force, sessionID, func(cur *state.State) {
+			cur.CurrentAgent = agent
+		})
+	} else {
+		// No caller identity, so no lease is the caller's: an empty session would make lease ownership fall back
+		// to this serve process's environment, terminal and PID.
+		_, err = state.Update(root, func(cur *state.State) error {
+			if err := cur.SetHandoffGuarded(ho, force); err != nil {
+				return err
+			}
+			cur.CurrentAgent = agent
+			kept = cur.Writer
+			return nil
+		})
+	}
+	s.mu.Unlock()
 	var held *state.HandoffSlotHeldError
 	if errors.As(err, &held) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	if err != nil {
+		// A *state.LeaseReleaseError names the saved handoff; the forge post is skipped either way, as in the CLI.
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if strings.TrimSpace(saved.SessionID) == "" {
-		w.Header().Set("X-Ateam-Warning", state.HandoffNoSessionWarning(saved))
+
+	resp := handoffResponse{Handoff: ho, PRComment: "skipped (post=false)", WriterLeaseKept: kept}
+	switch {
+	case req.Post != nil && !*req.Post:
+	case st.Forge.Provider == state.ForgeLocal:
+		resp.PRComment = "skipped (local forge)"
+	default:
+		// A failed or uncertain post and a status error are reported, never failing the saved handoff (#302).
+		post, postErr := state.PostPRHandoffComment(r.Context(), root, st.Forge, ho.Branch, state.FormatFiveFieldPrompt(ho))
+		switch {
+		case errors.Is(postErr, state.ErrPostUncertain):
+			resp.PRComment = fmt.Sprintf("uncertain (%v)", postErr)
+		case postErr != nil:
+			resp.PRComment = fmt.Sprintf("skipped (%v)", postErr)
+		case !post.Posted:
+			resp.PRComment = "skipped (no open PR for branch)"
+		default:
+			resp.PRComment = "posted"
+			if post.Existing {
+				resp.PRComment += " (already on PR)"
+			}
+			if state.CommitStatusesEnabled(root) && post.HeadSHA != "" {
+				res, statusErr := state.HandoffCommitStatuses(r.Context(), root, st, post, ho)
+				resp.CommitStatuses = res.String()
+				if statusErr != nil {
+					resp.CommitStatuses = fmt.Sprintf("error (%v; %s)", statusErr, res)
+				}
+			}
+		}
 	}
-	writeJSON(w, http.StatusOK, saved)
+	if sessionID == "" {
+		w.Header().Set("X-Ateam-Warning", state.HandoffNoSessionWarning(ho))
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type modeRequest struct {

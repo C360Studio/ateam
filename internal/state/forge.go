@@ -14,10 +14,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/c360studio/ateam/internal/review"
 	"github.com/c360studio/ateam/internal/testspec"
@@ -327,12 +329,8 @@ func syncGiteaBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardC
 		}
 		return fetchGiteaRESTCards(ctx, root, validated)
 	}
-	// Fallback to tea CLI if installed.
-	// shortcut: the tea fallback lists only tea's default --limit (30) of issues and PRs, page it like the REST path if tea-only setups need older open work.
-	if _, err := exec.LookPath("tea"); err == nil {
-		return fetchTeaCLICards(ctx, root)
-	}
-	return nil, fmt.Errorf("gitea sync unavailable for %s/%s", cfg.Owner, cfg.Repo)
+	// ateam does not read the tea CLI: its JSON is table text, not the API payload (#508).
+	return nil, errors.New("gitea sync needs a target: a Gitea git remote, GITEA_URL with a parseable remote, or saved forge settings naming base_url, owner and repo")
 }
 
 func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]BoardCard, error) {
@@ -590,43 +588,6 @@ func fetchGiteaAllIssueComments(ctx context.Context, client *http.Client, token,
 	return all, true
 }
 
-func fetchTeaCLICards(ctx context.Context, root string) ([]BoardCard, error) {
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, "tea", "issues", "list", "--output", "json")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	var items []forgeIssuePayload
-	if err := json.Unmarshal(out, &items); err != nil {
-		return nil, err
-	}
-	var cards []BoardCard
-	for _, it := range items {
-		// tea lists no comments, so dependencies are unknown and ateam state next names nothing (#418).
-		it.CommentsUnread = true
-		cards = append(cards, mapForgeItemToCard(it, false, "gitea"))
-	}
-	prCmd := exec.CommandContext(cctx, "tea", "pulls", "list", "--output", "json")
-	prCmd.Dir = root
-	prOut, err := prCmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	var prs []forgeIssuePayload
-	if err := json.Unmarshal(prOut, &prs); err != nil {
-		return nil, err
-	}
-	for _, pr := range prs {
-		// Nor PR comments, so the cached review fields stand (#611).
-		pr.CommentsUnread = true
-		cards = append(cards, mapForgeItemToCard(pr, true, "gitea"))
-	}
-	return cards, nil
-}
-
 // ghCommentTimeout bounds the open-issues-with-comments call when the caller set no deadline. A variable so a test
 // can prove comment expansion without racing the bound on a loaded machine (#188).
 // shortcut: one call within 5s covers about 150 open issues at semengine's comment density, page or split the call when a repository's comments call nears 5s.
@@ -650,14 +611,23 @@ func ghCommentBudget(ctx context.Context) time.Duration {
 	return min(time.Until(deadline)/2, ghCommentTimeout)
 }
 
+// ghRepoArgs is the --repo a gh call needs to reach the configured repository rather than the checkout's remote;
+// none when the configuration names no repository.
+func ghRepoArgs(cfg ForgeConfig) ([]string, error) {
+	if cfg.Owner == "" && cfg.Repo == "" && cfg.BaseURL == "" {
+		return nil, nil
+	}
+	validated, err := normalizeForgeConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"--repo", "github.com/" + validated.Owner + "/" + validated.Repo}, nil
+}
+
 func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardCard, error) {
-	var repoArgs []string
-	if cfg.Owner != "" || cfg.Repo != "" || cfg.BaseURL != "" {
-		validated, err := normalizeForgeConfig(cfg)
-		if err != nil {
-			return nil, err
-		}
-		repoArgs = []string{"--repo", "github.com/" + validated.Owner + "/" + validated.Repo}
+	repoArgs, err := ghRepoArgs(cfg)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, fmt.Errorf("gh CLI not found")
@@ -688,7 +658,7 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 	var openIssues, closedIssues []forgeIssuePayload
 	var openPRs, closedPRs []ghPR
 	// The four lists run at once, so the sync costs the slowest call rather than the sum (the pickup budget is 10s per forge).
-	err := runConcurrently(ctx,
+	err = runConcurrently(ctx,
 		func(ctx context.Context) error {
 			out, err := ghList(ctx, issueTimeout, "issue", "list", "--state", "open", "--limit", openLimit, "--json", "number,title,state,labels,milestone,url,body,comments")
 			commentsUnread := false
@@ -814,27 +784,26 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 	if isPR {
 		cardType = "pr"
 	}
-	for _, l := range labels {
-		if l == "type:epic" {
-			cardType = "epic"
-		}
+	// type:epic marks an issue; a PR stays a pr card, so next and queue-check still read its claims (#623 D1).
+	if !isPR && slices.Contains(labels, "type:epic") {
+		cardType = "epic"
 	}
 	col := classifyCardColumn(strings.ToLower(it.State), isPR, draft, labels)
 	ms, msDesc := "", ""
 	if it.Milestone != nil {
 		ms, msDesc = it.Milestone.Title, it.Milestone.Description
 	}
-	var dependsOn, claims []int
-	open := strings.EqualFold(it.State, "open")
-	if open && isPR {
-		claims = parseClaims(it.Body)
-	} else if open {
-		bodies, _ := parseIssueComments(it.Comments)
-		dependsOn = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
-	}
 	u := it.HTMLURL
 	if u == "" {
 		u = it.URL
+	}
+	var dependsOn, claims []int
+	open := strings.EqualFold(it.State, "open")
+	if open && isPR {
+		claims = parseClaims(it.Body, u)
+	} else if open {
+		bodies, _ := parseIssueComments(it.Comments)
+		dependsOn = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
 	}
 	prefix := "GH"
 	if forgeName == "gitea" {
@@ -855,7 +824,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		Agent:     inferAgentFromBranch(branch),
 		Branch:    branch,
 		Milestone: ms,
-		Decision:  extractDecisionSummary(it, labels),
+		Decision:  extractDecisionSummary(it, labels, ms),
 		// shortcut: every card copies its milestone's description, keep one per milestone if open issues reach the hundreds.
 		MilestoneDescription: msDesc,
 		DependsOn:            dependsOn,
@@ -872,42 +841,123 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 	}
 }
 
-func extractDecisionSummary(it forgeIssuePayload, labels []string) string {
+// extractDecisionSummary returns an issue's recorded decision: the first decision line of its newest comment that has
+// one, else of its body, else a decision: label, skipping placement-only records for milestone, else the newest
+// placement-only record. A placement line that also rules is a ruling and is stored whole, like every decision; only
+// display transforms it (#678, amended D3).
+func extractDecisionSummary(it forgeIssuePayload, labels []string, milestone string) string {
 	bodies, _ := parseIssueComments(it.Comments)
 	bodies = append(bodies, it.CommentBodies...)
+	sources := make([]string, 0, len(bodies)+1)
 	for i := len(bodies) - 1; i >= 0; i-- {
-		if line := findDecisionLine(bodies[i]); line != "" {
-			return line
-		}
+		sources = append(sources, bodies[i])
 	}
-	if line := findDecisionLine(it.Body); line != "" {
-		return line
+	sources = append(sources, it.Body)
+	// Every decision is stored whole: a cut can drop or create the colon, verb or milestone token Q3 re-reads, and a
+	// ruling's text taken alone can read as a standalone placement, so Q3 classifies exactly the line extraction did
+	// (#678 review rounds 1 to 4). displayDecision transforms it for display only.
+	placement := ""
+	for _, text := range sources {
+		for _, line := range decisionLines(text) {
+			isPlacement, marker := placementRecord(line, milestone)
+			switch {
+			case !isPlacement:
+				return line
+			case marker >= 0:
+				return line
+			case placement == "":
+				placement = line
+			}
+		}
 	}
 	for _, l := range labels {
 		if strings.HasPrefix(strings.ToLower(l), "decision:") {
 			return l
 		}
 	}
-	return ""
+	return placement
 }
 
 // decisionDateRe marks an "Owner decision"/"Owner ruling" line as a ruling: the dateless form is how an owner question
 // reads ("Owner decision needed: ..."), and Q3 must not report an issue still waiting on the owner as decided (#421).
 var decisionDateRe = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}\b`)
 
-func findDecisionLine(text string) string {
+// decisionLines returns every decision line of text, trimmed and uncut, so a placement is classified before the cut
+// can drop a ruling marker (#678).
+func decisionLines(text string) []string {
+	var out []string
 	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
 		lower := strings.ToLower(strings.TrimLeft(line, "*_"))
 		owner := strings.HasPrefix(lower, "owner decision") || strings.HasPrefix(lower, "owner ruling")
 		if strings.HasPrefix(lower, "decision:") || strings.HasPrefix(lower, "ruling:") || (owner && decisionDateRe.MatchString(line)) {
-			if len(line) > 120 {
-				line = line[:120]
-			}
-			return line
+			out = append(out, line)
 		}
 	}
-	return ""
+	return out
+}
+
+// displayDecision is how the session summary and the Q3 message show a recorded decision: a placement line carrying a
+// ruling is shown from its marker, then every decision is cut to 120 characters. Display only; the stored decision and
+// its classification are unchanged (#678 amended D3).
+func displayDecision(decision, milestone string) string {
+	if isPlacement, marker := placementRecord(decision, milestone); isPlacement && marker >= 0 {
+		decision = decision[marker:]
+	}
+	return cutDecision(decision)
+}
+
+func cutDecision(line string) string {
+	if len(line) > 120 {
+		return line[:120]
+	}
+	return line
+}
+
+// rulingMarkerRe finds an explicit ruling on a placement line, such as "placed in v0.4.17 Cleanup. Ruling: keep the cap."
+var rulingMarkerRe = regexp.MustCompile(`(?i)\b(decision|ruling):`)
+
+// placementRecord reports whether line is a note placing the issue in milestone (#678): its text after the first colon
+// starts with a placement verb and the line names the milestone title's first word. A Decision: or Ruling: marker after that colon makes it a ruling too; marker is
+// its offset in line, else -1. A placement record that is not a ruling does not resolve Q3, though it stays the
+// recorded decision when an issue has nothing else.
+func placementRecord(line, milestone string) (isPlacement bool, marker int) {
+	colon := strings.Index(line, ":")
+	words := strings.Fields(milestone)
+	if colon < 0 || len(words) == 0 {
+		return false, -1
+	}
+	rest := line[colon+1:]
+	lead := strings.ToLower(strings.TrimLeft(rest, " \t*_"))
+	verb := false
+	for _, p := range []string{"placed in ", "placed on ", "placed at ", "scheduled in "} {
+		verb = verb || strings.HasPrefix(lead, p)
+	}
+	if !verb || !hasWord(line, words[0]) {
+		return false, -1
+	}
+	if loc := rulingMarkerRe.FindStringIndex(rest); loc != nil {
+		return true, colon + 1 + loc[0]
+	}
+	return true, -1
+}
+
+// placementOnly reports whether a recorded decision is a placement record that does not rule, which Q3 skips (#678).
+func placementOnly(decision, milestone string) bool {
+	isPlacement, marker := placementRecord(decision, milestone)
+	return isPlacement && marker < 0
+}
+
+// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots, so
+// "v0.4.17." holds v0.4.17 and "v0.4.170" does not.
+func hasWord(line, word string) bool {
+	tokens := strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' })
+	for _, t := range tokens {
+		if strings.EqualFold(strings.Trim(t, "."), strings.Trim(word, ".")) {
+			return true
+		}
+	}
+	return false
 }
 
 func classifyCardColumn(stateStr string, isPR, draft bool, labels []string) string {
@@ -970,10 +1020,10 @@ func newestHandoffMatches(comments []forgeComment, body string) (forgeComment, b
 }
 
 // ghNewestHandoffMatches reads PR number's comments under HandoffCommentReadTimeout; a failed read matches nothing.
-func ghNewestHandoffMatches(ctx context.Context, root string, number int, body string) (forgeComment, bool) {
+func ghNewestHandoffMatches(ctx context.Context, root string, repoArgs []string, number int, body string) (forgeComment, bool) {
 	rctx, cancel := context.WithTimeout(ctx, HandoffCommentReadTimeout)
 	defer cancel()
-	read := ghCommand(rctx, ReadToken(), "pr", "view", strconv.Itoa(number), "--json", "comments")
+	read := ghCommand(rctx, ReadToken(), append([]string{"pr", "view", strconv.Itoa(number), "--json", "comments"}, repoArgs...)...)
 	read.Dir = root
 	out, err := read.Output()
 	var view struct {
@@ -1001,7 +1051,12 @@ func PostPRHandoffComment(ctx context.Context, root string, cfg ForgeConfig, bra
 		if _, err := exec.LookPath("gh"); err != nil {
 			return post, fmt.Errorf("gh CLI not found")
 		}
-		return ghPostPRHandoffComment(ctx, root, branch, body)
+		// The comment goes to the configured repository, as sync reads it, not the checkout's remote (#623 D4).
+		repoArgs, err := ghRepoArgs(cfg)
+		if err != nil {
+			return post, err
+		}
+		return ghPostPRHandoffComment(ctx, root, repoArgs, branch, body)
 
 	case ForgeGitea:
 		if cfg.BaseURL == "" || cfg.Owner == "" || cfg.Repo == "" {
@@ -1074,12 +1129,12 @@ func PostPRHandoffComment(ctx context.Context, root string, cfg ForgeConfig, bra
 
 // ghPostPRHandoffComment is PostPRHandoffComment on GitHub. gh pr comment <branch> also finds a merged or closed
 // PR, so the open PR is listed first; none posts nothing, as on Gitea (#445).
-func ghPostPRHandoffComment(ctx context.Context, root, branch, body string) (HandoffPost, error) {
+func ghPostPRHandoffComment(ctx context.Context, root string, repoArgs []string, branch, body string) (HandoffPost, error) {
 	var post HandoffPost
 	// The CLI passes a context with no deadline, so the lookup carries the read budget itself; a stalled list is a
 	// read that failed, and nothing has been sent (#483 review).
 	lctx, cancel := context.WithTimeout(ctx, HandoffCommentReadTimeout)
-	list := ghCommand(lctx, ReadToken(), "pr", "list", "--head", branch, "--state", "open", "--json", "number,headRefOid,url", "--limit", "1")
+	list := ghCommand(lctx, ReadToken(), append([]string{"pr", "list", "--head", branch, "--state", "open", "--json", "number,headRefOid,url", "--limit", "1"}, repoArgs...)...)
 	list.Dir = root
 	var stderr bytes.Buffer
 	list.Stderr = &stderr
@@ -1103,13 +1158,13 @@ func ghPostPRHandoffComment(ctx context.Context, root, branch, body string) (Han
 		return post, nil
 	}
 	post.Number, post.HeadSHA, post.PRURL = prs[0].Number, prs[0].HeadRefOid, prs[0].URL
-	if c, ok := ghNewestHandoffMatches(ctx, root, post.Number, body); ok {
+	if c, ok := ghNewestHandoffMatches(ctx, root, repoArgs, post.Number, body); ok {
 		post.Posted, post.Existing, post.CommentURL = true, true, c.link()
 		return post, nil
 	}
 	cctx, cancel := context.WithTimeout(ctx, handoffPostTimeout)
 	defer cancel()
-	cmd := ghCommand(cctx, WriteToken(), "pr", "comment", strconv.Itoa(post.Number), "--body", body)
+	cmd := ghCommand(cctx, WriteToken(), append([]string{"pr", "comment", strconv.Itoa(post.Number), "--body", body}, repoArgs...)...)
 	cmd.Dir = root
 	stderr.Reset()
 	cmd.Stderr = &stderr

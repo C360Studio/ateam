@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,8 +14,10 @@ import (
 const wholeReviewTagPrefix = "review/whole/"
 
 // WholeReview is what landed on the default branch's remote tip since the newest whole-repository
-// review tag reachable from it. Tag is "" when no such tag exists ("never").
+// review tag reachable from it. Tag is "" when no such tag exists ("never"); Unknown says git could not list the
+// tip's history, so whether a tag is reachable is not known (#623 D6).
 type WholeReview struct {
+	Unknown bool   `json:"unknown,omitempty"`
 	Tag     string `json:"tag,omitempty"`
 	Date    string `json:"date,omitempty"`
 	Commits int    `json:"commits"`
@@ -24,6 +27,9 @@ type WholeReview struct {
 
 // String renders the pickup-line value of since-review=.
 func (w WholeReview) String() string {
+	if w.Unknown {
+		return "unknown"
+	}
 	if w.Tag == "" {
 		return "never"
 	}
@@ -46,20 +52,33 @@ func parseShortstat(s string) (added, deleted int) {
 }
 
 // firstParentIndex maps each commit on ref's first-parent chain to its distance from ref (ref itself is 0).
-// A commit that reached the branch through a merge's second parent is absent: it never was the branch.
-func firstParentIndex(ctx context.Context, root, ref string) map[string]int {
+// A commit that reached the branch through a merge's second parent is absent: it never was the branch. A failed
+// rev-list is an error, never an empty chain, which would read as no review (#623 D6).
+func firstParentIndex(ctx context.Context, root, ref string) (map[string]int, error) {
+	// The same 2 s bound runGitOutput gave this read, since pickup and sync wait on it.
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", "rev-list", "--first-parent", ref)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git rev-list %s: %w", ref, err)
+	}
 	index := map[string]int{}
-	for i, sha := range strings.Fields(runGitOutput(ctx, root, "rev-list", "--first-parent", ref)) {
+	for i, sha := range strings.Fields(string(out)) {
 		index[sha] = i
 	}
-	return index
+	return index, nil
 }
 
 // snapshotWholeReview counts first-parent commits and diff lines from the newest review tag on tip's
 // first-parent chain to tip. "Newest" is the tag closest to tip on that chain; tags on one commit go to
 // the later name, which sorts by date. Tags on merged side branches or off the branch are ignored.
 func snapshotWholeReview(ctx context.Context, root, tip string) WholeReview {
-	chain := firstParentIndex(ctx, root, tip)
+	chain, err := firstParentIndex(ctx, root, tip)
+	if err != nil {
+		return WholeReview{Unknown: true}
+	}
 	var best WholeReview
 	bestCommit := ""
 	tags := runGitOutput(ctx, root, "tag", "--list", wholeReviewTagPrefix+"*", "--sort=refname", "--format=%(refname:short)")
@@ -93,11 +112,23 @@ func RecordWholeReview(ctx context.Context, root, at, note string, push bool, no
 		return "", fmt.Errorf("review whole: %q is not a commit", at)
 	}
 	branch := ""
+	var readErr error
 	for _, ref := range defaultBranchRefs(root) {
-		if _, ok := firstParentIndex(ctx, root, ref)[sha]; ok {
+		chain, err := firstParentIndex(ctx, root, ref)
+		if err != nil {
+			// A candidate ref that does not exist is normal; one that exists and cannot be read is not.
+			if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", ref) != "" {
+				readErr = err
+			}
+			continue
+		}
+		if _, ok := chain[sha]; ok {
 			branch = ref
 			break
 		}
+	}
+	if branch == "" && readErr != nil {
+		return "", fmt.Errorf("review whole: cannot read the default branch's history: %w", readErr)
 	}
 	if branch == "" {
 		return "", fmt.Errorf("review whole: %s is not on the default branch's first-parent history (%s)", sha[:7], strings.Join(defaultBranchRefs(root), ", "))

@@ -103,6 +103,25 @@ func compute() int {
 	}
 }
 
+// TestScanShortcutsDashIsNotAMarker: no scanned extension comments with `--`, so a `-- shortcut:` line (a shell
+// long option, a YAML list item) is not a shortcut, while the `#` form beside it is (#623 D9).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsDashIsNotAMarker(t *testing.T) {
+	dir := t.TempDir()
+	src := "#!/bin/sh\n-- shortcut: not a comment, never\n# shortcut: a real one, when it matters\n"
+	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Line != 3 || items[0].Limit != "a real one" {
+		t.Fatalf("items = %+v, want only the # shortcut on line 3", items)
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
 func TestScanShortcutsAnyCaseAndSkipsTestArtifacts(t *testing.T) {
 	dir := t.TempDir()
@@ -368,20 +387,18 @@ func TestConcurrentUpdateAndCorruptCachePreservation(t *testing.T) {
 		t.Fatalf("LastHandoff lost after concurrent Update: %+v", st.LastHandoff)
 	}
 
-	// Probe 3: Malformed cache must not be overwritten by Refresh.
+	// Probe 3: Refresh over a malformed cache keeps its exact bytes in a side copy before replacing it (#621).
 	corruptRaw := []byte(`{"mode":"ultra","last_handoff":{"goal":"partialcorrupt`)
 	if err := os.WriteFile(CacheFilePath(dir), corruptRaw, 0o644); err != nil {
 		t.Fatalf("write corrupt cache: %v", err)
 	}
-	if _, err := Refresh(context.Background(), dir, false); err == nil {
-		t.Fatal("expected Refresh to fail on malformed state.json, got nil")
+	if _, err := Refresh(context.Background(), dir, false); err != nil {
+		t.Fatalf("Refresh over a malformed cache: %v", err)
 	}
-	afterBytes, err := os.ReadFile(CacheFilePath(dir))
-	if err != nil {
-		t.Fatalf("read cache after failed Refresh: %v", err)
-	}
-	if string(afterBytes) != string(corruptRaw) {
-		t.Fatalf("Refresh overwrote corrupt cache: got %q, want %q", string(afterBytes), string(corruptRaw))
+	// sha256 of corruptRaw, computed with shasum -a 256: 12-hex prefix below.
+	saved, err := os.ReadFile(CacheFilePath(dir) + ".corrupt-" + corruptRawSHA12)
+	if err != nil || string(saved) != string(corruptRaw) {
+		t.Fatalf("side copy = %q, %v; want the exact corrupt bytes", saved, err)
 	}
 }
 

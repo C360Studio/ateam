@@ -127,6 +127,11 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** an in-flight change's `Approved-by:` is filled without a `sha256:` token
 - **THEN** `ateam state spec-check` prints a warning labelling the change `approval unbound` and still exits 0, and a change under `archive/` is never checked
 
+#### Scenario: Approval without a name
+
+- **WHEN** an in-flight change's `Approved-by:` holds only `sha256:<current digest>`
+- **THEN** `ateam state spec-check` exits 1 naming the change and `Approved-by: names no approver`, and `ateam state spec-queue` labels the change `approval unnamed`, never `approved`
+
 #### Scenario: Proposal over one page
 
 - **WHEN** a change's `proposal.md` has 61 or more lines
@@ -146,7 +151,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Dual-forge GitHub and Gitea state sync
 
-`ateam` SHALL support both GitHub (`gh` CLI and REST API) and Gitea (`tea` CLI and `/api/v1` REST API) for listing issues, pull requests, and bootstrapping standard workflow labels (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`).
+`ateam` SHALL support both GitHub (`gh` CLI and REST API) and Gitea (`/api/v1` REST API) for listing issues, pull requests, and bootstrapping standard workflow labels (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`).
 
 #### Scenario: Gitea API sync
 
@@ -185,6 +190,11 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** a sync returns a card that carries no decision summary while the cached card with the same ID carries one
 - **THEN** reconciliation SHALL keep the cached summary only when the sync could not have read it: the returned card is an open issue whose comments the sync did not fully read (`comments_unread`), or a closed issue (closed issues are listed without comments)
 - **AND** otherwise it SHALL keep only the `resolved -> <column>` marker reconciliation writes when a card leaves `needs-decision`, and not even that once the returned card is in `needs-decision` again, so `ateam state queue-check` stops reporting Q3 after the decision line is removed or the label is re-added
+
+#### Scenario: Gitea without a target does not call tea
+
+- **WHEN** the forge is Gitea and neither the git remote nor saved forge settings name a base URL, owner and repository
+- **THEN** synchronization SHALL return an error naming `GITEA_URL`, a Gitea remote or saved forge settings, without running the `tea` CLI, and pickup SHALL fall back to the cache
 
 ### Requirement: Forge token roles
 
@@ -290,7 +300,7 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 
 ### Requirement: Durable shared state and five-field handoff
 
-State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve corrupt cache bytes on refresh failure, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
+State SHALL round-trip mode and the five handoff fields without inventing board cards, serialize concurrent updates without losing fields, preserve the exact bytes of a cache that fails to parse before recovering from it, and render pickup prompts deterministically. PR handoff comments and pickup decision summaries SHALL preserve the recorded handoff and forge decisions.
 
 #### Scenario: Concurrent updates
 
@@ -349,6 +359,33 @@ State SHALL round-trip mode and the five handoff fields without inventing board 
 - **WHEN** `ateam state handoff` or `ateam_state(action="handoff")` runs on GitHub or Gitea for a branch with no open pull request, including one whose only pull request is merged or closed
 - **THEN** no comment is posted on any pull request, the CLI prints no `forge PR comment` line (exit 0), MCP prints `PR comment: skipped (no open PR for branch)`, and no commit status is posted
 - **AND WHEN** the read that looks for the open pull request fails, nothing is posted and the CLI prints `forge PR comment skipped: <err>`
+
+#### Scenario: HTTP handoff has the command-line handoff's effects
+
+- **WHEN** a client posts a handoff to `POST /api/handoff`
+- **THEN** only its goal, addresses, constraints, done-when, checks, agent, session id and post flag are read; branch, checkpoint, dirty flag, time, staleness and auto-compaction come from the server
+- **AND** the session is the request's own `session_id`, never the serve process's environment or lease
+- **AND** the handoff is saved with the caller's writer lease released, and unless `post` is false or the forge is local its PR comment and commit statuses are written as `ateam state handoff` writes them, a failed or uncertain post being reported without failing the request
+
+#### Scenario: A corrupt cache is preserved, then recovered
+
+- **WHEN** `.ateam/state.json` fails to parse as JSON and a hook event or state command loads it
+- **THEN** its exact bytes are first kept at `.ateam/state.json.corrupt-<first 12 hex of their SHA-256>`, reusing an existing file there only when its bytes are identical, one stderr line names that file, and the command continues from the state a missing cache gets, with the writer and task leases read as usual
+- **AND** when the copy cannot be written, the load fails and `.ateam/state.json` keeps its bytes; a read error other than a parse failure still fails the load
+- **AND** cards, milestones and holds return at the next sync or refresh, mode returns to `on`, and handoff slots held only in the corrupt cache are not restored
+
+#### Scenario: The git repository is the root from any subdirectory
+
+- **WHEN** an `ateam` command runs in a subdirectory that has its own `AGENTS.md` below a directory holding `.git` (a directory, or a file in a linked worktree)
+- **THEN** the directory holding `.git` is the repository root and its `.ateam/` holds the state
+- **AND** with no `.git` in any ancestor, the nearest directory holding `AGENTS.md` is the root, else the current directory
+
+#### Scenario: A nested state directory is shown, not read
+
+- **WHEN** `ateam state pickup` or session-start runs from a directory below the resolved repository root, and that directory or an ancestor of it below the root (the root itself excluded) holds `.ateam/state.json`
+- **THEN** the output names each such `.ateam` directory as no longer read and lists every one of its handoff slots as `    handoff: <goal> (<agent>@<branch>, <age>)`, or the path alone when the file is unreadable or malformed
+- **AND** when the current directory is the root, no nested-state notice is shown
+- **AND** nothing under that directory is written, merged or deleted
 
 ### Requirement: Fast Git identity across worktrees
 
@@ -546,6 +583,11 @@ The board SHALL expose state and support card creation, movement, handoff, and m
 - **WHEN** the board has never synced a forge
 - **THEN** the state JSON omits `board_synced_at`, so a remote-configured worktree with no PR evidence shows `Forge merge status not synced`
 - **AND** a card links to a requirement by its ID only as a whole word, so `GH-1` does not match text naming `GH-12`
+
+#### Scenario: Unknown API paths
+
+- **WHEN** a client requests a path under `/api/` that no route serves
+- **THEN** the server answers 404 with a JSON error, not the application's `index.html`
 
 ### Requirement: Accurate positioning and adoption boundaries
 
@@ -843,7 +885,7 @@ On a code pull request, the merge check SHALL print a note for each OpenSpec cha
 
 ### Requirement: Merge check requires an approving review verdict
 
-The merge check SHALL accept the latest review record only when it carries exactly one `Verdict: APPROVE` line outside fenced code blocks, and SHALL ignore fenced code blocks when it identifies a review record and its designated commit.
+The merge check SHALL accept the latest review record only when it carries exactly one `Verdict: APPROVE` line outside fenced code blocks, and SHALL ignore fenced code blocks when it identifies a review record and its designated commit. Only a line whose label is exactly `Verdict:` SHALL count as a verdict line; the value after it SHALL match case-insensitively.
 
 #### Scenario: Rejecting record blocks
 
@@ -864,6 +906,11 @@ The merge check SHALL accept the latest review record only when it carries exact
 
 - **WHEN** a comment's only `reviewed-by:`, `Reviewed at`, or `Verdict:` line is inside a ``` or ~~~ fence
 - **THEN** the merge check does not count that line
+
+#### Scenario: Tool output with a lowercase label is not a verdict
+
+- **WHEN** the latest record carries `Verdict: APPROVE` and, unfenced, a tool's `verdict: detection (...)` line
+- **THEN** the merge check accepts the record, and a record whose only verdict line is `verdict: approve` fails as having no `Verdict:` line
 
 ### Requirement: Opt-in design track
 
@@ -1572,12 +1619,13 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 ### Requirement: Whole-repository review marker
 
-`ateam review whole --at <sha>` SHALL record a whole-repository review as an annotated `review/whole/<date>-<short sha>` tag at a default-branch commit and push it to `origin` unless `--no-push` is given. `ateam state pickup` SHALL print `since-review=` with the first-parent commits and diff lines from the newest such tag to the default branch's remote tip, or `never` without one, and SHALL never fail on it.
+`ateam review whole --at <sha>` SHALL record a whole-repository review as an annotated `review/whole/<date>-<short sha>` tag at a default-branch commit and push it to `origin` unless `--no-push` is given. `ateam state pickup` SHALL print `since-review=` with the first-parent commits and diff lines from the newest such tag to the default branch's remote tip, `never` without one, or `unknown` when git cannot list that history, and SHALL never fail on it.
 
 #### Scenario: No review recorded
 
 - **WHEN** a repository has no `review/whole/` tag
 - **THEN** the pickup line shows `since-review=never` and pickup exits 0
+- **AND** when `git rev-list` fails on the remote tip, the pickup line shows `since-review=unknown`, never `never`
 
 #### Scenario: Commits and lines since the newest review
 
@@ -1599,6 +1647,11 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 - **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3`, an open PR body says `Closes #1`, and #2 has a comment `Depends on: #1`
 - **THEN** `ateam state next` names #3, with #1 skipped as claimed and #2 skipped as waiting on #1
+
+#### Scenario: Claims by URL, by repository, and on an epic-labelled PR
+
+- **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3 -> #4`, one open PR labelled `type:epic` says `Closes #1`, another says `Closes https://github.com/o/r/issues/2` from repository `o/r`, and a third says `Fixes other/repo#3`
+- **THEN** #1 and #2 are skipped as claimed, since a URL claims only when its host and `<owner>/<repo>` are the PR's own and `<owner>/<repo>#n` only on the PR's own host, #3 is named, and no PR is listed as an unplaced issue whatever its labels
 
 #### Scenario: Milestone order follows After lines
 
@@ -1673,6 +1726,11 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 - **WHEN** another session's lease past the TTL names another host or PID namespace
 - **THEN** session-start prints no warning and writes the writer lease
+
+#### Scenario: Unreadable lease
+
+- **WHEN** `.ateam/writer.json` cannot be read or decoded, with or without an existing state cache
+- **THEN** session-start and pickup print `WARNING: writer lease unreadable: <error>` and exit 0, and session-start still writes the writer lease as it would with no lease
 
 ### Requirement: Optional coordinator role
 
@@ -1807,7 +1865,7 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 
 ### Requirement: Recorded decision lines
 
-An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. `ateam state queue-check` and the session-start summary SHALL read it.
+An issue's recorded decision SHALL be the first matching line of its newest comment that has one, else of its body, else a label starting `decision:`, skipping placement-only records, else the newest placement-only record, stored whole. After trimming whitespace and leading `*` or `_`, a line SHALL match when it starts, ignoring case, with `Decision:` or `Ruling:`, or with `Owner decision` or `Owner ruling` and contains a `YYYY-MM-DD` date. Q3 SHALL NOT report a placement-only record.
 
 #### Scenario: A dated owner ruling is recorded
 
@@ -1823,6 +1881,41 @@ An issue's recorded decision SHALL be the first matching line of its newest comm
 
 - **WHEN** an issue comment has the line `Decision: use Gitea v1 issues`
 - **THEN** that line is the issue's recorded decision
+
+#### Scenario: A placement record is recorded but does not resolve Q3
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-03 (recorded by claude on the owner's approval): placed in v0.4.17 Cleanup.`
+- **THEN** that line is the issue's recorded decision and the session-start summary lists it
+- **AND** `ateam state queue-check` does not report the issue as decided
+- **AND** a line is a placement record when its text after its first `:`, trimmed of whitespace, `*` and `_`, starts, ignoring case, with `placed in`, `placed on`, `placed at` or `scheduled in`, and it contains the first word of the issue's milestone title as a whole word; it is placement-only when it has no `Decision:` or `Ruling:` after that first `:`
+
+#### Scenario: A substantive ruling wins over a newer placement
+
+- **WHEN** an issue's newest comment is a placement record and an older comment, or a later line of the same comment, has `Ruling: keep the cap`, and every line of each comment is scanned
+- **THEN** `Ruling: keep the cap` is the issue's recorded decision and `ateam state queue-check` reports a `status:needs-decision` issue as decided
+
+#### Scenario: A ruling on the placement line wins
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.`
+- **THEN** the entire line `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap.` is the recorded decision and queue-check reports the issue as decided
+- **AND** the session summary and the Q3 message display `Ruling: keep the cap.`
+- **AND** an accompanying marker is authoritative even if its own text matches placement syntax; display starts at that marker before the 120-character display limit, without changing the stored value or its classification
+
+#### Scenario: A standalone marker line with placement syntax is a placement
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **THEN** that line is the recorded decision and queue-check does not report the issue as decided
+
+#### Scenario: A combined line wins over an older ruling and is kept whole
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has an older comment `Ruling: proceed with the work` and a newer comment `Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **THEN** the newer line, whole, is the recorded decision, queue-check reports the issue as decided, and the summary and the Q3 message display `Ruling: placed on hold until v0.4.17 gate fixes land.`
+- **AND** a combined placement-and-ruling line is stored whole and classified before any display transformation
+
+#### Scenario: A placement word without the issue's milestone is a ruling
+
+- **WHEN** an issue in milestone `v0.4.17 Cleanup` has the comment line `Ruling: placed on hold until the gate lands`
+- **THEN** that line is a substantive recorded decision
 
 ### Requirement: Gate reads retry transient forge failures
 
@@ -1982,6 +2075,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** the open milestones are `v0.4.13 Review` and `v0.4.1 fixes` and `ateam state next --milestone v0.4.13` runs
 - **THEN** it prints `milestone: v0.4.13 Review` and walks that milestone, and `--milestone v0.4.1` resolves to `v0.4.1 fixes` only
+- **AND** `--milestone V0.4.13` resolves to `v0.4.13 Review` as `v0.4.13` does
 
 #### Scenario: An unknown milestone is an error
 
@@ -2096,7 +2190,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 ### Requirement: Merge gate judges only the default branch
 
-`Merge check` and `Gate files` SHALL run only for pull requests whose base is the default branch (`branches: [main]` under `on.pull_request` in both forges' `merge-check.yml` and `gate-files.yml`). `ateam review gate` SHALL fail a pull request whose base branch differs from the repository's default branch, naming both, and SHALL read the rules (GitHub) or branch protection (Gitea) of the default branch by its name.
+`Merge check` and `Gate files` SHALL run only for pull requests whose base is the default branch (`branches: [main]` under `on.pull_request` in both forges' `merge-check.yml` and `gate-files.yml`). `ateam review gate` SHALL fail a pull request whose base branch differs from the repository's default branch, naming both, and SHALL read the rules (GitHub) or branch protection (Gitea) of the default branch by its name and name that branch in every rule line it prints.
 
 #### Scenario: A side-base pull request earns no pass
 
@@ -2112,6 +2206,11 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 
 - **WHEN** the default branch is `trunk` and the pull request's base is `trunk`
 - **THEN** the gate reads `trunk`'s rules (GitHub) or branch protection (Gitea), never `main`'s
+
+#### Scenario: Rule failures name the branch checked
+
+- **WHEN** the default branch is `trunk` and its rules do not require the check, or let a head behind it merge
+- **THEN** the failure line names `trunk`, never `main`
 
 ### Requirement: Gate verdicts are bound to the event head
 
@@ -2179,3 +2278,25 @@ The approval digest SHALL cover each `specs/<capability>/spec.md` under the chan
 
 - **WHEN** the owner approves from the board a change with spec deltas and one of them differs at the branch head from what the board showed, or moves before the write
 - **THEN** the endpoint returns 409 and writes nothing
+
+### Requirement: Command-line help and doctor exit status
+
+Every `ateam` command and subcommand SHALL print its usage and exit 0 on `-h`, `--help` or `help`, with no other effect, and usage SHALL name every command and `state` subcommand. `ateam doctor` SHALL exit 1 on a violation only with `--check`. `ateam review gate` SHALL read `--awaiting` in any position and exit 2 with usage on extra arguments, before any forge call.
+
+#### Scenario: Help on a subcommand
+
+- **WHEN** `ateam review --help`, `ateam review gate --help`, `ateam task --help`, `ateam mcp --help`, `ateam mutate --help`, `ateam doctor --help` or `ateam state sync --help` runs
+- **THEN** it prints usage naming that command's subcommands or flags and exits 0
+- **AND** no forge is contacted, no task runs, and no MCP server starts
+
+#### Scenario: Doctor without and with check
+
+- **WHEN** `ateam doctor` runs in a repository whose report has a violation
+- **THEN** it prints the report with `"passed": false` and exits 0
+- **AND WHEN** `ateam doctor --check` runs there, it prints the same report and exits 1
+
+#### Scenario: Merge check arguments
+
+- **WHEN** `ateam review gate 7 --awaiting` runs
+- **THEN** it judges pull request 7 as the `--awaiting` probe, as `ateam review gate --awaiting 7` does
+- **AND** `ateam review gate 7 8` and `ateam review gate --bogus 7` exit 2 with usage and contact no forge

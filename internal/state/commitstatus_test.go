@@ -408,10 +408,18 @@ func TestJudgedProposalStatus(t *testing.T) {
 		"openspec/changes/feat-j/proposal.md": judged, "openspec/changes/feat-j/tasks.md": doneTasks})
 	staleHead := branch("stale", map[string]string{".agents/review-policy.json": policy,
 		"openspec/changes/feat-j/proposal.md": staleJudged, "openspec/changes/feat-j/tasks.md": doneTasks})
+	// A current digest naming no approver waits like an empty line, on either line (#623 D3).
+	digest := ApprovalDigest([]byte(proposal), nil, nil)
+	unnamedHead := branch("unnamed", map[string]string{
+		"openspec/changes/feat-j/proposal.md": strings.Replace(proposal, "Approved-by:", "Approved-by: sha256:"+digest, 1), "openspec/changes/feat-j/tasks.md": doneTasks})
+	unnamedJudgedHead := branch("unnamed-judged", map[string]string{".agents/review-policy.json": policy,
+		"openspec/changes/feat-j/proposal.md": strings.Replace(proposal, "Judged-by:", "Judged-by: sha256:"+digest, 1), "openspec/changes/feat-j/tasks.md": doneTasks})
 	for _, tc := range []struct{ name, head, state, desc string }{
 		{"opt-in on", onHead, "success", "judged by codex (gpt-6-astra, high): feat-j"},
 		{"opt-in off", offHead, "pending", "awaiting owner approval (OPEN-Q): feat-j"},
 		{"stale judged", staleHead, "pending", "approval stale: feat-j"},
+		{"unnamed approval", unnamedHead, "pending", "awaiting owner approval (OPEN-Q): feat-j"},
+		{"unnamed judged approval", unnamedJudgedHead, "pending", "awaiting owner approval (OPEN-Q): feat-j"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changes := touchedChanges(context.Background(), repo, "origin/main", tc.head)
@@ -868,5 +876,25 @@ func TestRecordCommitStatus(t *testing.T) {
 	}
 	if calls := readCalls(t, log); len(calls) != 0 {
 		t.Fatalf("a missing commit still called gh: %q", calls)
+	}
+}
+
+// TestRepoHTMLURLUsesTheFinalEndpoint: the repository URL is the PR URL before its final /pull/<n> or /pulls/<n>,
+// so an owner or subpath named like a route stays in it (#623 R1). Wants are written by hand.
+//
+// spec: harness / Informational commit statuses on the PR head
+func TestRepoHTMLURLUsesTheFinalEndpoint(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/o/r/pull/7":             "https://github.com/o/r",
+		"http://gitea.local:3000/o/r/pulls/7":       "http://gitea.local:3000/o/r",
+		"https://github.com/pulls/r/pull/7":         "https://github.com/pulls/r",
+		"https://h.example/git/pull/r/pulls/7":      "https://h.example/git/pull/r",
+		"https://h.example/issues/2026/o/r/pulls/7": "https://h.example/issues/2026/o/r",
+		"https://github.com/o/r/issues/7":           "",
+		"https://github.com/o/r/pull/7/files":       "",
+	} {
+		if got := repoHTMLURL(in); got != want {
+			t.Errorf("repoHTMLURL(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

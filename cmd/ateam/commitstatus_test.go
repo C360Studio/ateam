@@ -67,7 +67,7 @@ func newStatusFixture(t *testing.T, statusJSON string) statusFixture {
 		"'pr list --state open'*) printf '%s' '" + prList + "';;\n" +
 		"'pr comment'*) [ -n \"$FAKE_COMMENT_SLEEP\" ] && exec sleep \"$FAKE_COMMENT_SLEEP\"; echo 'https://github.com/o/r/pull/7#issuecomment-42';;\n" +
 		"'pr list --head claude/pr-7 --state open'*) printf '[%s]' '" + prView + "';;\n" +
-		"'pr view 7 --json comments') printf '%s' \"${FAKE_HANDOFF_COMMENTS:-[]}\";;\n" +
+		"'pr view 7 --json comments'*) printf '%s' \"${FAKE_HANDOFF_COMMENTS:-[]}\";;\n" +
 		"'pr view 7 --json comments'*) printf '%s' '{\"comments\":[]}';;\n" +
 		"'api -X POST '*) echo 'response body secret-body' >&2; exit \"${FAKE_POST_EXIT:-0}\";;\n" +
 		"'api repos/'*) cat '" + statusFile + "';;\n" +

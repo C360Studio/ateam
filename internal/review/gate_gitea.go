@@ -149,7 +149,7 @@ func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, branch string
 	// Gitea names the rule in force only to a repository admin; the job token
 	// sees protected=true with an empty name, so the reader-level fields decide.
 	if *b.Protection == "" {
-		lines, ok := giteaProtection("(hidden from this token)", checks, *b.EnableStatusCheck, *b.Contexts, nil)
+		lines, ok := giteaProtection(branch, "(hidden from this token)", checks, *b.EnableStatusCheck, *b.Contexts, nil)
 		return giteaPrint(out, lines, ok), nil
 	}
 	name = "branch protection " + *b.Protection
@@ -163,7 +163,7 @@ func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, branch string
 	var status *forgeStatusError
 	switch {
 	case errors.As(err, &status) && (status.code == http.StatusForbidden || status.code == http.StatusNotFound):
-		lines, ok := giteaProtection(*b.Protection, checks, *b.EnableStatusCheck, *b.Contexts, nil)
+		lines, ok := giteaProtection(branch, *b.Protection, checks, *b.EnableStatusCheck, *b.Contexts, nil)
 		return giteaPrint(out, lines, ok), nil
 	case err != nil:
 		return false, err
@@ -171,7 +171,7 @@ func (s *giteaSource) upToDate(ctx context.Context, out io.Writer, branch string
 	if p.EnableStatusCheck == nil || p.Contexts == nil || p.BlockOutdated == nil {
 		return false, giteaShape(name, path, "enable_status_check, status_check_contexts or block_on_outdated_branch is missing")
 	}
-	lines, ok := giteaProtection(*b.Protection, checks, *p.EnableStatusCheck, *p.Contexts, p.BlockOutdated)
+	lines, ok := giteaProtection(branch, *b.Protection, checks, *p.EnableStatusCheck, *p.Contexts, p.BlockOutdated)
 	return giteaPrint(out, lines, ok), nil
 }
 
@@ -188,9 +188,9 @@ func giteaPrint(out io.Writer, lines []string, ok bool) bool {
 
 // giteaProtection holds when the rule requires each exact status check in
 // checks (owner ruling 1 on #143: no glob) and blocks a merge from a branch
-// behind main. A nil blockOutdated is a rule only an admin can read: it holds
+// behind branch, the branch whose rule it is. A nil blockOutdated is a rule only an admin can read: it holds
 // on the status checks alone and says so.
-func giteaProtection(rule string, checks []string, enabled bool, contexts []string, blockOutdated *bool) ([]string, bool) {
+func giteaProtection(branch, rule string, checks []string, enabled bool, contexts []string, blockOutdated *bool) ([]string, bool) {
 	var missing []string
 	for _, c := range checks {
 		if !slices.Contains(contexts, c) {
@@ -213,15 +213,15 @@ func giteaProtection(rule string, checks []string, enabled bool, contexts []stri
 		if name == "" {
 			name = want
 		}
-		return append(lines, fmt.Sprintf("no rule in force on main requires %s; branch protection %s has enable_status_check=%t status_check_contexts=%s", name, rule, enabled, listed)), false
+		return append(lines, fmt.Sprintf("no rule in force on %s requires %s; branch protection %s has enable_status_check=%t status_check_contexts=%s", branch, name, rule, enabled, listed)), false
 	}
 	if blockOutdated == nil {
 		// Owner ruling on #143: this passes, and says so in the run summary.
 		return append(lines, "rule strict=unverified (branch protection needs a repo-admin token; the job token can see protected, status check and context only)",
-			"::warning::the up-to-date rule is unverified: this token cannot read block_on_outdated_branch, so a head behind main is not checked here"), true
+			"::warning::the up-to-date rule is unverified: this token cannot read block_on_outdated_branch, so a head behind "+branch+" is not checked here"), true
 	}
 	if !*blockOutdated {
-		return append(lines, fmt.Sprintf("FAIL: branch protection %s requires %s with block_on_outdated_branch=false; a head behind main could merge", rule, want)), false
+		return append(lines, fmt.Sprintf("FAIL: branch protection %s requires %s with block_on_outdated_branch=false; a head behind %s could merge", rule, want, branch)), false
 	}
 	return lines, true
 }

@@ -514,3 +514,43 @@ func gitOnlyPath(t *testing.T) string {
 	}
 	return dir
 }
+
+// TestCheckOpenSpecUnnamedApproval: an Approved-by: carrying only the current digest names no approver, so spec-check
+// exits 1 naming it and the queue labels it unnamed, never approved (#623 D3).
+//
+// spec: harness / OpenSpec queue and stray Hold detection
+func TestCheckOpenSpecUnnamedApproval(t *testing.T) {
+	t.Setenv("PATH", gitOnlyPath(t))
+	const (
+		proposal = "# Change\n\nApproved-by:\n\n## Decisions you are making by approving\n\n- Nothing changes for any user of this fixture.\n\n## Why\n"
+		tasks    = "## 1. Tasks\n\n- [ ] 1.1 Do it\n"
+	)
+	digest := ApprovalDigest([]byte(proposal), nil, nil)
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	writeRepoFile(t, repo, "openspec/config.yaml", "schema: spec-driven\n")
+	writeRepoFile(t, repo, "openspec/changes/nameless/tasks.md", tasks)
+	writeRepoFile(t, repo, "openspec/changes/nameless/proposal.md", strings.Replace(proposal, "Approved-by:", "Approved-by: sha256:"+digest, 1))
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "nameless")
+
+	out, code, err := CheckOpenSpec(context.Background(), repo)
+	if code != 1 || err == nil {
+		t.Fatalf("nameless approval: code=%d err=%v, want exit 1; out=%s", code, err, out)
+	}
+	want := "openspec/changes/nameless/proposal.md: approval unnamed (Approved-by: names no approver); re-approve as Approved-by: <name> (<YYYY-MM-DD>) sha256:" + digest + "\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("missing %q in:\n%s", want, out)
+	}
+	changes, err := ScanOpenSpecQueue(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, _ := FormatOpenSpecQueue(changes)
+	if !strings.Contains(queue, "approval unnamed") || strings.Contains(queue, "approved sha256:") {
+		t.Errorf("queue must label the change unnamed and never approved:\n%s", queue)
+	}
+	if !strings.Contains(queue, "digest   sha256:"+digest+" is the current digest to approve with") {
+		t.Errorf("queue must print the digest to approve with:\n%s", queue)
+	}
+}

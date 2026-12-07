@@ -83,7 +83,17 @@ func ParseArgs(args []string) (Options, error) {
 	fs.IntVar(&opts.Runs, "runs", 1, "number of baseline and mutant runs")
 	fs.DurationVar(&opts.Timeout, "timeout", 2*time.Minute, "per-run go test timeout")
 	fs.Uint64Var(&opts.Seed, "seed", 1, "Rapid/property seed (must be > 0)")
+	// A help request prints the flags, which the discarded output would
+	// otherwise hide, and returns flag.ErrHelp for the caller to exit 0 (#468).
+	if len(args) > 0 && args[0] == "help" {
+		args = []string{"-h"}
+	}
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, "Usage: ateam mutate -pkg PKG -test NAME -file FILE -mutant FILE [-expect FILE:LINE]... [-expect-text TEXT]... [flags]")
+			fs.SetOutput(os.Stderr)
+			fs.PrintDefaults()
+		}
 		return opts, err
 	}
 	opts.Expect = expect
