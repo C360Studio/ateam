@@ -258,17 +258,6 @@ export function groupCardsByColumn(cards: BoardCard[]): Record<string, BoardCard
 	return grouped;
 }
 
-export function formatFiveFieldPrompt(h: Handoff): string {
-	const val = (v?: string) => (v && v.trim() ? v.trim() : 'none');
-	return [
-		`Goal: ${val(h.goal)}`,
-		`Addresses: ${val(h.addresses)}`,
-		`Constraints: ${val(h.constraints)}`,
-		`Done when: ${val(h.done_when)}`,
-		`Checks to run: ${val(h.checks_to_run)}`
-	].join('\n');
-}
-
 export interface UserBadge {
 	name: string;
 	email: string;
@@ -346,10 +335,12 @@ export interface OpsItem {
 	drifted: boolean;
 }
 
-function sameCommitSHA(a?: string, b?: string): boolean {
+// sameCommitSHA, isPRCard and cardPRNumber follow SameCommitSHA, isPRCard and cardPRNumber in
+// internal/state/state.go, so the board and the CLI classify a worktree's pull request alike (#476).
+export function sameCommitSHA(a?: string, b?: string): boolean {
 	const ca = a?.trim().toLowerCase() ?? '';
 	const cb = b?.trim().toLowerCase() ?? '';
-	if (!ca || !cb || ca === 'uncommitted' || cb === 'uncommitted' || ca === 'head' || cb === 'head') {
+	if (!ca || !cb || ca === 'uncommitted' || cb === 'uncommitted') {
 		return ca === cb;
 	}
 	return ca.startsWith(cb) || cb.startsWith(ca);
@@ -359,8 +350,15 @@ function isPRCard(c: BoardCard): boolean {
 	return c.type === 'pr' || c.id.includes('-PR-') || c.id.startsWith('PR-');
 }
 
-function cardPRNumber(c: BoardCard): number {
-	return c.number ?? (c.id.match(/(\d+)$/) ? Number(c.id.match(/(\d+)$/)![1]) : 0);
+export function cardPRNumber(c: BoardCard): number {
+	if (c.number && c.number > 0) return c.number;
+	for (const prefix of ['GH-PR-', 'GT-PR-', 'PR-']) {
+		if (!c.id.startsWith(prefix)) continue;
+		const raw = c.id.slice(prefix.length);
+		// Go's strconv.Atoi: an optional sign and decimal digits only.
+		if (/^[+-]?\d+$/.test(raw) && Number(raw) > 0) return Number(raw);
+	}
+	return 0;
 }
 
 function formatPRLabel(c: BoardCard): string {

@@ -2,16 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
 	BOARD_COLUMNS,
 	buildOpsItems,
+	cardPRNumber,
 	cardMatchesRequirement,
 	compareInstants,
 	filterCards,
-	formatFiveFieldPrompt,
 	formatUserBadge,
 	groupCardsByColumn,
 	resolveCardRelations,
 	resolveConfiguredForges,
 	resolveRequirementCards,
 	safeHref,
+	sameCommitSHA,
 	specPanelRows,
 	worktreeHandoff,
 	type BoardCard,
@@ -77,23 +78,6 @@ describe('board helpers', () => {
 				column: 'needs-decision'
 			})
 		).toHaveLength(1);
-	});
-
-	// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
-	it('formats the 5-field SemEngine pickup prompt deterministically', () => {
-		const out = formatFiveFieldPrompt({
-			goal: 'Ship SvelteKit UI',
-			addresses: 'ATEAM-4',
-			constraints: '',
-			done_when: 'task verify green',
-			checks_to_run: 'task verify',
-			branch: 'gemini/ui',
-			checkpoint_sha: 'abc1234',
-			dirty: false
-		});
-		expect(out).toContain('Goal: Ship SvelteKit UI');
-		expect(out).toContain('Constraints: none');
-		expect(out).toContain('Checks to run: task verify');
 	});
 
 	// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
@@ -541,4 +525,42 @@ it('the newest-on-branch handoff fallback is chronological, tie-broken by key, a
 	expect(worktreeHandoff(state(tie), '', 'main')?.goal).toBe('claude');
 	// The exact <agent>@<branch> slot still wins over a newer handoff on the branch.
 	expect(worktreeHandoff(state(fraction), 'claude', 'main')?.goal).toBe('older');
+});
+
+// The expected values are Go's SameCommitSHA and cardPRNumber results (internal/state/state.go), read by hand (#476).
+// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+it('matches commits and pull request numbers by the same rules as the CLI', () => {
+	const sha: [string | undefined, string | undefined, boolean][] = [
+		['abc1234', 'ABC1234def', true],
+		[' abc1234 ', 'abc12', true],
+		['abc1234', 'abd1234', false],
+		['', '', true],
+		['', 'abc', false],
+		[undefined, 'abc', false],
+		['uncommitted', 'UNCOMMITTED', true],
+		['uncommitted', 'uncommittedx', false],
+		['HEAD', 'headab', true]
+	];
+	for (const [a, b, want] of sha) {
+		expect(sameCommitSHA(a, b), `${a} vs ${b}`).toBe(want);
+	}
+	const card = (id: string, number?: number): BoardCard =>
+		({ id, number, title: '', column: 'done', type: 'pr' }) as BoardCard;
+	const nums: [BoardCard, number][] = [
+		[card('GH-PR-7'), 7],
+		[card('GT-PR-8'), 8],
+		[card('PR-9'), 9],
+		[card('GH-PR-7', 42), 42],
+		[card('GH-PR-7', 0), 7],
+		[card('GH-PR-7', -3), 7],
+		[card('GH-12'), 0],
+		[card('ATEAM-4'), 0],
+		[card('GH-PR-x7'), 0],
+		[card('GH-PR-0'), 0],
+		[card('GH-PR--5'), 0],
+		[card('GH-PR-+6'), 6]
+	];
+	for (const [c, want] of nums) {
+		expect(cardPRNumber(c), `${c.id} number=${c.number}`).toBe(want);
+	}
 });
