@@ -5,7 +5,7 @@ Drafted in the developer run: claude, opus (`claude-opus-5-5`), medium effort.
 ## Context
 
 - `.agents/skills/coordinate/SKILL.md:18` starts a developer run with the host's launch tool (herdr: `hc run --bg … --label role=developer`) and checks nothing about the host first; it already lists the coordinator's own children with `hc ls --label role=developer`.
-- `SKILL.md:22` starts reviewers through `ateam review request --return-to <id> <pr>`, which prints the herdr manifest's launch text.
+- `SKILL.md:22` starts reviewers through `ateam review request --return-to <id> <pr>`, which prints the herdr manifest's launch text, and on `REQUEST CHANGES` passes the developer the `ateam review request --reviewer-session` line; `.agents/skills/review-pr/SKILL.md:35` and `docs/hosts.md:51` send the next round back to that same reviewer session, so a reviewer's record does not end its work.
 - `.agents/hosts/herdr.toml:31` names a reviewer terminal `review-pr-{pr}-<S>` and gives it no `role=` label; the file is a gate file (`scripts/gate-files.sh`).
 - `SKILL.md:34` starts judges as `judge-<n>-<S>` with `--label role=judge`; nothing ends a judge or reviewer terminal after its comment lands (`grep -rn 'hc kill\|hc rm' .agents docs` finds none).
 - `.agents/contracts/coordinator.md:5` lists the owner gates and stop conditions; it names no host limit.
@@ -15,7 +15,7 @@ Drafted in the developer run: claude, opus (`claude-opus-5-5`), medium effort.
 
 ## Goals / Non-Goals
 
-- Goals: the coordinator never starts a run past a session cap or under a free-disk floor; held launches are named to the owner and retried; finished judge and reviewer terminals are closed.
+- Goals: the coordinator never starts a run past a session cap or under a free-disk floor; admission keeps progress possible; held launches are named to the owner and retried, and a capacity deadlock is named rather than retried forever; finished judge and reviewer terminals are closed, a reviewer awaiting fixes is kept.
 - Non-goals: an ateam command; stopping running sessions; trimming GOCACHE; labelling reviewer launches.
 
 ## Decisions
@@ -25,28 +25,32 @@ Drafted in the developer run: claude, opus (`claude-opus-5-5`), medium effort.
 (b) `ateam state capacity` printing `capacity: ok` or `capacity: hold <reason>`. Cost: a command, its flags, Go tests with mutation evidence, and shelling out to `hc` for herdr-only counts. Blast radius: new CLI surface for every adopter during the feature freeze. Forecloses nothing; (a) can move to (b) later.
 Adopter seam: an adopter's coordinator follows the shipped skill; doing nothing gets the defaults in D3.
 
-**D2. What is counted (recommended: a).**
-(a) Sessions and free disk. Live sessions are the coordinator's own herdr children with `role=developer` or `role=judge`, plus reviewer terminals whose name starts `review-pr-` (no label exists, and adding one touches the gate file `herdr.toml`). Disk is the `df` available column for the repository's filesystem. Cost: three `hc ls` reads and one `df`. Forecloses reacting to load spikes.
+**D2. What is counted, and in what order (recommended: a).**
+(a) Sessions and free disk, from one `hc ls --json` snapshot per check, filtered to entries whose `parent` is the coordinator: developers by `role=developer`, judges by `role=judge`, reviewers by a name starting `review-pr-` (no label exists, and adding one touches the gate file `herdr.toml`). Disk is the `df -Pk <repository root>` available column. Admission order: (1) close eligible finished helpers (D5); (2) start held helpers that already-started units wait on, before any developer; (3) start a developer only while live sessions + 1 < the session cap, so one slot stays for a judge or reviewer; (4) a reviewer also needs live reviewers < the reviewer cap. Never exceed a cap. Cost: one list read, one `df`, four ordered rules in text. Forecloses reacting to load spikes.
 (b) Also load average and memory pressure. Cost: `uptime` parsing plus macOS-only `memory_pressure`; a reading taken between two verify runs says nothing about the next. On 2026-12-06 memory stayed 68% free.
+Without (a)'s reserved slot, ten developers waiting on ten proposal judges hold every slot at ten of ten, and no helper launch can ever free one (judge ruling on PR #711).
 Adopter seam: on a host without a session list (cli, Enjoy), only the disk floor applies; the skill says so.
 
 **D3. Defaults and overrides (recommended: a).**
-(a) Sessions = cores; reviewers = cores / 4 rounded down, at least 1; disk floor 10 GiB; overrides `ATEAM_MAX_SESSIONS`, `ATEAM_MAX_REVIEWERS`, `ATEAM_MIN_FREE_GIB`, a positive integer each, any other value ignored. Cost: one docs paragraph. One verify's GOCACHE growth is unmeasured; 10 GiB is over 100 worktrees of ~80 MB, and the floor is overridable.
-(b) The issue's 20 GiB floor. Holds every launch on the owner's Mac today (17.8 GiB free).
-Adopter seam: unset env gives the machine-derived defaults; a committed setting cannot change them (per-machine values, AGENTS.md § 3).
+(a) Sessions = cores (`getconf _NPROCESSORS_ONLN`); reviewers = cores / 4 rounded down, at least 1; disk floor 10 GiB; overrides `ATEAM_MAX_SESSIONS`, `ATEAM_MAX_REVIEWERS`, `ATEAM_MIN_FREE_GIB`. Each override counts only when it is a whole number of at least 1 (digits only); any other value, or none, uses the default. These are heuristic starting values: one verify's GOCACHE growth is unmeasured, so the 10 GiB floor is not a proven safe margin. Cost: one docs paragraph. They tune one host's resources, not a team workflow or merge gate, so env is the right place (AGENTS.md § 3) and the issue's owner comment asks for them.
+(b) The issue's 20 GiB floor. Holds every launch on the owner's Mac today (17.8 GiB free); equally unmeasured.
+Adopter seam: unset env gives the machine-derived defaults; a committed setting cannot change them.
 
 **D4. At a limit (recommended: a).**
-(a) Hold the launch, name it and the limit in the next owner message (`#641 held: 10 of 10 sessions live`), and retry at the next wake-up; never stop a running session. A hold is not a question and adds no `owner-prompts:` count.
+(a) A temporary hold: hold the launch, name it and the limit in the next owner message (`#641 held: 10 of 10 sessions live`), and retry at the next wake-up. A capacity deadlock: a held helper launch while no counted session can free a slot without it (every live session a developer waiting on a judge, reviewer or the owner), or a session cap below 2, which cannot fit a developer and its helper. Then the owner message names it as a capacity deadlock with the owner actions that clear it (raise `ATEAM_MAX_SESSIONS` on this machine, or end a session themselves), and the coordinator stops retrying that launch until the owner answers or a session ends. Neither adds an `owner-prompts:` count; never stop a running session.
 (b) Stop the oldest idle developer to make room. A safety action on running work; rejected by the issue.
 
 **D5. Closing finished helpers (recommended: a).**
-(a) After a judge's ruling comment or a reviewer's record is posted, its wake-up arrived and `hc ls` shows the terminal idle, `hc kill <name>` then `hc rm <name>`. Reviewer review checkouts left behind are already removed by `ateam state prune`. Developers are never closed by the coordinator.
+(a) Close (`hc kill <name>` then `hc rm <name>`) a judge once its ruling comment is posted, its wake-up arrived and `hc ls` shows it idle; close a reviewer under the same three conditions only when it is no longer needed: its latest record approves, its pull request is closed or merged, or it declined further rounds. A reviewer whose `REQUEST CHANGES` round awaits fixes stays open and counts toward both caps, so the next round goes to it through the existing `--reviewer-session` line. Review checkouts left behind are removed by `ateam state prune`. Developers are never closed by the coordinator.
 (b) Leave closing to the owner. Today's state: 15 idle judges held ~2 GB.
+(c) Close every reviewer after any record. Breaks same-session re-review; rejected by the judge ruling on PR #711.
 
 ## Risks / Trade-offs
 
 - The agent does the arithmetic; a wrong count holds or over-launches by one. Mitigation: the skill gives the exact commands and the comparison.
 - Closing a reviewer that has not yet removed its checkout leaves the checkout for `ateam state prune`.
+- A kept `REQUEST CHANGES` reviewer holds a reviewer slot while the developer fixes; at a reviewer cap of 1 a second PR's review waits for it.
+- The disk floor is a heuristic; a verify can still fill the disk if the cache grows past it.
 
 ## Migration Plan
 

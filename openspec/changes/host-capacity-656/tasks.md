@@ -2,15 +2,15 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk only, D3 machine defaults with per-machine overrides, D4 hold and name, D5 close finished helpers). Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers, keep a reviewer awaiting fixes). Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
-- [ ] 2.1 Capacity check paragraph in `.agents/skills/coordinate/SKILL.md` § 2 (premise: `SKILL.md:18` launches with no host check), referenced before the reviewer request (`:22`) and the judge launch (`:34`). Accept: names `getconf _NPROCESSORS_ONLN`, `df -Pk`, the three `hc ls` counts (`role=developer`, `role=judge`, `review-pr-` names), the three env overrides with their defaults, hold-and-retry, and "never stop a running session".
-- [ ] 2.2 Held-launch line in § 4 owner message (premise: `SKILL.md:28` lists what the message carries). Accept: a held launch is named with its limit, adds no `owner-prompts:` count.
-- [ ] 2.3 Close-out of finished judges and reviewers with `hc kill` then `hc rm` (premise: no close-out exists, design Context). Accept: never names a developer session.
+- [ ] 2.1 Capacity check paragraph in `.agents/skills/coordinate/SKILL.md` § 2 (premise: `SKILL.md:18` launches with no host check), referenced before the reviewer request (`:22`) and the judge launch (`:34`). Accept: names `getconf _NPROCESSORS_ONLN`, `df -Pk`, one `hc ls --json` snapshot filtered by `parent` with the three counts (`role=developer`, `role=judge`, `review-pr-` names), the admission order (close finished helpers, held helpers first, a developer only with a slot left for a helper, reviewer cap), the three env overrides with positive-integer validation and fallback, the floor named a heuristic, hold-and-retry, and "never stop a running session".
+- [ ] 2.2 Held-launch line in § 4 owner message (premise: `SKILL.md:28` lists what the message carries). Accept: a held launch is named with its limit; a capacity deadlock (every live session a developer waiting, or a cap below 2) is named with its clearing actions and not retried until the owner answers or a session ends; neither adds an `owner-prompts:` count.
+- [ ] 2.3 Close-out of finished judges and reviewers with `hc kill` then `hc rm` (premise: no close-out exists, design Context). Accept: closes a judge after its ruling, a reviewer only after an approving record, a closed PR or a declined round; keeps a `REQUEST CHANGES` reviewer for the `--reviewer-session` round; never names a developer session.
 - [ ] 2.4 One sentence in `.agents/contracts/coordinator.md` (premise: `coordinator.md:5`) and a paragraph in `docs/hosts.md` on the overrides. Accept: wording matches the skill.
-- [ ] 2.5 Template test in `internal/bootstrap/coordinator_test.go` citing `// spec: openspec/specs/harness/spec.md#Requirement: Coordinator host capacity`. Accept: passes; `task mutate:check` on the embedded skill text records `detection` for removing the hold rule.
+- [ ] 2.5 Template test in `internal/bootstrap/coordinator_test.go` citing `// spec: openspec/specs/harness/spec.md#Requirement: Coordinator host capacity`. Accept: passes; `task mutate:check` on the embedded skill text records `detection` for removing the hold rule, the reserved helper slot and the keep-reviewer-awaiting-fixes rule; the test cites each scenario's phrases (all-developers-waiting deadlock, `REQUEST CHANGES` -> fixes -> same-session re-review).
 - [ ] 2.6 `task verify`, `ateam doctor --check` green; evidence recorded here, with `scripts/gate-files.sh` output.
 
 ## 3. Close

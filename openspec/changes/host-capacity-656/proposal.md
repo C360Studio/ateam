@@ -10,10 +10,10 @@ Approved-by:
 Approving accepts the recommended option of each decision unless you name another.
 
 - **D1. The coordinator runs the check itself, from its skill text** (recommended). Before each launch it counts its own live sessions and reads free disk with two ordinary shell commands; ateam gains no new command. The other option is an ateam command printing one `ok` or `hold` line, with tested thresholds but new code during the feature freeze.
-- **D2. Two limits only: how many sessions, and free disk** (recommended). The coordinator caps its live developer, judge and reviewer sessions together, caps reviewers lower, and holds every launch while free disk is under a floor. It does not read load average or memory pressure, which swing second to second and (memory) have no portable command. The other option checks all four.
-- **D3. Defaults come from the machine, and you can change them per machine** (recommended). All sessions: one per CPU core (10 on your Mac). Reviewers: a quarter of the cores, at least one (2 here). Free disk floor: 10 GiB. Each has an environment override for that machine only, never a committed setting. The other option keeps the issue's 20 GiB floor, which would hold every launch on your Mac today (17.8 GiB free on 2026-12-07).
-- **D4. Held, never dropped or stopped** (recommended). At a limit the coordinator starts nothing new, names each held launch and why in its next message to you, and retries at its next wake-up. It never stops a running session to make room.
-- **D5. Finished judges and reviewers are closed** (recommended). Once a judge's ruling or a reviewer's record is posted, its wake-up has arrived and its terminal has gone idle, the coordinator ends and removes that terminal. Developer sessions are never closed by the coordinator. The other option leaves closing to you.
+- **D2. Two limits only: how many sessions, and free disk** (recommended). The coordinator reads one list of its own sessions, closes finished helpers first, then caps its live developer, judge and reviewer sessions together, caps reviewers lower, and holds every launch while free disk is under a floor. Developers never take the last free slot: one always stays open for a judge or reviewer, and free slots go first to helpers that work already started is waiting on. It does not read load average or memory pressure, which swing second to second and (memory) have no portable command. The other option checks all four.
+- **D3. Defaults come from the machine, and you can change them per machine** (recommended). All sessions: one per CPU core (10 on your Mac). Reviewers: a quarter of the cores, at least one (2 here). Free disk floor: 10 GiB, a starting guess, not a measured safe value. Each has an environment override for that machine only, never a committed setting; an override that is not a whole number above zero is ignored and the default used. The other option keeps the issue's 20 GiB floor, which would hold every launch on your Mac today (17.8 GiB free on 2026-12-07).
+- **D4. Held, never dropped or stopped** (recommended). At a limit the coordinator starts nothing new, names each held launch and why in its next message to you, and retries at its next wake-up. When no running session can free a slot (for example every slot holds a developer waiting for a judge, or a limit is set too low for a developer and its helper), it tells you it is stuck on capacity and what would unstick it (raise the limit on this machine, or end a session yourself) instead of retrying forever. It never stops a running session to make room.
+- **D5. Finished judges and reviewers are closed; a reviewer that asked for changes is kept** (recommended). Once a judge's ruling is posted, its wake-up has arrived and its terminal has gone idle, the coordinator ends and removes that terminal. A reviewer is closed the same way once it approves or its pull request closes; a reviewer that asked for changes stays open so the same reviewer reviews the fixes, as today. Developer sessions are never closed by the coordinator. The other option leaves closing to you.
 
 ## Why
 
@@ -21,8 +21,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## What Changes
 
-1. `.agents/skills/coordinate/SKILL.md`: a pre-launch capacity check in § 2 (developers), § 3 (reviewers) and Hold-my-beer (judges); the held-launch line in § 4; the close-out after a ruling or record.
-2. `.agents/contracts/coordinator.md`: one sentence: hold at capacity, never stop a running session, close finished helpers.
+1. `.agents/skills/coordinate/SKILL.md`: a pre-launch capacity check in § 2 (developers), § 3 (reviewers) and Hold-my-beer (judges); the held-launch and capacity-deadlock lines in § 4; the close-out after a ruling or a reviewer's last record.
+2. `.agents/contracts/coordinator.md`: one sentence: hold at capacity, keep a slot for helpers, name a capacity deadlock, never stop a running session, close finished helpers.
 3. `docs/hosts.md`: the three overrides and their defaults.
 4. A spec Requirement and a template test on the shipped text.
 
