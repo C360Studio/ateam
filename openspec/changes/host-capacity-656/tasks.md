@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers, keep a reviewer awaiting fixes). Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers, keep a reviewer awaiting fixes).
 
 ## 2. Implementation
 
