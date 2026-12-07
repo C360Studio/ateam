@@ -305,6 +305,11 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 			"For a gate-file change, its How to answer line is the owner's yes, naming the PR and that sha, said in that developer run.",
 			// D2: unchanged queue-check findings outside the milestone shrink to a count.
 			"Show the full `ateam state queue-check` findings in your first owner message of the run and whenever they differ from your last owner message. Otherwise show in full only the findings that name the milestone you coordinate or its issues, and count the rest in one line,",
+			// owner-status-table-640 D1-D5: fixed message layout and status table.
+			"Lay out every owner message in the same four parts, in this order. **What changed:** 1–5 bullets, each naming the issue, its developer run, the head sha and the record or ruling link. Then each waiting gate, laid out as above, or the line `Nothing is waiting on you.`",
+			"Then a status table, `| Issue | Run | PR | State |`, with one row per unit in merge order and each merged unit kept until the milestone closes,",
+			"`Merged <sha>`, `Proposal awaiting approval`, `Question waiting on you`, `Judge <run> ruling on <what>`, `Developer implementing`, `In review (<run>)`, `Round-N review`, `Developer fixing round-N findings`, `Approved; archiving, then auto-merge`, `Green; holding for #x, #y`, `Draft; holding for #x`, `Gate files: waiting on your yes at <sha>`, `Blocked by flake #n`.",
+			"Then, only when your merge order changed, one `Merge order: #<issue> -> #<issue>` line. The table stays in chat; your handoff in step 5 keeps its own format.",
 		},
 		".agents/contracts/coordinator.md": {
 			"each pull request that message newly asks about, never for a gate repeated while still unanswered;",
