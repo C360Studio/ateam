@@ -170,6 +170,60 @@ func TestScanShortcutsRustPythonAndNestedBuildDirs(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsAfterLongLine(t *testing.T) {
+	// Wrong behavior: a line over bufio.Scanner's 64 KB default fails the scan and the file's shortcuts vanish (#471).
+	dir := t.TempDir()
+	body := "// shortcut: before the long line, kept\n" +
+		"var blob = \"" + strings.Repeat("x", 70*1024) + "\"\n" +
+		"// shortcut: after the long line, kept too\n"
+	if err := os.WriteFile(filepath.Join(dir, "gen.go"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatalf("ScanShortcuts: %v", err)
+	}
+	if len(items) != 2 || items[0].Line != 1 || items[1].Line != 3 || items[1].Limit != "after the long line" {
+		t.Fatalf("got %+v, want shortcuts at lines 1 and 3 of gen.go", items)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
+func TestScanShortcutsGenericDirsSkippedOnlyAtRoot(t *testing.T) {
+	// Wrong behavior: build, bin, docs, vendor or benchmarks skipped at any depth, hiding internal/build/ or
+	// src/bin/ (#471); or skipped nowhere, scanning the root's output and vendored code.
+	dir := t.TempDir()
+	nested := []string{"internal/build/b.go", "crate/src/bin/main.rs", "pkg/docs/gen.sh", "pkg/vendor/v.go", "pkg/benchmarks/x.py"}
+	skipped := []string{"build/b.go", "bin/run.sh", "docs/gen.sh", "vendor/v.go", "benchmarks/x.py",
+		"pkg/target/out.rs", "ui/node_modules/m.js", "internal/web/dist/app.js"}
+	for _, name := range append(append([]string{}, nested...), skipped...) {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("# shortcut: "+name+", upgrade later\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := ScanShortcuts(dir)
+	if err != nil {
+		t.Fatalf("ScanShortcuts: %v", err)
+	}
+	got := map[string]bool{}
+	for _, it := range items {
+		got[it.File] = true
+	}
+	for _, name := range nested {
+		if !got[name] {
+			t.Errorf("%s not reported (all: %+v)", name, items)
+		}
+	}
+	if len(got) != len(nested) {
+		t.Errorf("got %d files, want only the %d nested ones (all: %+v)", len(got), len(nested), items)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Inline shortcut inventory
 func TestScanShortcutsRustdocAndBracketedCommas(t *testing.T) {
 	dir := t.TempDir()
 	src := strings.Join([]string{
