@@ -1,5 +1,5 @@
 # Proposal: gate-branch-msg-635
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-07) sha256:09e62a9e1309
 
 ## Track
 
