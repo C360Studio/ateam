@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -1717,25 +1718,50 @@ func preserveCorruptCache(root string, data []byte) (string, error) {
 	if existing, err := os.ReadFile(dest); err == nil && bytes.Equal(existing, data) {
 		return dest, nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), "state.json.corrupt.*.tmp")
+	tmp, err := corruptCopyTemp(filepath.Dir(dest))
 	if err != nil {
 		return "", err
 	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(data); err == nil {
-		err = tmp.Sync()
+	// Any failure before the rename leaves no copy and fails the load, so the original is never replaced
+	// without a complete, synced copy beside it (#621 review P1).
+	if err := writeSyncClose(tmp, data); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
 	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmpPath, dest)
-	}
-	if err != nil {
-		_ = os.Remove(tmpPath)
+	if err := os.Rename(tmp.Name(), dest); err != nil {
+		_ = os.Remove(tmp.Name())
 		return "", err
 	}
 	return dest, nil
+}
+
+// corruptCopyFile is the part of *os.File preserveCorruptCache uses.
+type corruptCopyFile interface {
+	Write([]byte) (int, error)
+	Sync() error
+	Close() error
+	Name() string
+}
+
+// corruptCopyTemp creates the temp file a corrupt cache is copied into; tests replace it to fail a write or sync.
+var corruptCopyTemp = func(dir string) (corruptCopyFile, error) {
+	return os.CreateTemp(dir, "state.json.corrupt.*.tmp")
+}
+
+// writeSyncClose writes all of data, syncs and closes f, returning the first failure; a short write with no
+// error is io.ErrShortWrite. f is closed in every case.
+func writeSyncClose(f corruptCopyFile, data []byte) error {
+	n, err := f.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // loadWriterLease fills Writer from the lease file. A bad file is a pickup warning, never a load failure, and reads as

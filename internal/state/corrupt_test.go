@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,5 +155,90 @@ func TestUnreadableCacheStaysAnError(t *testing.T) {
 	}
 	if copies := corruptCopies(t, root); len(copies) != 0 {
 		t.Fatalf("copies = %q, want none for a read error", copies)
+	}
+}
+
+// failingCopy wraps the real temp file and fails one step the way a full disk, a file-size limit or an I/O error
+// would.
+type failingCopy struct {
+	*os.File
+	writeLimit int   // when > 0, write only this many bytes
+	writeErr   error // returned by Write, with writeLimit bytes written
+	syncErr    error
+	closeErr   error
+}
+
+func (f *failingCopy) Write(p []byte) (int, error) {
+	if f.writeLimit > 0 && f.writeLimit < len(p) {
+		n, err := f.File.Write(p[:f.writeLimit])
+		if err != nil {
+			return n, err
+		}
+		return n, f.writeErr
+	}
+	if f.writeErr != nil {
+		return 0, f.writeErr
+	}
+	return f.File.Write(p)
+}
+
+func (f *failingCopy) Sync() error {
+	if f.syncErr != nil {
+		return f.syncErr
+	}
+	return f.File.Sync()
+}
+
+func (f *failingCopy) Close() error {
+	err := f.File.Close()
+	if f.closeErr != nil {
+		return f.closeErr
+	}
+	return err
+}
+
+// spec: harness / Durable shared state and five-field handoff
+func TestCorruptCacheCopyFailuresFailTheLoad(t *testing.T) {
+	errDisk := errors.New("no space left on device")
+	errIO := errors.New("input/output error")
+	for _, tc := range []struct {
+		name string
+		f    failingCopy
+		want string
+	}{
+		{"write error", failingCopy{writeErr: errDisk}, "no space left on device"},
+		{"partial write with an error (file-size limit)", failingCopy{writeLimit: 10, writeErr: errors.New("file too large")}, "file too large"},
+		{"short write without an error", failingCopy{writeLimit: 10}, "short write"},
+		{"sync error", failingCopy{syncErr: errIO}, "input/output error"},
+		{"close error", failingCopy{closeErr: errIO}, "input/output error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeCorrupt(t, root)
+			orig := corruptCopyTemp
+			t.Cleanup(func() { corruptCopyTemp = orig })
+			corruptCopyTemp = func(dir string) (corruptCopyFile, error) {
+				file, err := os.CreateTemp(dir, "state.json.corrupt.*.tmp")
+				if err != nil {
+					return nil, err
+				}
+				f := tc.f
+				f.File = file
+				return &f, nil
+			}
+			_, err := Update(root, func(*State) error { return nil })
+			if err == nil || !strings.Contains(err.Error(), "preserving it failed") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Update = %v; want the load to fail with %q", err, tc.want)
+			}
+			if got, _ := os.ReadFile(CacheFilePath(root)); string(got) != string(corruptBytes) {
+				t.Fatalf("state.json = %q, want the corrupt bytes unchanged", got)
+			}
+			entries, _ := os.ReadDir(filepath.Join(root, ".ateam"))
+			for _, e := range entries {
+				if e.Name() != "state.json" && e.Name() != "state.lock" {
+					t.Fatalf(".ateam holds %q after a failed copy; want no copy and no temp file", e.Name())
+				}
+			}
+		})
 	}
 }
