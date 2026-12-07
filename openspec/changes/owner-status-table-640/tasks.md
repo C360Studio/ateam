@@ -8,7 +8,8 @@
 
 - [x] 2.1 D1–D4 in `.agents/skills/coordinate/SKILL.md` step 4 (premise: step 4 lays out a gate as Status, Decision needed, How to answer, Reference, and says nothing of a message's overall order or a status table). Accept: one paragraph names the four parts in order, the `| Issue | Run | PR | State |` table in merge order with merged rows kept until the milestone closes, and the State phrases; step 5 unchanged (D5).
 - [x] 2.2 Add the paragraph's key phrases to `internal/bootstrap/coordinator_test.go`. Accept: the test passes and fails against the old skill text (mutation by `cp` + SHA-256). Done: restoring HEAD's skill text failed `TestInitShipsOwnerMessageRoutes` on all 4 new phrases (`detection`); SHA-256 matched after restore.
-- [ ] 2.3 `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: this change will touch none. Generated checks: not applicable, no code logic changes (text and a phrase-list test).
+- [x] 2.3 `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: this change will touch none. Generated checks: not applicable, no code logic changes (text and a phrase-list test).
+  Evidence at `88e3ff8`: `task verify` exit 0 on a clean tree (after `npm ci` in `ui/`); `ateam doctor --check` exit 0.
 
 ## 3. Close
 
