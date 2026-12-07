@@ -3430,7 +3430,7 @@ func BuildPickupSummary(st *State) string {
 	if len(decisions) > 0 {
 		fmt.Fprintf(&b, "Recent decisions:\n")
 		for _, c := range decisions {
-			fmt.Fprintf(&b, "  - %s (%s): %s\n", c.ID, c.Title, c.Decision)
+			fmt.Fprintf(&b, "  - %s (%s): %s\n", c.ID, c.Title, displayDecision(c.Decision, c.Milestone))
 		}
 	}
 	writePickupHandoffs(&b, st)
