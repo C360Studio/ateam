@@ -13,4 +13,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record (https://github.com/C360Studio/ateam/pull/698#issuecomment-7484626537): archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
