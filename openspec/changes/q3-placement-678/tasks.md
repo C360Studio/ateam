@@ -3,7 +3,7 @@
 ## 1. Approval
 
 - [x] 1.1 Owner approves the proposal.
-- [ ] 1.2 Owner (or a judge) approves the D3 amendment (judge ruling https://github.com/C360Studio/ateam/pull/699#issuecomment-7488099119) at its new digest. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.2 Owner (or a judge) approves the D3 amendment (judge ruling https://github.com/C360Studio/ateam/pull/699#issuecomment-7488099119) at its new digest.
 
 ## 2. Implementation
 
