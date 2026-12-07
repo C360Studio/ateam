@@ -898,8 +898,8 @@ func (s *Server) handleOpenSpecApprove(w http.ResponseWriter, r *http.Request) {
 	err = files.Write(ctx, req.Branch, head, "docs(openspec): approve "+req.Change+" via ateam serve", writes, unchanged)
 	// Browsers send Sec-Fetch-Site on every fetch; curl and agent HTTP clients do not, so browser=false is the signal the
 	// shortcut at the top of this handler waits for. A caller can forge the header: this flags a careless agent only.
-	browser := r.Header.Get("Sec-Fetch-Site") != ""
-	log.Printf("openspec approve %s on %s as %s from %s browser=%t: %v", req.Change, req.Branch, login, r.RemoteAddr, browser, err)
+	log.Printf("openspec approve %s on %s as %s from %s browser=%t: %v", req.Change, req.Branch, login, r.RemoteAddr,
+		r.Header.Get("Sec-Fetch-Site") != "", err)
 	if errors.Is(err, state.ErrForgeConflict) {
 		writeError(w, http.StatusConflict, err.Error()+retry)
 		return
