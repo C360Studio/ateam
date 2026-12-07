@@ -92,7 +92,7 @@
 #### Scenario: Claims by URL, by repository, and on an epic-labelled PR
 
 - **WHEN** the earliest milestone's description reads `Order: #1 -> #2 -> #3 -> #4`, one open PR labelled `type:epic` says `Closes #1`, another says `Closes https://github.com/o/r/issues/2` from repository `o/r`, and a third says `Fixes other/repo#3`
-- **THEN** #1 and #2 are skipped as claimed, since a URL or `<owner>/<repo>#n` claims only when it names the PR's own repository, #3 is named, and no PR is listed as an unplaced issue whatever its labels
+- **THEN** #1 and #2 are skipped as claimed, since a URL claims only when its host and `<owner>/<repo>` are the PR's own and `<owner>/<repo>#n` only on the PR's own host, #3 is named, and no PR is listed as an unplaced issue whatever its labels
 
 #### Scenario: Milestone order follows After lines
 
@@ -164,3 +164,27 @@
 - **WHEN** the synced open-milestones list holds `A` and no open issue is in `A`, and `ateam state next --milestone A` runs
 - **THEN** it prints `next: none (no open issue in milestone)` and exits 0
 
+
+### Requirement: Session start takes the writer lease from the lease itself
+
+Session-start SHALL decide whether another writer is active from the cached writer lease, never from rendered text, and SHALL print the different-writer warning from the same decision. A lease from another host, another PID namespace, or no host, within the writer lease TTL, SHALL count as another writer without a PID check. When another writer is active, session-start SHALL NOT write the writer lease, and before-prompt and turn-end SHALL NOT refresh it.
+
+#### Scenario: Cached text carrying the warning
+
+- **WHEN** a cached decision or handoff field holds the different-writer warning text on its own line and no other writer is active
+- **THEN** session-start writes the writer lease
+
+#### Scenario: Recent lease from elsewhere
+
+- **WHEN** another session's lease within the TTL names another host or PID namespace, whatever its PID's status here
+- **THEN** session-start prints the warning, and that lease stays in place through session-start, before-prompt and turn-end
+
+#### Scenario: Old lease from elsewhere
+
+- **WHEN** another session's lease past the TTL names another host or PID namespace
+- **THEN** session-start prints no warning and writes the writer lease
+
+#### Scenario: Unreadable lease
+
+- **WHEN** `.ateam/writer.json` cannot be read or decoded, with or without an existing state cache
+- **THEN** session-start and pickup print `WARNING: writer lease unreadable: <error>` and exit 0, and session-start still writes the writer lease as it would with no lease
