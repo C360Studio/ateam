@@ -12,7 +12,9 @@ import (
 )
 
 // FuzzScanHoldsMarkdown exercises ScanHolds and ParseTasksMarkdown across valid, stray-hold,
-// and invalid-UTF-8 Markdown task files, comparing against an independent line-grammar oracle.
+// and invalid-UTF-8 Markdown task files: a crash and consistency check against oracleTasksMarkdown,
+// which shares the parser's task-line pattern, so it is not an independent oracle.
+// TestParseTasksMarkdownSpecExamples holds the literal expected cases.
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
 func FuzzScanHoldsMarkdown(f *testing.F) {
 	f.Add([]byte("# Change\n\n## 1. Tasks\n- [ ] 1.1 Open task\n  Hold: waiting on #42\n"))
@@ -55,7 +57,8 @@ func FuzzScanHoldsMarkdown(f *testing.F) {
 	})
 }
 
-// oracleTasksMarkdown is an independent line-oriented reference model for tasks.md Hold: rules.
+// oracleTasksMarkdown is a line-oriented consistency model for tasks.md Hold: rules. It reuses
+// production's taskLineRe and restates the parser's task-block rules, so a wrong rule in both passes.
 func oracleTasksMarkdown(doc string) (openHoldTasks int, hasStrayHold bool) {
 	normalized := strings.ReplaceAll(doc, "\r\n", "\n")
 	var (
@@ -269,7 +272,9 @@ func genSyncCard(rng *rand.Rand, forgeName, prefix string, step, i int) BoardCar
 }
 
 // TestPropMergeForgeCardsHistory checks State.MergeForgeCards across generated histories of
-// demo/local card insertions and remote forge syncs against an independent reference model.
+// demo/local card insertions and remote forge syncs for consistency with a reference model. The model's
+// prune and keep rules restate the production rules, so TestMergeForgeCardsSyncRules pins them with
+// literal histories; its decision rule (refDecision) is written from the scenario.
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestPropMergeForgeCardsHistory(t *testing.T) {
 	var assertionsRun int

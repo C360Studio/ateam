@@ -806,13 +806,9 @@ func callerHerdrPane() string {
 	return strings.TrimSpace(os.Getenv("HERDR_PANE_ID"))
 }
 
-// ResolveActiveAgent resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
-// an active writer lease owned by the caller, the branch prefix (claude/*, codex/*, gemini/*, agy/*), or "agent".
-func ResolveActiveAgent(root, explicit, branch string, lease *WriterLease) string {
-	return ResolveActiveAgentForSession(root, explicit, "", branch, lease)
-}
-
-// ResolveActiveAgentForSession resolves the active agent name using callerSessionID to validate writer-lease ownership.
+// ResolveActiveAgentForSession resolves the active agent name from an explicit flag/parameter, ATEAM_AGENT,
+// an active writer lease owned by the caller (callerSessionID validates ownership), the branch prefix
+// (claude/*, codex/*, gemini/*, agy/*), or "agent".
 func ResolveActiveAgentForSession(root, explicit, callerSessionID, branch string, lease *WriterLease) string {
 	if a := normalizeAgentKey(explicit); a != "" {
 		return a
@@ -1169,11 +1165,6 @@ func (st *State) HandoffStaleReasons() []string {
 	return st.HandoffStaleReasonsFor("", st.LastHandoff)
 }
 
-// IsHandoffStale reports whether st.LastHandoff has drifted or references completed work.
-func (st *State) IsHandoffStale() bool {
-	return len(st.HandoffStaleReasons()) > 0
-}
-
 // HasNonHeadDriftHandoffStalenessFor reports whether h in slotKey is stale for any reason other than HEAD SHA drift.
 func (st *State) HasNonHeadDriftHandoffStalenessFor(slotKey string, h *Handoff) bool {
 	if st == nil || h == nil {
@@ -1203,14 +1194,6 @@ func (st *State) HasNonHeadDriftHandoffStalenessFor(slotKey string, h *Handoff) 
 		}
 	}
 	return false
-}
-
-// HasNonHeadDriftHandoffStaleness reports whether st.LastHandoff is stale for any reason other than HEAD SHA drift.
-func (st *State) HasNonHeadDriftHandoffStaleness() bool {
-	if st == nil || st.LastHandoff == nil {
-		return false
-	}
-	return st.HasNonHeadDriftHandoffStalenessFor("", st.LastHandoff)
 }
 
 func (st *State) hasExplicitOrInferredAgent() bool {

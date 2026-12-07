@@ -533,7 +533,8 @@ func runStateSnapshot(repoRoot, sub string) int {
 	return 0
 }
 
-// runStateNext exits 1 only when there is no synced forge data to compute from; "none" with a reason is a result.
+// runStateNext exits 1 when there is no synced forge data to compute from, or when --milestone names no open
+// milestone ("no such milestone") or several ("ambiguous milestone", #577); any other "none" with a reason is a result.
 // An argument it does not define exits 2 before any sync, so a typo never prints the unscoped answer (#543 D2).
 func runStateNext(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("state next", flag.ContinueOnError)
@@ -641,6 +642,12 @@ func runInit(repoRoot string, args []string) int {
 	giteaLabels := fs.Bool("gitea", false, "bootstrap canonical labels on Gitea")
 	if err := fs.Parse(args); err != nil {
 		return 1
+	}
+	// A positional path would otherwise be ignored and the current directory bootstrapped instead (#679).
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "ateam init: unexpected argument %q; to bootstrap another directory use --dir <path>\n", fs.Arg(0))
+		fs.Usage()
+		return 2
 	}
 	forgeOverride := ""
 	if *ghLabels {
