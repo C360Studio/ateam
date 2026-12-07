@@ -192,6 +192,10 @@ func commandTokens(cmd string) []string {
 // "ateam "), or "" when it parses. A span ending on a value flag is a reference to that flag.
 func checkQuotedCommand(cmd string, inv cliFlags) string {
 	toks := commandTokens(strings.TrimPrefix(cmd, "ateam "))
+	// run consumes a leading -C <dir> before dispatch (#642); the rest is checked as usual.
+	if len(toks) >= 2 && toks[0] == "-C" {
+		toks = toks[2:]
+	}
 	var spec flagSpec
 	path, lead := 0, 0
 	for k := min(2, len(toks)); k >= 1; k-- {
@@ -322,6 +326,8 @@ func TestCheckQuotedCommand(t *testing.T) {
 		{"ateam review request --reviewer-session --return-to <id> <n>", "flag --reviewer-session takes a value, got --return-to"},
 		{"ateam state next --bogus", "flag --bogus is not defined"},
 		{"ateam state next --milestone '<title>'", ""},
+		{"ateam -C <dir> state next --bogus", "flag --bogus is not defined"},
+		{"ateam -C <dir>", ""},
 		{"ateam review request --return-to <your id> <pr>", ""},
 		{"ateam review request --reviewer-session", ""},
 		{"ateam review notify --record <record file> --return-to=<id> <n>", ""},

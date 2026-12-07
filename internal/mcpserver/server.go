@@ -58,7 +58,7 @@ func Tools() []ToolDef {
 				"properties": map[string]any{
 					"action": map[string]any{
 						"type": "string",
-						"enum": []string{"pickup", "handoff", "read_handoff", "debt", "mode", "spec_queue", "spec_check", "board"},
+						"enum": []string{"pickup", "handoff", "read_handoff", "debt", "mode", "spec_queue", "spec_check", "board", "sync", "next", "queue_check"},
 					},
 					"mode":          map[string]any{"type": "string"},
 					"slot":          map[string]any{"type": "string"},
@@ -74,6 +74,7 @@ func Tools() []ToolDef {
 					"limit":         map[string]any{"type": "integer"},
 					"after":         map[string]any{"type": "string"},
 					"dir":           map[string]any{"type": "string"},
+					"milestone":     map[string]any{"type": "string"},
 				},
 				"required": []string{"action"},
 			},
@@ -274,6 +275,7 @@ type stateArgs struct {
 	Limit          int    `json:"limit"`
 	After          string `json:"after"`
 	Dir            string `json:"dir"`
+	Milestone      string `json:"milestone"`
 }
 
 // execStateTool runs an ateam_state call in the checkout its dir names, else in the server's root. The
@@ -311,6 +313,30 @@ func execStateTool(ctx context.Context, root string, rawArgs json.RawMessage, co
 	return text, isErr
 }
 
+// runSync is the MCP sync action: the CLI's JSON, with a commit-status warning appended instead of on stderr.
+func runSync(ctx context.Context, root string) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	res, err := state.Sync(ctx, root, "")
+	if err != nil {
+		return "sync: " + err.Error(), true
+	}
+	data, _ := json.MarshalIndent(res, "", "  ")
+	text := string(data) + "\n"
+	if res.StatusWarning != "" {
+		text += res.StatusWarning + "\n"
+	}
+	return text, false
+}
+
+// syncWarning is the CLI's stderr line for a failed forge sync, appended to the MCP result instead.
+func syncWarning(st *state.State) string {
+	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
+		return "WARNING: forge sync failed, computed from the cache: " + msg + "\n"
+	}
+	return ""
+}
+
 // leaseElsewhere returns the one other checkout holding the caller's live writer lease, or "" when the
 // lease is in root, in no checkout, or in more than one, since then there is no single place to name (#534).
 func leaseElsewhere(root, callerSessionID string) string {
@@ -337,11 +363,16 @@ func runStateAction(ctx context.Context, root string, args stateArgs, connSessio
 		return text, false
 	}
 
+	// sync refreshes and saves the cache itself, exactly as `ateam state sync` does (#642 D2).
+	if args.Action == "sync" {
+		return runSync(ctx, root)
+	}
+
 	var (
 		st  *state.State
 		err error
 	)
-	if args.Action == "pickup" || args.Action == "board" {
+	if args.Action == "pickup" || args.Action == "board" || args.Action == "next" || args.Action == "queue_check" {
 		st, err = state.RefreshWithBestEffortSync(ctx, root, 30*time.Second)
 	} else {
 		st, err = state.Refresh(ctx, root, false)
@@ -466,6 +497,12 @@ func runStateAction(ctx context.Context, root string, args stateArgs, connSessio
 		}
 		data, _ := json.MarshalIndent(snap, "", "  ")
 		return string(data), false
+	case "next":
+		res := st.ComputeNextIn(args.Milestone)
+		return res.Format() + syncWarning(st), res.Failed()
+	case "queue_check":
+		res := st.ComputeQueue()
+		return res.Format() + syncWarning(st), res.Unavailable == state.NextNotSynced
 	default:
 		return "unsupported action: " + args.Action, true
 	}
