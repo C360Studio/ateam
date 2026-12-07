@@ -19,6 +19,7 @@
   D9's closed-issue skip was dropped on the owner's answer to https://github.com/C360Studio/ateam/pull/691#issuecomment-7484194017, relayed by the coordinator: "#623: keep reading closed Gitea comments".
 - [x] 2.10 `task verify` and `ateam doctor --check` green; evidence recorded here.
   Evidence at `6ac98bc` (merge of `origin/main` at `1e2e16d`): `task verify` exit 0 (openspec strict ok, test-spec ok, every Go package ok under `-race`, UI check/test/build, clean tree); `ateam doctor --check` exit 0, `passed: true`, 18 warnings, none from this change (hook latency measured on the installed build `59afa83`, stale MCP processes, one shared forge token).
+- [x] 2.11 Review round 1, R1 (https://github.com/C360Studio/ateam/pull/691#issuecomment-7485556093): read PR and issue URLs by their final endpoint (`prEndpointRE`, `issueEndpointRE`, `urlEndpoint` in `next.go`; greedy URL capture in `claimRE`), and the sibling `repoHTMLURL` (`commitstatus.go:246`) by the same final `/pull(s)/<n>`. Accept: the review's three rows plus GitHub owner `pulls`, repository `issues`, a route-like other repository and a trailing slash in `TestParseClaimsByRepository`; `TestSubpathClaimSkipsIssue` (mapper stores the claim, next skips it); `TestRepoHTMLURLUsesTheFinalEndpoint`. Mutation (each `detection`): lazy URL capture; first-marker PR base; old `repoHTMLURL`; lazy capture against `TestSubpathClaimSkipsIssue`.
 
 ## 3. Close
 

@@ -878,3 +878,23 @@ func TestRecordCommitStatus(t *testing.T) {
 		t.Fatalf("a missing commit still called gh: %q", calls)
 	}
 }
+
+// TestRepoHTMLURLUsesTheFinalEndpoint: the repository URL is the PR URL before its final /pull/<n> or /pulls/<n>,
+// so an owner or subpath named like a route stays in it (#623 R1). Wants are written by hand.
+//
+// spec: harness / Informational commit statuses on the PR head
+func TestRepoHTMLURLUsesTheFinalEndpoint(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/o/r/pull/7":             "https://github.com/o/r",
+		"http://gitea.local:3000/o/r/pulls/7":       "http://gitea.local:3000/o/r",
+		"https://github.com/pulls/r/pull/7":         "https://github.com/pulls/r",
+		"https://h.example/git/pull/r/pulls/7":      "https://h.example/git/pull/r",
+		"https://h.example/issues/2026/o/r/pulls/7": "https://h.example/issues/2026/o/r",
+		"https://github.com/o/r/issues/7":           "",
+		"https://github.com/o/r/pull/7/files":       "",
+	} {
+		if got := repoHTMLURL(in); got != want {
+			t.Errorf("repoHTMLURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

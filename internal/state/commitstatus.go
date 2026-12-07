@@ -242,12 +242,11 @@ func cleanDescription(s string) string {
 	return s[:cut]
 }
 
-// repoHTMLURL is the PR URL without its /pull/<n> (GitHub) or /pulls/<n> (Gitea) tail, or "" when it has neither.
+// repoHTMLURL is the PR URL without its final /pull/<n> (GitHub) or /pulls/<n> (Gitea) segments, or "" when it ends
+// in neither; an owner or subpath named like a route stays in the repository URL (#623 R1).
 func repoHTMLURL(prURL string) string {
-	for _, sep := range []string{"/pulls/", "/pull/"} {
-		if i := strings.LastIndex(prURL, sep); i > 0 {
-			return prURL[:i]
-		}
+	if m := prEndpointRE.FindStringSubmatch(prURL); m != nil {
+		return m[1]
 	}
 	return ""
 }

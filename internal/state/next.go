@@ -59,7 +59,7 @@ var (
 	afterLineRE   = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
 	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
 	// A claim names its issue as #n, <owner>/<repo>#n or the issue's URL (#623 D2).
-	claimRE    = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+(?:#(\d+)|([\w.-]+)/([\w.-]+)#(\d+)|(https?://\S+?/issues/\d+))\b`)
+	claimRE    = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+(?:#(\d+)|([\w.-]+)/([\w.-]+)#(\d+)|(https?://\S*/issues/\d+))\b`)
 	issueRefRE = regexp.MustCompile(`#(\d+)`)
 )
 
@@ -114,11 +114,9 @@ func parseDependsOn(texts ...string) []int {
 // parseClaims returns the issues a PR body names with a closing keyword or Addresses. prURL is the PR's own web
 // URL: an issue URL claims only when its host and repository path are the PR's (http and https alike), and
 // <owner>/<repo>#n only when it names the PR's repository, read on the PR's host; bare #n is always local (#623 D2).
+// Both URLs are read by their final endpoint, so a subpath or owner that looks like a route still counts (#623 R1).
 func parseClaims(body, prURL string) []int {
-	base := repoBase(prURL, "/pull/")
-	if base == "" {
-		base = repoBase(prURL, "/pulls/")
-	}
+	base, _ := urlEndpoint(prURL, prEndpointRE)
 	var out []int
 	for _, m := range claimRE.FindAllStringSubmatch(body, -1) {
 		num := m[1]
@@ -129,10 +127,11 @@ func parseClaims(body, prURL string) []int {
 			}
 			num = m[4]
 		case m[5] != "":
-			if base == "" || repoBase(m[5], "/issues/") != base {
+			issueBase, n := urlEndpoint(m[5], issueEndpointRE)
+			if base == "" || issueBase != base {
 				continue
 			}
-			num = m[5][strings.LastIndex(m[5], "/")+1:]
+			num = n
 		}
 		if n, err := strconv.Atoi(num); err == nil && !slices.Contains(out, n) {
 			out = append(out, n)
@@ -141,19 +140,28 @@ func parseClaims(body, prURL string) []int {
 	return out
 }
 
-// repoBase returns the lower-cased host and path before the last marker of an http or https URL, which for a
-// GitHub or Gitea pull request or issue URL names its repository, including any subpath the forge is served under.
-// It returns "" when raw is not such a URL.
-func repoBase(raw, marker string) string {
+var (
+	// prEndpointRE and issueEndpointRE match a path's final /pull/<n> (GitHub), /pulls/<n> (Gitea) or /issues/<n>
+	// segments; the greedy prefix is the repository path, so an earlier route-like segment stays part of it.
+	prEndpointRE    = regexp.MustCompile(`^(.*)/pulls?/\d+/?$`)
+	issueEndpointRE = regexp.MustCompile(`^(.*)/issues/(\d+)/?$`)
+)
+
+// urlEndpoint returns the lower-cased host and repository path of an http or https URL whose path ends in endpoint,
+// including any subpath the forge is served under, and the number the endpoint names; empties when it does not.
+func urlEndpoint(raw string, endpoint *regexp.Regexp) (base, num string) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return ""
+		return "", ""
 	}
-	i := strings.LastIndex(u.Path, marker)
-	if i <= 0 {
-		return ""
+	m := endpoint.FindStringSubmatch(u.Path)
+	if m == nil || m[1] == "" {
+		return "", ""
 	}
-	return strings.ToLower(u.Host + u.Path[:i])
+	if len(m) > 2 {
+		num = m[2]
+	}
+	return strings.ToLower(u.Host + m[1]), num
 }
 
 // ComputeNext names the next issue from the cached cards of the active forge. It reads only the cache, so the

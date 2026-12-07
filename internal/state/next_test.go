@@ -579,6 +579,14 @@ func TestParseClaimsByRepository(t *testing.T) {
 		{"subpath differs", "Closes https://h.example/o/r/issues/2", "https://h.example/git/o/r/pulls/1", nil},
 		{"no PR URL keeps only bare", "Closes #1 and closes o/r#2 and closes https://github.com/o/r/issues/3", "", []int{1}},
 		{"mixed, deduplicated", "Closes #5, fixes o/r#5 and closes https://github.com/o/r/issues/6", gh, []int{5, 6}},
+		// Route-like segments before the endpoint stay part of the repository path (#623 R1, review rows 1-3).
+		{"subpath named issues", "Closes https://h.example/issues/2026/o/r/issues/5", "https://h.example/issues/2026/o/r/pulls/9", []int{5}},
+		{"owner named pull, URL", "Closes https://h.example/git/pull/r/issues/5", "https://h.example/git/pull/r/pulls/9", []int{5}},
+		{"owner named pull, short form", "Closes pull/r#5", "https://h.example/git/pull/r/pulls/9", []int{5}},
+		{"GitHub owner named pulls", "Closes https://github.com/pulls/r/issues/5", "https://github.com/pulls/r/pull/9", []int{5}},
+		{"repo named issues", "Closes https://github.com/o/issues/issues/5", "https://github.com/o/issues/pull/9", []int{5}},
+		{"route-like other repository", "Closes https://h.example/issues/2026/o/x/issues/5", "https://h.example/issues/2026/o/r/pulls/9", nil},
+		{"trailing slash and full stop", "Closes https://github.com/o/r/issues/5/.", gh, []int{5}},
 	} {
 		if got := parseClaims(tc.body, tc.prURL); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: parseClaims(%q, %q) = %v, want %v", tc.name, tc.body, tc.prURL, got, tc.want)
@@ -616,5 +624,24 @@ func TestEpicLabelledPRStaysPR(t *testing.T) {
 		if u == 10 {
 			t.Errorf("epic-labelled PR #10 listed as unplaced: %+v", res.Unplaced)
 		}
+	}
+}
+
+// TestSubpathClaimSkipsIssue: a Gitea PR under a route-like subpath that closes its issue by URL keeps next from
+// handing the issue out (#623 R1): the mapper stores the claim and computeNext skips it.
+//
+// spec: harness / Shared computed next issue
+func TestSubpathClaimSkipsIssue(t *testing.T) {
+	var p forgeIssuePayload
+	if err := json.Unmarshal([]byte(`{"number":9,"title":"pr","state":"open","body":"Closes https://h.example/issues/2026/o/r/issues/1","html_url":"https://h.example/issues/2026/o/r/pulls/9"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	prCard := mapForgeItemToCard(p, true, "gitea")
+	if !reflect.DeepEqual(prCard.Claims, []int{1}) {
+		t.Fatalf("claims = %v, want [1]", prCard.Claims)
+	}
+	cards := []BoardCard{issue(1, "A", descA, otherForge), issue(2, "A", descA, otherForge), prCard}
+	if res := computeNext(cards, "gitea"); res.Number != 2 {
+		t.Errorf("next = #%d (%+v), want #2 with #1 claimed", res.Number, res)
 	}
 }
