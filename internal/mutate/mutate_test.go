@@ -3,7 +3,10 @@ package mutate
 import (
 	"bytes"
 	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -371,6 +374,38 @@ func TestLive(t *testing.T) {
 		}, &out, &errBuf)
 		if code != 1 || rep.Verdict != tc.want {
 			t.Errorf("%s: got code=%d verdict=%s reason=%s, want %s", tc.name, code, rep.Verdict, rep.Reason, tc.want)
+		}
+	}
+}
+
+// A help request lists the flags on stderr and returns flag.ErrHelp, which the
+// CLI turns into exit 0 (#468).
+//
+// spec: harness / Command-line help and doctor exit status
+func TestParseArgsHelpListsFlags(t *testing.T) {
+	for _, arg := range []string{"-h", "--help", "help"} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := os.Stderr
+		os.Stderr = w
+		_, perr := ParseArgs([]string{arg})
+		os.Stderr = saved
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(perr, flag.ErrHelp) {
+			t.Errorf("ParseArgs(%q) error = %v, want flag.ErrHelp", arg, perr)
+		}
+		for _, f := range []string{"-pkg", "-mutant", "-runs", "-timeout", "-seed"} {
+			if !strings.Contains(string(out), f) {
+				t.Errorf("ParseArgs(%q) help lacks %q:\n%s", arg, f, out)
+			}
 		}
 	}
 }

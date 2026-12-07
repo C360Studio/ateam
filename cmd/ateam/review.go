@@ -19,10 +19,16 @@ import (
 	"github.com/c360studio/ateam/internal/state"
 )
 
+const reviewUsage = "usage: ateam review setup --policy FILE | route [--developer-models IDS] | check --pr N --record-comment ID [--exception-comment ID] | compare --implementer AGENT:MODEL:EFFORT... (--reviewer AGENT:MODEL:EFFORT | --reviewer-record FILE) | gate [--awaiting] [PR] | request [--implementer AGENT:MODEL:EFFORT]... [--reviewer AGENT:MODEL:EFFORT] [--return-to ID] [--reviewer-session ID] [--fresh] [--dry-run] PR | notify (--record FILE [--from ID] | --decline) [--return-to ID] PR | whole --at SHA [--note TEXT] [--no-push]"
+
 func runReview(root string, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: ateam review setup --policy FILE | route [--developer-models IDS] | check --pr N --record-comment ID [--exception-comment ID] | compare --implementer AGENT:MODEL:EFFORT... (--reviewer AGENT:MODEL:EFFORT | --reviewer-record FILE) | gate [--awaiting] [PR] | request [--implementer AGENT:MODEL:EFFORT]... [--reviewer AGENT:MODEL:EFFORT] [--return-to ID] [--reviewer-session ID] [--fresh] [--dry-run] PR | notify (--record FILE [--from ID] | --decline) [--return-to ID] PR | whole --at SHA [--note TEXT] [--no-push]")
+		fmt.Fprintln(os.Stderr, reviewUsage)
 		return 2
+	}
+	if isHelp(args[0]) {
+		fmt.Println(reviewUsage)
+		return 0
 	}
 	var err error
 	switch args[0] {
@@ -47,6 +53,9 @@ func runReview(root string, args []string) int {
 		err = reviewWhole(root, args[1:])
 	default:
 		err = fmt.Errorf("unknown review command %q", args[0])
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
@@ -78,8 +87,8 @@ func reviewCompare(root string, args []string) int {
 	fs.Var(&implementers, "implementer", "implementing run as agent:model:effort; repeat for several")
 	fs.Var(&reviewers, "reviewer", "reviewing run as agent:model:effort")
 	recordPath := fs.String("reviewer-record", "", "REVIEW-002 review-implementation.md naming the reviewing run, with approval.md beside it")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	sources := len(reviewers)
 	if *recordPath != "" {
@@ -200,7 +209,7 @@ func readReviewFile(path string) ([]byte, error) {
 func reviewSetup(root string, args []string) error {
 	fs := flag.NewFlagSet("review setup", flag.ContinueOnError)
 	file := fs.String("policy", "", "owner-approved policy JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *file == "" || fs.NArg() != 0 {
@@ -221,7 +230,7 @@ func reviewSetup(root string, args []string) error {
 func reviewRoute(root string, args []string) error {
 	fs := flag.NewFlagSet("review route", flag.ContinueOnError)
 	models := fs.String("developer-models", "", "comma-separated actual implementation model IDs; defaults to configured developer")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -269,7 +278,7 @@ func reviewCheck(root string, args []string) error {
 	prNumber := fs.Int("pr", 0, "pull request number")
 	recordID := fs.Int("record-comment", 0, "comment containing ateam-review followed by record JSON")
 	exceptionID := fs.Int("exception-comment", 0, "optional owner comment containing ateam-review-exception followed by exception JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *prNumber <= 0 || *recordID <= 0 || *exceptionID < 0 || fs.NArg() != 0 {
@@ -408,7 +417,7 @@ func reviewWhole(root string, args []string) error {
 	at := fs.String("at", "", "reviewed commit on the default branch (required)")
 	note := fs.String("note", "", "text or link stored in the tag message, such as the findings issue")
 	noPush := fs.Bool("no-push", false, "create the tag without pushing it to origin")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*at) == "" || fs.NArg() != 0 {

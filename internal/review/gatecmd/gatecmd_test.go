@@ -184,3 +184,71 @@ func TestRunEventHead(t *testing.T) {
 		})
 	}
 }
+
+// The merge check reads its probe flag in either position and refuses an
+// argument it does not use, so `task merge:check -- 12 13` never checks #12
+// alone (#468 D3).
+//
+// spec: harness / Command-line help and doctor exit status
+func TestParseArgs(t *testing.T) {
+	for _, tc := range []struct {
+		args     []string
+		awaiting bool
+		pr       string
+		err      string
+	}{
+		{args: nil},
+		{args: []string{"7"}, pr: "7"},
+		{args: []string{"--awaiting", "7"}, awaiting: true, pr: "7"},
+		{args: []string{"7", "--awaiting"}, awaiting: true, pr: "7"},
+		{args: []string{"--awaiting"}, awaiting: true},
+		{args: []string{"7", "8"}, err: `unexpected argument "8" after pull request 7`},
+		{args: []string{"--bogus", "7"}, err: `unknown flag "--bogus"`},
+		{args: []string{"-awaiting", "7"}, err: `unknown flag "-awaiting"`},
+		{args: []string{"7", "--help"}, err: "help requested"},
+		{args: []string{"help"}, err: "help requested"},
+	} {
+		awaiting, pr, err := parseArgs(tc.args)
+		got := ""
+		if err != nil {
+			got = err.Error()
+		}
+		if got != tc.err || (tc.err == "" && (awaiting != tc.awaiting || pr != tc.pr)) {
+			t.Errorf("parseArgs(%q) = %v, %q, %q; want %v, %q, %q", tc.args, awaiting, pr, got, tc.awaiting, tc.pr, tc.err)
+		}
+	}
+}
+
+// A usage error or help request answers before the forge lookup, which prints
+// the merge-check: forge line.
+//
+// spec: harness / Command-line help and doctor exit status
+func TestRunArgumentsBeforeForge(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"7", "8"}, 2},
+		{[]string{"--bogus", "7"}, 2},
+		{[]string{"--help"}, 0},
+	} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := os.Stdout
+		os.Stdout = w
+		code := Run(t.TempDir(), tc.args)
+		os.Stdout = saved
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code != tc.want || strings.Contains(string(out), "merge-check:") {
+			t.Errorf("Run(%q) = %d, stdout %q; want %d and no forge lookup", tc.args, code, out, tc.want)
+		}
+	}
+}

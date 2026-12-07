@@ -169,8 +169,8 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 	reviewerSession := fs.String("reviewer-session", "", "once the head moves past a REQUEST CHANGES or APPROVE record, send the re-review to this reviewing session (from its notify message)")
 	fresh := fs.Bool("fresh", false, "launch a fresh reviewer even when --reviewer-session is given")
 	dryRun := fs.Bool("dry-run", false, "print the expanded launch command without running it")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	pr, err := strconv.Atoi(fs.Arg(0))
 	if fs.NArg() != 1 || err != nil || pr <= 0 || len(reviewers) > 1 {
@@ -538,8 +538,8 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 	returnTo := fs.String("return-to", "", "the implementing session from the launch spec's return_to")
 	from := fs.String("from", "", "your own session, named so the next round can come back to you (default: the host's thread or pane id)")
 	decline := fs.Bool("decline", false, "decline a re-review instead of sending a record")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if err := parseFlags(fs, args); err != nil {
+		return parseExit(err, 2)
 	}
 	pr, err := strconv.Atoi(fs.Arg(0))
 	if fs.NArg() != 1 || err != nil || pr <= 0 || (*recordPath == "") == !*decline {
