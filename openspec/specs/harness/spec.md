@@ -1790,10 +1790,11 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 #### Scenario: Unattended agy runs need the owner's per-machine opt-in
 
-- **WHEN** the shipped `coordinate` skill would start an agy developer or judge under the herdr app
-- **THEN** only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1` it starts `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` with no sandbox
-- **AND** otherwise it puts the prompt in the owner message for the owner to start
+- **WHEN** the shipped `coordinate` skill would start an agy developer or judge on any host, the herdr app and Enjoy included
+- **THEN** it starts it only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1`: under the herdr app with `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` and no sandbox, on another host with that host's launch tool
+- **AND** otherwise it puts the prompt in the owner message for the owner to start, says the opt-in is unset and names the adoption guide section, and starts no other agent in agy's place
 - **AND** the coordinator never answers agy's folder-trust dialog, and `docs/adoption.md` states that the opt-in grants the owner's full user rights with no sandbox and that the dialog needs one answer per directory agy starts in
+- **AND** `docs/adoption.md` states that the variable must be in the environment the host started the coordinator with, so a shell profile edited after the herdr core started changes nothing until `hc server restart --fresh` runs from a terminal outside herdr
 
 #### Scenario: Proposal approvals offer only working routes and are not re-asked
 

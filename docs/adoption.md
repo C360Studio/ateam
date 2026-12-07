@@ -268,11 +268,13 @@ The herdr app and CLI, T3 Code and the review launch manifests in `.agents/hosts
 
 ## Unattended agy runs started by a coordinator (opt-in)
 
-A coordinator running under the herdr app (the `coordinate` skill) starts claude and codex developers and judges itself. It starts an Antigravity (`agy`) developer or judge only on a machine where the owner has opted in, because agy cannot run unattended inside its sandbox: its sandbox blocks `gh` and the herdr app's socket (#539). Without the opt-in, the coordinator puts the agy run's prompt in its message to the owner, who starts agy themselves.
+A coordinator (the `coordinate` skill) starts claude and codex developers and judges itself. On every host, the herdr app and Enjoy included, it starts an Antigravity (`agy`) developer or judge only on a machine where the owner has opted in. Under the herdr app agy cannot run unattended inside its sandbox: its sandbox blocks `gh` and the herdr app's socket (#539). Under Enjoy the coordinator starts agy with Enjoy's `start_conversation` tool, under Enjoy's own permission mode, and what that mode lets an agy conversation do has not been checked (#641). Without the opt-in, the coordinator puts the agy run's prompt in its message to the owner, who starts agy themselves, says the opt-in is unset, and starts no other agent in agy's place.
 
 To opt in, start the coordinator with `ATEAM_AGY_UNATTENDED=1` in its environment, for example `hc run … env ATEAM_AGY_UNATTENDED=1 claude …` (`hc run` does not pass on the caller's environment). Any other value, or none, is off. It is a per-machine setting on purpose: no commit or merged pull request can turn it on for anyone. Only the coordinator's skill reads it; no ateam command does.
 
-What the opt-in grants. The coordinator then starts `agy --dangerously-skip-permissions` with no `--sandbox`, so every agy developer or judge it starts:
+The variable must be in the environment the host started the coordinator with: the coordinator checks it with `printenv ATEAM_AGY_UNATTENDED`, and an export added to `~/.zshrc` or another shell profile later does not reach it. Under the herdr app, terminals take the herdr core's environment, which `hc server restart` keeps (hc 0.1.23). To change it, run `hc server restart --fresh` from a terminal outside herdr in which `printenv ATEAM_AGY_UNATTENDED` prints `1`, then open a new coordinator terminal; a terminal already running keeps the environment it started with. The `hc run … env ATEAM_AGY_UNATTENDED=1 …` form above needs neither step. Under Enjoy, the coordinator inherits the environment Enjoy gives its sessions.
+
+What the opt-in grants. Under the herdr app the coordinator then starts `agy --dangerously-skip-permissions` with no `--sandbox`, so every agy developer or judge it starts:
 
 - runs every command with your full user rights, unattended: your `gh` token, keychain, SSH keys and any file you can read or write;
 - has no sandbox, so a write outside its worktree succeeds;
