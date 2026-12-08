@@ -1,5 +1,5 @@
 # Proposal: adoption-fixtures-354
-Approved-by:
+Approved-by: cglusky (2026-12-08) sha256:8977bc47b1b5
 
 ## Track
 
