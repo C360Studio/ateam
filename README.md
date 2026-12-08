@@ -1,8 +1,8 @@
 # ATeam (`ateam`)
 
-**A harness for coding agents: one shared setup, durable session state, and review gates across Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`).**
+**A harness for coding agents that still holds when an agent skips its instructions.** With its checks required on `main`, a pull request merges only once your `task verify` passes in CI, and a code pull request also needs an approving record from an independent reviewer not weaker than the implementer, current under the forge's freshness rules (a documents-only pull request needs no record; [exceptions](.agents/contracts/reviewer.md#record)). Skills say how an agent should work; these checks are what stop a merge when it does not ([ateam and skill packs](docs/adoption.md#ateam-and-skill-packs)).
 
-`ateam` is a single static Go binary with lifecycle hooks, a two-tool MCP server, and a local web board. You write your instructions, skills, and workflow rules once, then run one agent or switch between several across git worktrees without losing state, context, or test discipline. It is opinionated and Go-first, and it measures nothing itself: use across the repositories that adopt it is the evidence for what works (see [adoption boundaries](docs/adoption.md)).
+Around that gate, ateam gives Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`) one shared setup and durable session state. `ateam` is a single static Go binary with lifecycle hooks, a two-tool MCP server, and a local web board. You write your instructions, skills, and workflow rules once, then run one agent or switch between several across git worktrees without losing state, context, or test discipline. It is opinionated and Go-first, and it measures nothing itself: use across the repositories that adopt it is the evidence for what works (see [adoption boundaries](docs/adoption.md)).
 
 ## Languages today
 
