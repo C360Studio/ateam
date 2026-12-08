@@ -609,6 +609,10 @@ type BoardCard struct {
 	// the count its newest review-rounds-continue: line names; ateam review request reads both (#411).
 	Rejections     []ReviewRound `json:"rejections,omitempty"`
 	RoundsContinue int           `json:"rounds_continue,omitempty"`
+	// GateApprovedSHA is the lowercased sha the newest gate-change-approved comment names, as scripts/gate-files.sh
+	// reads it, and Rulings the judge ruling comments, both from the comments the last sync read (#741).
+	GateApprovedSHA string   `json:"gate_approved_sha,omitempty"`
+	Rulings         []Ruling `json:"rulings,omitempty"`
 	// ReviewURL and HandoffURL link the newest record and handoff-block comments the last sync read; they feed
 	// commit status target URLs only and are never cached (#302).
 	ReviewURL  string    `json:"-"`
@@ -2135,6 +2139,7 @@ func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 			if updated.CommentsUnread {
 				updated.Review, updated.ReviewURL, updated.HandoffURL = existing.Review, existing.ReviewURL, existing.HandoffURL
 				updated.Rejections, updated.RoundsContinue = existing.Rejections, existing.RoundsContinue
+				updated.GateApprovedSHA, updated.Rulings = existing.GateApprovedSHA, existing.Rulings
 			}
 			merged = append(merged, updated)
 			seen[existing.ID] = true

@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -21,6 +22,12 @@ type WorktreeSession struct {
 	// PRStatus is the forge label pickup prints, with "(cache <age>)" when the forge cache is stale.
 	PRStatus string       `json:"pr_status"`
 	Prune    SessionPrune `json:"prune"`
+	// GateFiles are the gate files the open PR on this branch changes at the forge's head, GateHead that head;
+	// GateFilesUnknown says they could not be read there, which never means none (#741 D3). All three stay empty
+	// when the branch has no open PR.
+	GateFiles        []string `json:"gate_files,omitempty"`
+	GateHead         string   `json:"gate_head,omitempty"`
+	GateFilesUnknown bool     `json:"gate_files_unknown,omitempty"`
 }
 
 // SessionHandoff is one handoff slot with the staleness reasons pickup judges at the worktree's head.
@@ -42,7 +49,7 @@ type SessionPrune struct {
 
 // WorktreeSessions returns the session facts of every worktree in st, judged from the checkout at currentPath
 // in st's effective session. It reads each linked worktree's lease and cache, so it stays off the hook path.
-func WorktreeSessions(st *State, currentPath string) []WorktreeSession {
+func WorktreeSessions(ctx context.Context, st *State, currentPath string) []WorktreeSession {
 	if st == nil {
 		return nil
 	}
@@ -61,9 +68,28 @@ func WorktreeSessions(st *State, currentPath string) []WorktreeSession {
 		if owner != "" {
 			s.Prune.Command = "ateam state prune --agent " + owner + " --dry-run"
 		}
+		if pr := openPRCard(st.Cards, branch); pr != nil {
+			s.GateHead = pr.HeadSHA
+			files, known := prGateFiles(ctx, wt.Path, st.Git.DefaultRemoteRef, pr.HeadSHA)
+			s.GateFiles, s.GateFilesUnknown = files, !known
+		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// openPRCard returns the open forge PR card on branch, nil when there is none or branch is empty.
+func openPRCard(cards []BoardCard, branch string) *BoardCard {
+	if branch == "" {
+		return nil
+	}
+	for i := range cards {
+		c := &cards[i]
+		if c.Type == "pr" && c.Branch == branch && !c.Merged && c.Column != "done" {
+			return c
+		}
+	}
+	return nil
 }
 
 // worktreeOwner is the agent prune treats as wt's owner: the branch prefix, or a review checkout's prefix.

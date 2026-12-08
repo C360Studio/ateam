@@ -16,6 +16,21 @@ export interface BoardCard {
 	forge?: string;
 	url?: string;
 	updated_at?: string;
+	/** Newest review record and the REQUEST CHANGES records the last sync read on an open PR with a worktree. */
+	review?: { verdict?: string; sha?: string };
+	rejections?: { url?: string }[];
+	rounds_continue?: number;
+	/** Lowercased sha the newest `gate-change-approved:` comment names, as scripts/gate-files.sh reads it (#741). */
+	gate_approved_sha?: string;
+	rulings?: Ruling[];
+}
+
+/** A judge ruling comment: first line `Question:`, an unfenced `Ruling:` line (#741 D5). */
+export interface Ruling {
+	question: string;
+	ruling: string;
+	url?: string;
+	at?: string;
 }
 
 export interface Handoff {
@@ -57,6 +72,10 @@ export interface WorktreeSession {
 	handoff_error?: string;
 	pr_status: string;
 	prune: { owner?: string; candidate: boolean; reason: string; checkout: string; command?: string };
+	/** Gate files the open PR on this branch changes at the forge head `gate_head`; unknown is never "none" (#741). */
+	gate_files?: string[];
+	gate_head?: string;
+	gate_files_unknown?: boolean;
 }
 
 export interface Worktree {
@@ -875,4 +894,135 @@ export function leaseCheckNote(lease: SessionLease, place?: string): string {
 	if (lease.reason === 'pid exited') return "process found exited on the board's host";
 	if (lease.reason === 'pid alive past ttl') return "process found alive on the board's host, past the lease TTL";
 	return `process not checked: ${lease.reason || 'no reason given'}`;
+}
+
+export type GateKind = 'proposal' | 'question' | 'gate-files' | 'needs-decision' | 'blocked' | 'round-limit';
+
+/** One owner gate on the Gates panel (#741). `facts` come from git, the forge cache or OpenSpec; `agentText` is
+ * agent-written and is rendered only inside a region labelled so. */
+export interface OwnerGate {
+	kind: GateKind;
+	label: string;
+	ref: string;
+	link?: string;
+	facts: string[];
+	agentText?: string;
+}
+
+const proposalHoldRe = /proposal awaits owner approval/i;
+const questionGoalRe = /^question\b/i;
+const gateApprovalLabel = 'gate-change-approved';
+
+function cardRef(c: BoardCard): string {
+	return c.number ? (c.type === 'pr' ? `PR #${c.number}` : `#${c.number}`) : c.id;
+}
+
+function openPR(cards: BoardCard[], branch: string): BoardCard | undefined {
+	return cards.find((c) => c.type === 'pr' && c.branch === branch && !c.merged && c.column !== 'done');
+}
+
+/** The gate-file approval clears only as scripts/gate-files.sh passes: the label is on and the newest approval's
+ * sha is a prefix of the live head. */
+export function gateApprovedAtHead(card: BoardCard | undefined, head: string): boolean {
+	const sha = card?.gate_approved_sha ?? '';
+	return !!card && (card.labels ?? []).includes(gateApprovalLabel) && sha !== '' && head.toLowerCase().startsWith(sha);
+}
+
+/** Restates `ateam review request`'s stop (cmd/ateam/reviewlaunch.go): three or more REQUEST CHANGES records and no
+ * `review-rounds-continue:` line naming their count. */
+export function atRoundLimit(card: BoardCard): boolean {
+	const n = card.rejections?.length ?? 0;
+	return n >= 3 && (card.rounds_continue ?? 0) !== n;
+}
+
+/** Every owner gate derivable from the cards, the worktree sessions and each worktree's OpenSpec changes (#741 D1). */
+export function ownerGates(cards: BoardCard[], sessions: WorktreeSession[], changes: WorktreeChange[]): OwnerGate[] {
+	const gates: OwnerGate[] = [];
+	for (const ch of changes) {
+		if (!(ch.caveats ?? []).some((c) => c.marker === 'OPEN-Q' && proposalHoldRe.test(c.text))) continue;
+		const pr = openPR(cards, ch.branch);
+		const digest = ch.approval?.current;
+		gates.push({
+			kind: 'proposal',
+			label: 'Proposal awaits approval',
+			ref: pr ? `${ch.name} (${cardRef(pr)})` : ch.name,
+			link: pr?.url,
+			facts: [digest ? `digest sha256:${digest}` : 'no proposal.md, so no digest', `branch ${ch.branch}`]
+		});
+	}
+	for (const s of sessions) {
+		const pr = openPR(cards, s.branch);
+		const h = newestHandoff(s.handoffs ?? []);
+		if (h && questionGoalRe.test(h.goal.trim())) {
+			gates.push({
+				kind: 'question',
+				label: 'Developer question',
+				ref: pr ? cardRef(pr) : s.branch,
+				link: pr?.url,
+				facts: [`branch ${s.branch}`, `handoff ${h.key}`],
+				agentText: h.goal
+			});
+		}
+		if (!pr) continue;
+		const head = s.gate_head ?? pr.head_sha ?? '';
+		if (s.gate_files_unknown) {
+			gates.push({
+				kind: 'gate-files',
+				label: 'Gate files not checked',
+				ref: cardRef(pr),
+				link: pr.url,
+				facts: [`head ${head.slice(0, 7) || 'unknown'}`, 'the head, its merge base or scripts/gate-files.sh could not be read']
+			});
+			continue;
+		}
+		const files = s.gate_files ?? [];
+		if (files.length === 0 || gateApprovedAtHead(pr, head)) continue;
+		const rec = pr.review;
+		gates.push({
+			kind: 'gate-files',
+			label: 'Gate-file approval owed',
+			ref: cardRef(pr),
+			link: pr.url,
+			facts: [
+				`live head ${head}`,
+				`gate files: ${files.join(', ')}`,
+				rec?.verdict ? `newest review record: ${rec.verdict} at ${(rec.sha ?? '').slice(0, 7)}` : 'no review record yet; the yes is asked last'
+			]
+		});
+	}
+	for (const c of cards) {
+		if (c.column === 'done') continue;
+		const labels = (c.labels ?? []).map((l) => l.toLowerCase());
+		if (c.type !== 'pr') {
+			if (labels.includes('status:needs-decision'))
+				gates.push({ kind: 'needs-decision', label: 'Needs a decision', ref: cardRef(c), link: c.url, facts: [c.title] });
+			if (labels.includes('status:blocked'))
+				gates.push({ kind: 'blocked', label: 'Blocked', ref: cardRef(c), link: c.url, facts: [c.title] });
+		} else if (atRoundLimit(c)) {
+			gates.push({
+				kind: 'round-limit',
+				label: 'Review round limit',
+				ref: cardRef(c),
+				link: c.url,
+				facts: [`${c.rejections?.length} REQUEST CHANGES records`, `review-rounds-continue: ${c.rounds_continue ?? 0}`]
+			});
+		}
+	}
+	return gates;
+}
+
+export interface RulingRow extends Ruling {
+	ref: string;
+	itemUrl?: string;
+}
+
+/** The newest `limit` judge rulings across the cards, newest first; a ruling without a time sorts last. */
+export function recentRulings(cards: BoardCard[], limit = 10): RulingRow[] {
+	const rows: RulingRow[] = [];
+	for (const c of cards) for (const r of c.rulings ?? []) rows.push({ ...r, ref: cardRef(c), itemUrl: c.url });
+	const t = (r: RulingRow) => {
+		const v = Date.parse(r.at ?? '');
+		return Number.isNaN(v) ? -Infinity : v;
+	};
+	return rows.sort((a, b) => t(b) - t(a)).slice(0, limit);
 }
