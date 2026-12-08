@@ -918,7 +918,7 @@ func TestMergeCheckReview(t *testing.T) {
 }
 
 var (
-	requiredNeeds         = []string{"verify"}
+	requiredNeeds         = []string{"verify", "adoption"}
 	mergeCheckPermissions = map[string]string{"contents": "read", "issues": "read", "pull-requests": "read"}
 	// The GitHub probe also reads the head's Merge check check run (#359); Gitea
 	// reads commit statuses under contents: read.
@@ -974,7 +974,7 @@ func awaitingProbeViolations(jobs map[string]ciJob, perms map[string]string) []s
 }
 
 // ciJobNames are the required-check names each ci.yml job reports when it runs.
-var ciJobNames = map[string]string{"verify": "Verify", "required": "Required"}
+var ciJobNames = map[string]string{"verify": "Verify", "adoption": "Adoption", "required": "Required"}
 
 // draftName is the job name the merge-gate spec requires: a skipped draft job
 // must not carry its required-check name, or GitHub counts the skip as passing (#250).
@@ -1033,10 +1033,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps: [{run: task verify}]
+  adoption:
+    name: ${{ github.event.pull_request.draft && 'Adoption (draft, skipped)' || 'Adoption' }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: [{run: task adoption:check}]
   required:
     name: ${{ github.event.pull_request.draft && 'Required (draft, skipped)' || 'Required' }}
     runs-on: ubuntu-24.04
-    needs: [verify]
+    needs: [verify, adoption]
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
       - name: Require every needed job to succeed
@@ -1064,8 +1070,14 @@ jobs:
 		name, old, repl string
 		wants           []string
 	}{
-		{"required needs nothing", "needs: [verify]", "needs: []",
+		{"required needs nothing", "needs: [verify, adoption]", "needs: []",
 			[]string{"job required", "verify is missing"}},
+		{"required drops adoption", "needs: [verify, adoption]", "needs: [verify]",
+			[]string{"job required", "adoption is missing"}},
+		{"adoption runs on drafts", "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n", "    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n",
+			[]string{"job adoption", "drafts skip it"}},
+		{"adoption keeps its name on a draft", "    name: ${{ github.event.pull_request.draft && 'Adoption (draft, skipped)' || 'Adoption' }}\n", "    name: Adoption\n",
+			[]string{"job adoption", "no Adoption check run"}},
 		{"merge-check back in ci.yml", "  required:\n", "  merge-check: {runs-on: ubuntu-24.04, steps: [{run: scripts/merge-check.sh}]}\n  required:\n",
 			[]string{"job merge-check is in ci.yml", "merge-check.yml"}},
 		{"write permission on a job", "    timeout-minutes: 15\n", "    timeout-minutes: 15\n    permissions:\n      issues: write\n",
@@ -1094,7 +1106,7 @@ jobs:
 			[]string{"cancel-in-progress", "ready_for_review", "failed Required"}},
 		{"cancel-in-progress unconditionally", "  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}\n", "  cancel-in-progress: true\n",
 			[]string{"cancel-in-progress", "ready_for_review"}},
-		{"a fourth job on the moving label", "jobs:\n", "jobs:\n  lint: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
+		{"another job on the moving label", "jobs:\n", "jobs:\n  lint: {runs-on: ubuntu-latest, steps: [{run: echo}]}\n",
 			[]string{"job lint", "ubuntu-latest", "ubuntu-24.04"}},
 		{"verify on a list of labels", "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n", "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft\n    runs-on: [self-hosted, ubuntu-24.04]\n    timeout-minutes: 15\n",
 			[]string{"job verify", "[self-hosted ubuntu-24.04]"}},
