@@ -130,15 +130,15 @@ func TestStateSessionsKeepEveryWorktreesHandoffs(t *testing.T) {
 		}
 		out := map[string]session{}
 		for _, s := range payload.Sessions {
-			real, err := filepath.EvalSymlinks(s.Path)
+			rp, err := filepath.EvalSymlinks(s.Path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			out[real] = s
+			out[rp] = s
 		}
 		return out
 	}
-	real := func(p string) string {
+	resolved := func(p string) string {
 		r, err := filepath.EvalSymlinks(p)
 		if err != nil {
 			t.Fatal(err)
@@ -179,23 +179,23 @@ func TestStateSessionsKeepEveryWorktreesHandoffs(t *testing.T) {
 	writeCache(detB, map[string]state.Handoff{"codex@HEAD": {Goal: "detached B", Agent: "codex", Branch: "HEAD", UpdatedAt: now.Add(-time.Minute)}})
 
 	got := get(repo)
-	sel := got[real(repo)]
+	sel := got[resolved(repo)]
 	const drift = "HEAD drifted from 1111111 -> "
 	if len(sel.Handoffs) != 1 || sel.Handoffs[0].Goal != "selected stale goal" || len(sel.Handoffs[0].StaleReasons) != 1 ||
 		!strings.HasPrefix(sel.Handoffs[0].StaleReasons[0], drift) || len(sel.Handoffs[0].StaleReasons[0]) < len(drift)+7 ||
 		!strings.HasPrefix(head, strings.TrimPrefix(sel.Handoffs[0].StaleReasons[0], drift)) {
 		t.Errorf("selected stale handoff = %+v, want its goal and the drift reason to %s", sel.Handoffs, head)
 	}
-	if g := goals(got[real(shared)]); len(g) != 1 || g[0] != "claude@claude/y=newer shared copy" {
+	if g := goals(got[resolved(shared)]); len(g) != 1 || g[0] != "claude@claude/y=newer shared copy" {
 		t.Errorf("shared slot = %v, want the linked worktree's newer copy", g)
 	}
 
 	// Two detached worktrees each hold codex@HEAD: selecting A shows A's slot on A and B's own slot on B.
 	got = get(detA)
-	if g := goals(got[real(detA)]); len(g) != 1 || g[0] != "codex@HEAD=detached A" {
+	if g := goals(got[resolved(detA)]); len(g) != 1 || g[0] != "codex@HEAD=detached A" {
 		t.Errorf("selected detached A = %v", g)
 	}
-	if g := goals(got[real(detB)]); len(g) != 1 || g[0] != "codex@HEAD=detached B" {
+	if g := goals(got[resolved(detB)]); len(g) != 1 || g[0] != "codex@HEAD=detached B" {
 		t.Errorf("linked detached B = %v, want its own codex@HEAD slot", g)
 	}
 }
