@@ -14,5 +14,5 @@
 
 ## 3. Close
 
-- [ ] 3.1 `task verify`, `task ui:e2e` and `ateam doctor --check` green; evidence in the PR description.
+- [x] 3.1 `task verify`, `task ui:e2e` and `ateam doctor --check` green; evidence in the PR description. Done: green at a1a1875; evidence in PR #754.
 - [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
