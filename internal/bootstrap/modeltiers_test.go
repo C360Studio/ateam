@@ -75,6 +75,15 @@ func TestCheckReferenceTiers(t *testing.T) {
 			t.Fatalf("want no warnings, got %q", w)
 		}
 	})
+	// Entry order within a tier is reviewer preference (#704), so reordering must not warn.
+	t.Run("reordered", func(t *testing.T) {
+		root := t.TempDir()
+		rev := func(s []string) []string { r := slices.Clone(s); slices.Reverse(r); return r }
+		tiersPolicy(t, root, rev(ref.ModelTiers.Frontier), rev(ref.ModelTiers.Workhorse), rev(ref.ModelTiers.Light))
+		if w := CheckReferenceTiers(root); len(w) != 0 {
+			t.Fatalf("want no warnings for a reordered tier, got %q", w)
+		}
+	})
 	t.Run("sol in frontier and luna missing", func(t *testing.T) {
 		root := t.TempDir()
 		var workhorse, light []string

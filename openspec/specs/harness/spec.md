@@ -1790,10 +1790,11 @@ Session-start SHALL decide whether another writer is active from the cached writ
 
 #### Scenario: Unattended agy runs need the owner's per-machine opt-in
 
-- **WHEN** the shipped `coordinate` skill would start an agy developer or judge under the herdr app
-- **THEN** only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1` it starts `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` with no sandbox
-- **AND** otherwise it puts the prompt in the owner message for the owner to start
+- **WHEN** the shipped `coordinate` skill would start an agy developer or judge on any host, the herdr app and Enjoy included
+- **THEN** it starts it only while the coordinator's environment sets `ATEAM_AGY_UNATTENDED=1`: under the herdr app with `agy --dangerously-skip-permissions --model M --effort E -i '<prompt>'` and no sandbox, on another host with that host's launch tool
+- **AND** otherwise it puts the prompt in the owner message for the owner to start, says the opt-in is unset and names the adoption guide section, and starts no other agent in agy's place
 - **AND** the coordinator never answers agy's folder-trust dialog, and `docs/adoption.md` states that the opt-in grants the owner's full user rights with no sandbox and that the dialog needs one answer per directory agy starts in
+- **AND** `docs/adoption.md` states that the variable must be in the environment the host started the coordinator with, so a shell profile edited after the herdr core started changes nothing until `hc server restart --fresh` runs from a terminal outside herdr
 
 #### Scenario: Proposal approvals offer only working routes and are not re-asked
 
@@ -2305,3 +2306,23 @@ Every `ateam` command and subcommand SHALL print its usage and exit 0 on `-h`, `
 - **WHEN** `ateam review gate 7 --awaiting` runs
 - **THEN** it judges pull request 7 as the `--awaiting` probe, as `ateam review gate --awaiting 7` does
 - **AND** `ateam review gate 7 8` and `ateam review gate --bogus 7` exit 2 with usage and contact no forge
+
+### Requirement: Prefix-clean coordinator invocations
+
+`ateam_state` SHALL expose the coordinator loop's `sync`, `next` and `queue_check` actions with the same results as `ateam state sync`, `ateam state next` and `ateam state queue-check`, and `ateam` SHALL accept a leading `-C <dir>` that runs the command as if started in `<dir>`, so a coordinator never needs `cd <dir> &&` before a command.
+
+#### Scenario: MCP runs the coordinator loop
+
+- **WHEN** a client calls `ateam_state` with `action` `sync`, `next` (optionally with `milestone`) or `queue_check`
+- **THEN** the result is the text or JSON the matching CLI command prints, a forge-sync failure on `next` or `queue_check` appends the CLI's `WARNING: forge sync failed` line, and the call is a tool error exactly where the CLI exits non-zero (an unknown or ambiguous milestone, no sync yet)
+- **AND** the `tools/list` estimate stays `< 300` tokens
+
+#### Scenario: -C selects the checkout
+
+- **WHEN** `ateam -C <dir> state pickup` runs from any directory and `<dir>` is a linked worktree root
+- **THEN** it reports that worktree, exactly as `ateam state pickup` started in `<dir>`
+
+#### Scenario: -C rejects a bad folder before running
+
+- **WHEN** `-C` has no value, or names a path that does not exist or is not a directory
+- **THEN** `ateam` exits 2 with a message naming the path and runs no command

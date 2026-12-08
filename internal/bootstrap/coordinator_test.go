@@ -84,6 +84,8 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"Never write a review record or turn a rejection into an approval",
 			"Never apply `gate-change-approved`, tag or release",
 			"comment on each issue you move with the old and new line",
+			// feature-freeze-705 D1-D4.
+			"Until v1, place an unplaced issue that is not a bug in the milestone `Under consideration`, and never move an issue out of it, which is the owner's: a bug is ateam doing something other than its docs or specs say, or a supported host or flow being blocked, while a new setting, flag, policy field, command, host or language is a feature, and an issue that is both is placed as a bug with your ruling naming the new mechanism it leaves out.",
 			// status-label-route-443 D1-D4.
 			"put your answer on a line starting `Ruling:` in your comment, and remove that label",
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
@@ -305,6 +307,11 @@ func TestInitShipsOwnerMessageRoutes(t *testing.T) {
 			"For a gate-file change, its How to answer line is the owner's yes, naming the PR and that sha, said in that developer run.",
 			// D2: unchanged queue-check findings outside the milestone shrink to a count.
 			"Show the full `ateam state queue-check` findings in your first owner message of the run and whenever they differ from your last owner message. Otherwise show in full only the findings that name the milestone you coordinate or its issues, and count the rest in one line,",
+			// owner-status-table-640 D1-D5: fixed message layout and status table.
+			"Lay out every owner message in the same four parts, in this order. **What changed:** 1–5 bullets, each naming the issue, its developer run, the head sha and the record or ruling link. Then each waiting gate, laid out as above, or the line `Nothing is waiting on you.`",
+			"Then a status table, `| Issue | Run | PR | State |`, with one row per unit in merge order and each merged unit kept until the milestone closes,",
+			"`Merged <sha>`, `Proposal awaiting approval`, `Question waiting on you`, `Judge <run> ruling on <what>`, `Developer implementing`, `In review (<run>)`, `Round-N review`, `Developer fixing round-N findings`, `Approved; archiving, then auto-merge`, `Green; holding for #x, #y`, `Draft; holding for #x`, `Gate files: waiting on your yes at <sha>`, `Blocked by flake #n`.",
+			"Then, only when your merge order changed, one `Merge order: #<issue> -> #<issue>` line. The table stays in chat; your handoff in step 5 keeps its own format.",
 		},
 		".agents/contracts/coordinator.md": {
 			"each pull request that message newly asks about, never for a gate repeated while still unanswered;",
@@ -486,8 +493,10 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"without its `env ATEAM_ROLE=review`, and the prompt as the last argument; then run `hc read dev-<n>-<S>` and confirm the task arrived.",
 			"it stays your child, so hc still tells you when it blocks or exits.",
 			"A claude run gets no permission flag: it runs under the owner's own permission settings.",
-			"Start an agy run only while your environment sets `ATEAM_AGY_UNATTENDED=1`",
-			"`agy --dangerously-skip-permissions --model <model> --effort <effort> -i '<prompt>'`, with no `--sandbox`. Without it, put an agy run's prompt in the owner message for the owner to start.",
+			// agy-optin-hosts-641 D1-D2: the opt-in covers every host, and an unset one is reported, not replaced by another agent.
+			"On every host, the herdr app and Enjoy included, start an agy run only while your environment sets `ATEAM_AGY_UNATTENDED=1`",
+			"under the herdr app `agy --dangerously-skip-permissions --model <model> --effort <effort> -i '<prompt>'`, with no `--sandbox`; on another host, its launch tool.",
+			"Without it, put an agy run's prompt in the owner message for the owner to start, say the opt-in is unset in your environment and name the adoption guide's *Unattended agy runs* section, and start no other agent in agy's place.",
 			"Never answer agy's folder-trust dialog",
 			"once with <wake-up>, where <reason> is",
 			"that command with your own session id for `{return_to}` and the message as its last argument (herdr: `hc send <your id> '<message>'`)",
@@ -533,6 +542,10 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 		"has no sandbox, so a write outside its worktree succeeds",
 		"agy also asks once per directory it starts in whether you trust it",
 		"the coordinator never answers it",
+		"On every host, the herdr app and Enjoy included, it starts an Antigravity (`agy`) developer or judge only on a machine where the owner has opted in.",
+		"says the opt-in is unset, and starts no other agent in agy's place.",
+		"The variable must be in the environment the host started the coordinator with",
+		"run `hc server restart --fresh` from a terminal outside herdr in which `printenv ATEAM_AGY_UNATTENDED` prints `1`, then open a new coordinator terminal",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/adoption.md lacks %q", s)
