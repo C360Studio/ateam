@@ -43,6 +43,8 @@ type DashboardPayload struct {
 	Tasks        []taskrunner.Target `json:"tasks"`
 	Repos        []RepoEntry         `json:"repos"`
 	ActiveRepo   string              `json:"active_repo"`
+	// Sessions is each worktree's lease, handoffs and advisory prune verdict, judged from ActiveRepo (#273).
+	Sessions []state.WorktreeSession `json:"sessions,omitempty"`
 }
 
 // Server serves the ATeam HTTP API and embedded static UI.
@@ -322,13 +324,16 @@ func (s *Server) buildDashboard(ctx context.Context) (*DashboardPayload, error) 
 		return nil, err
 	}
 	tasks, _ := taskrunner.ListTargets(ctx, root)
+	// BuildPickupSummary reconciles worktrees and drops stale handoffs first, so Sessions reads the same state.
+	pickup := state.BuildPickupSummary(st)
 	return &DashboardPayload{
 		ModelRouting: readModelRouting(root),
 		State:        st,
-		PickupText:   state.BuildPickupSummary(st),
+		PickupText:   pickup,
 		Tasks:        tasks,
 		Repos:        s.repoEntries(),
 		ActiveRepo:   root,
+		Sessions:     state.WorktreeSessions(st, root),
 	}, nil
 }
 

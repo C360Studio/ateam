@@ -16,6 +16,7 @@ import {
 	specPanelRows,
 	worktreeHandoff,
 	type BoardCard,
+	type OpsItem,
 	type WorktreeChange
 } from './board';
 
@@ -147,8 +148,9 @@ describe('board helpers', () => {
 		expect(items).toHaveLength(2);
 		expect(items[0].kind).toBe('worktree');
 		expect(items[0].agent).toBe('gemini');
-		expect(items[0].prNumber).toBe('PR #2');
-		expect(items[0].prUrl).toBe('https://github.com/C360Studio/ateam/pull/2');
+		// A PR named only in the handoff is agent text, not a forge association (#273 D2).
+		expect(items[0].prNumber).toBeUndefined();
+		expect(items[0].handoffs[0].addresses).toContain('PR #2');
 		expect(items[0].drifted).toBe(true);
 		expect(items[1].kind).toBe('claim');
 		expect(items[1].cardId).toBe('ATEAM-2');
@@ -455,18 +457,16 @@ it('Current Ops shows each worktree its own handoff and says when none is record
 		},
 		updated_at: '2026-12-06T12:00:00Z'
 	});
-	const byPath = Object.fromEntries(items.filter((i) => i.path).map((i) => [i.path, i]));
+	const byPath: Record<string, OpsItem> = Object.fromEntries(items.filter((i) => i.path).map((i) => [i.path, i]));
 	// Exact <agent>@<branch> slot wins over a newer handoff by another agent on the same branch.
-	expect(byPath['/wt/a'].goal).toBe('exact slot');
-	expect(byPath['/wt/a'].doneWhen).toBe('PR ready');
-	expect(byPath['/wt/a'].checksToRun).toBe('task ui:test');
+	expect(byPath['/wt/a'].handoffs.map((h) => [h.goal, h.done_when, h.checks_to_run])).toEqual([['exact slot', 'PR ready', 'task ui:test']]);
 	// No agent inferable from the branch: the newest handoff on that branch.
-	expect(byPath['/wt/b'].goal).toBe('newer b');
-	// No handoff on this branch in the map: no invented verification, no last_handoff fallback.
-	expect(byPath['/wt/c'].doneWhen).toBe('no handoff recorded');
-	expect(byPath['/wt/c'].checksToRun).toBe('no handoff recorded');
-	expect(byPath['/wt/c'].constraints).toBe('no handoff recorded');
-	expect(byPath['/wt/c'].goal).not.toBe('stale alias');
+	expect(byPath['/wt/b'].handoffs.map((h) => h.goal)).toEqual(['newer b']);
+	// No handoff on this branch in the map: none shown, no last_handoff fallback.
+	expect(byPath['/wt/c'].handoffs).toEqual([]);
+	// Factual fields never carry handoff text (#273 D2).
+	expect(byPath['/wt/a'].goal).toBe('Active worktree (claude/a)');
+	expect(byPath['/wt/c'].constraints).toBe('None');
 });
 
 // spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
@@ -479,7 +479,7 @@ it('Current Ops falls back to last_handoff only when the state has no handoffs m
 		last_handoff: { ...handoffBase, branch: 'codex/c', goal: 'legacy', done_when: 'legacy done' },
 		updated_at: '2026-12-06T12:00:00Z'
 	});
-	expect(items[0].doneWhen).toBe('legacy done');
+	expect(items[0].handoffs.map((h) => h.done_when)).toEqual(['legacy done']);
 });
 
 // spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access

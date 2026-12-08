@@ -32,6 +32,33 @@ export interface Handoff {
 	updated_at?: string;
 }
 
+/** A worktree's writer lease as `ReadWriterStatus` classifies it (`/api/state` `sessions`, #273). */
+export interface SessionLease {
+	state: 'live' | 'stale' | 'unknown' | 'none' | string;
+	reason: string;
+	agent?: string;
+	session_id?: string;
+	pid?: number;
+	last_seen?: string;
+}
+
+export interface SessionHandoff extends Handoff {
+	key: string;
+	stale_reasons?: string[];
+}
+
+/** One worktree's session facts, computed by the server from the selected checkout (#273). */
+export interface WorktreeSession {
+	path: string;
+	branch: string;
+	lease: SessionLease;
+	lease_place?: string;
+	handoffs?: SessionHandoff[];
+	handoff_error?: string;
+	pr_status: string;
+	prune: { owner?: string; candidate: boolean; reason: string; checkout: string; command?: string };
+}
+
 export interface Worktree {
 	path: string;
 	head: string;
@@ -198,6 +225,7 @@ export interface DashboardPayload {
 	tasks: TaskTarget[];
 	repos?: RepoEntry[];
 	active_repo?: string;
+	sessions?: WorktreeSession[];
 }
 
 export const BOARD_COLUMNS = [
@@ -326,13 +354,15 @@ export interface OpsItem {
 	prUrl?: string;
 	mergeStatus?: WorktreeMergeStatus;
 	mergeEvidence?: string;
+	/** Factual fields: card, git and forge only, never handoff text (#273 D2). */
 	goal: string;
 	addresses: string;
 	constraints: string;
-	doneWhen: string;
-	checksToRun: string;
 	writerStatus: string;
 	drifted: boolean;
+	/** Agent-written: rendered only inside the labelled handoff region. */
+	handoffs: SessionHandoff[];
+	session?: WorktreeSession;
 }
 
 // sameCommitSHA, isPRCard and cardPRNumber follow SameCommitSHA, isPRCard and cardPRNumber in
@@ -545,7 +575,19 @@ export function worktreeHandoff(
 	return best;
 }
 
-export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: string): OpsItem[] {
+function newestHandoff(handoffs: SessionHandoff[]): SessionHandoff | undefined {
+	let best: SessionHandoff | undefined;
+	for (const h of handoffs) {
+		if (!best || compareInstants(h.updated_at, best.updated_at) > 0) best = h;
+	}
+	return best;
+}
+
+export function buildOpsItems(
+	state?: DashboardPayload['state'],
+	activeRepo?: string,
+	sessions?: WorktreeSession[]
+): OpsItem[] {
 	if (!state) return [];
 	const cards = state.cards ?? [];
 	const rawWorktrees =
@@ -565,8 +607,15 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 	rawWorktrees.forEach((wt) => {
 		const branch = wt.branch || 'detached';
 		const isSelectedWorktree = activeRepo ? wt.path === activeRepo : branch === state.git?.branch;
-		const handoff = worktreeHandoff(state, wt.agent || inferAgentFromBranch(branch), branch);
-		const handoffMatches = Boolean(handoff);
+		const session = sessions?.find((s) => s.path === wt.path);
+		const fallback = worktreeHandoff(state, wt.agent || inferAgentFromBranch(branch), branch);
+		// A server that sends sessions has read every slot for this worktree; an older one has only this checkout's.
+		const handoffs: SessionHandoff[] = session
+			? (session.handoffs ?? [])
+			: fallback
+				? [{ ...fallback, key: `${fallback.agent ?? ''}@${fallback.branch}` }]
+				: [];
+		const handoff = session ? newestHandoff(handoffs) : fallback;
 
 		const matchedCard = cards.find(
 			(c) =>
@@ -582,21 +631,13 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 			matchedCardIds.add(matchedCard.id);
 		}
 
-		const agent =
-			wt.agent ||
-			inferAgentFromBranch(branch) ||
-			matchedCard?.agent ||
-			(handoffMatches && handoff?.agent ? handoff.agent : '') ||
-			'local';
+		const agent = wt.agent || inferAgentFromBranch(branch) || matchedCard?.agent || 'local';
 
+		// The PR badge comes from forge cards and git only; a PR named in a handoff stays handoff text (#273 D2).
 		const { prNumber, prUrl } = extractPRRef(
 			cards,
 			branch,
-			matchedCard?.type === 'pr'
-				? `PR #${matchedCard.number ?? matchedCard.id}`
-				: matchedCard?.title,
-			handoffMatches ? handoff?.addresses : undefined,
-			handoffMatches ? handoff?.goal : undefined,
+			matchedCard?.type === 'pr' ? `PR #${matchedCard.number ?? matchedCard.id}` : matchedCard?.title,
 			wt.subject
 		);
 
@@ -608,43 +649,24 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 					: null;
 		const { mergeStatus, mergeEvidence } = classifyWorktreeMergeStatus(wt, cards, state);
 		const drifted = Boolean(
-			handoffMatches && handoff?.checkpoint_sha && wt.head && !handoff.checkpoint_sha.startsWith(wt.head) && !wt.head.startsWith(handoff.checkpoint_sha)
+			handoff?.checkpoint_sha && wt.head && !handoff.checkpoint_sha.startsWith(wt.head) && !wt.head.startsWith(handoff.checkpoint_sha)
 		);
-
-		const goal =
-			(handoffMatches && handoff?.goal?.trim()) ||
-			(matchedCard ? `${matchedCard.id}: ${matchedCard.title}` : '') ||
-			wt.subject?.trim() ||
-			`Active worktree on ${branch}`;
 
 		const title = matchedCard
 			? `${matchedCard.id}: ${matchedCard.title}`
-			: handoffMatches && handoff?.goal?.trim()
-				? handoff.goal.trim()
-				: wt.subject?.trim()
-					? wt.subject.trim()
-					: `Active worktree (${branch})`;
+			: wt.subject?.trim()
+				? wt.subject.trim()
+				: `Active worktree (${branch})`;
+		const goal = title;
 
-		const addresses =
-			(handoffMatches && handoff?.addresses?.trim()) ||
-			(matchedCard ? matchedCard.id : '') ||
-			prNumber ||
-			`branch ${branch} @ ${wt.head || 'HEAD'}`;
+		const addresses = (matchedCard ? matchedCard.id : '') || prNumber || `branch ${branch} @ ${wt.head || 'HEAD'}`;
 
 		const constraintsParts: string[] = [];
 		if (matchedCard?.hold_reason) constraintsParts.push(matchedCard.hold_reason);
-		if (handoffMatches && handoff?.constraints?.trim()) {
-			constraintsParts.push(handoff.constraints.trim());
-		}
 		if (constraintsParts.length === 0 && state.holds && state.holds.length > 0) {
 			constraintsParts.push(`${state.holds.length} repo Hold marker(s)`);
 		}
-		const noHandoff = 'no handoff recorded';
-		const constraints =
-			constraintsParts.length > 0 ? constraintsParts.join(' · ') : handoffMatches ? 'None' : noHandoff;
-
-		const doneWhen = handoffMatches ? handoff?.done_when?.trim() || 'not stated' : noHandoff;
-		const checksToRun = handoffMatches ? handoff?.checks_to_run?.trim() || 'not stated' : noHandoff;
+		const constraints = constraintsParts.length > 0 ? constraintsParts.join(' · ') : 'None';
 
 		const statusParts = [
 			`${branch}@${wt.head || 'HEAD'}`,
@@ -677,10 +699,10 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 			goal,
 			addresses,
 			constraints,
-			doneWhen,
-			checksToRun,
 			writerStatus: statusParts.join(' · '),
-			drifted
+			drifted,
+			handoffs,
+			session
 		});
 	});
 
@@ -718,10 +740,9 @@ export function buildOpsItems(state?: DashboardPayload['state'], activeRepo?: st
 			goal: card.title,
 			addresses: prNumber ? `${card.id} (${prNumber})` : card.id,
 			constraints: card.hold_reason || 'None',
-			doneWhen: 'PR merged and verification gates green',
-			checksToRun: 'task verify',
 			writerStatus: `Board claim (${card.column})${card.branch ? ` · branch ${card.branch}` : ' · no local worktree'}`,
-			drifted: false
+			drifted: false,
+			handoffs: []
 		});
 	}
 
@@ -831,4 +852,16 @@ export function resolveRequirementCards(
 	cards: BoardCard[] = []
 ): BoardCard[] {
 	return cards.filter((c) => cardMatchesRequirement(c, req));
+}
+
+// relativeAge renders an RFC 3339 timestamp as a compact age ("45s ago", "3m ago", "2h ago", "4d ago"), or
+// "unknown age" when it is missing or unparsable, so the board never shows an invented time (#273).
+export function relativeAge(ts: string | undefined, now: number = Date.now()): string {
+	const t = ts ? Date.parse(ts) : NaN;
+	if (Number.isNaN(t)) return 'unknown age';
+	const s = Math.max(0, Math.floor((now - t) / 1000));
+	if (s < 60) return `${s}s ago`;
+	if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+	if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+	return `${Math.floor(s / 86400)}d ago`;
 }
