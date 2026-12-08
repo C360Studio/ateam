@@ -2407,3 +2407,50 @@ The dashboard state SHALL carry, for every git worktree, its writer lease, its h
 - **WHEN** a worktree with no matching card or forge PR has a handoff whose goal and addresses name a pull request
 - **THEN** that text, its goal, addresses and constraints appear only inside the region labelled agent-written, anywhere in Current Ops
 - **AND** the row's title, branch, head, dirty and PR badge come from git, the forge cache or the generated worktree label, and the row shows no PR badge
+
+### Requirement: Subscription usage readings
+
+The board SHALL serve `GET /api/usage` as a protected read under the same loopback-or-token rule as other board reads. It SHALL list the hosts `claude`, `codex`, `antigravity` and `gemini`, each either `ok` with its windows exactly as the host reported them and the time of the reading, or `unknown` with a reason and no figure. A missing, unreadable or unparseable source, or a figure outside its range, SHALL yield `unknown`, never `0`.
+
+#### Scenario: Antigravity reading
+
+- **WHEN** `agy usage --json` exits 0 with groups of buckets carrying `window`, `remaining_fraction` between 0 and 1 and `reset_time`
+- **THEN** `antigravity` is `ok`, labelled `documented`, with one window per bucket carrying its group, window, remaining fraction and reset time, and `read_at` the time the command returned
+- **AND** a `reset_time` at the Unix epoch is omitted, and a request less than 60 seconds after a reading reuses it without running the command again, and concurrent requests share one run
+
+#### Scenario: Codex reading from the latest usage event
+
+- **WHEN** the `rollout-*.jsonl` files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) hold `token_count` events with non-null `rate_limits`
+- **THEN** the event with the greatest timestamp across all files is selected, ties going to the greater relative file path and then the later line, whatever the files' modification times or walk order
+- **AND** `codex` is `ok`, labelled `observed format`, with its primary and present secondary windows carrying `used_percent` as given (above 100 kept), `window_minutes` and reset time, its plan type, and `read_at` the event's own timestamp
+- **AND** when that selected event is malformed, `codex` is `unknown`, never an older reading
+- **AND** no other content of the file appears in the response, and ateam makes no network call and reads no credential of its own to obtain any reading
+
+#### Scenario: Unknown readings
+
+- **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log cannot be read or holds a usage event whose timestamp does not parse, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
+- **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
+- **AND** `claude` is `unknown` until an authorized source exists, and `gemini` is always `unknown`
+
+### Requirement: Outstanding review request in pickup
+`ateam review request` SHALL record each request it hands to a host (launch `printed` or `executed`, or a same-session re-review) in the requester's `.ateam/state.json`, one entry per forge and PR, and nothing otherwise. Pickup and session-start SHALL print one `Review requests:` block with the newest request per forge and PR from local worktree caches, with no network call and no local PR worktree needed, until a cached record names its sha or its cached card is done.
+
+#### Scenario: Request outlives its requester
+- **WHEN** a coordinator's checkout recorded a printed launch for GitHub PR 12 at `abc1234` by `codex (gpt-6-astra, medium)` and its session has exited
+- **THEN** pickup from any local checkout prints, under `Review requests:`, `github #12 at abc1234, codex (gpt-6-astra, medium), <age> ago from claude/coordinator, launch printed`
+
+#### Scenario: No local worktree and no cached card
+- **WHEN** the recorded PR has no local worktree and no sync cached its card
+- **THEN** the request is still listed
+
+#### Scenario: Record lands or PR closes
+- **WHEN** the cached card for PR 12 holds a review record at the request's sha, or the card is done
+- **THEN** pickup lists no request for PR 12, and prints no `Review requests:` block when none remain
+
+#### Scenario: Nothing handed to a host
+- **WHEN** `ateam review request` runs with `--dry-run`, under `review_launch: manual`, or its launch command fails
+- **THEN** no request is recorded and pickup is byte-for-byte unchanged
+
+#### Scenario: Cache write fails after a launch
+- **WHEN** the launch command succeeded and the state write fails
+- **THEN** stderr names the failure, the launch spec is printed, and the exit code is 0
