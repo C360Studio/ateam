@@ -447,7 +447,7 @@
 		{/if}
 	</div>
 	{#if errorMsg && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
-		<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={() => {}} disabled={loading}>Reload state</button></div>
+		<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={loadDashboard} disabled={loading}>Reload state</button></div>
 	{/if}
 	{#each stateWarnings as warning (warning)}
 		<div class="banner warn" role="alert">{warning}</div>
