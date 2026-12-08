@@ -1,6 +1,6 @@
 # Host guide
 
-How ateam runs under the herdr app and CLI, Enjoy and a plain terminal. T3 Code support was removed in #575: a repository that adopted ateam earlier may still hold `.agents/skills/handoff/t3-card.html` or `.agents/hosts/t3code.toml`, which no host detection selects any more (only an explicit `ATEAM_HOST=t3code` would still load a copied `t3code.toml`, with no `return_to`) and which you can delete. The opt-in for unattended agy runs, and tips for a quieter interactive agy session, are in the adoption guide: [Unattended agy runs](adoption.md#unattended-agy-runs-started-by-a-coordinator-opt-in) and [Tips](adoption.md#tips-a-quieter-less-blocked-interactive-agy).
+How ateam runs under the herdr app and CLI, Enjoy and a plain terminal. T3 Code is not a supported host: see [T3 Code is not supported](#t3-code-is-not-supported) for why, what still works in a T3 thread, and how to keep your own host file. The opt-in for unattended agy runs, and tips for a quieter interactive agy session, are in the adoption guide: [Unattended agy runs](adoption.md#unattended-agy-runs-started-by-a-coordinator-opt-in) and [Tips](adoption.md#tips-a-quieter-less-blocked-interactive-agy).
 
 ## Support levels
 
@@ -12,6 +12,23 @@ How well each host is exercised, so you can tell what is proven by daily use fro
 | Enjoy | run daily | Run daily on the owner's machine (owner decision on #574, 2026-12-02); a move to herdr only is undecided. Its review launch was last fixed in #600 (reviewer checkout, 2026-12-03) and #703 (Antigravity provider, 2026-12-08). |
 | herdr CLI 0.9.5 (`herdr-cli`) | supported, less exercised | Restored as a second host in #558; a claude review launch and notify were run live in PR #561 (2026-12-02). |
 | plain terminal (`cli`) | supported | Hooks, the MCP server, skills, state sync, OpenSpec checks and the merge gate need no host; you pass launch prompts and wake-ups by hand, and `ateam review notify` prints what to deliver (#358). |
+
+## T3 Code is not supported
+
+[T3 Code](https://github.com/pingdotgg/t3code) support was removed in #575 (owner ruling, 2026-12-06), because nobody said they used it. An adopter has since asked for it; for now the owner's position is not to restore it (#732). The reasons:
+
+- Nobody on the team runs it, so any claim about it would be unverified. It was run live once, for Claude only, on 2026-11-07.
+- It publishes several builds a day: its GitHub releases list 4 to 5 nightly builds a day and two stable releases (v0.1.14 on 2026-12-05, v0.1.15 on 2026-12-08) in the week to 2026-12-08. Anything pinned to its source goes stale within days.
+- Its own git actions can delete uncommitted work and `.ateam/` state. At its `main` (`6897bc3`, read 2026-12-08), its git driver (`apps/server/src/vcs/GitVcsDriver.ts`) runs `git reset`, `git restore` and `git clean -fd` when it restores a checkpoint, and its storage cleanup (`apps/server/src/storageCleanup.ts`) runs `git clean -ffdx` in a thread's worktree when `worktreeKeepWhen` is `tracked-changes`, which deletes `.ateam/state.json`. Its worktree mode also puts checkouts under `~/.t3/worktrees/`, outside `.worktrees/`, on `t3/` branches (its source on 2026-11-06 and the live run of 2026-11-07).
+- It has its own workflows, portable handoffs and pull request watching (its `docs/user/workflows.md`, `portable-handoffs.md` and `source-control.md` at the same commit), which overlap the coordinator, `ateam state handoff` and the merge gate.
+
+**What still works.** ateam has no T3 detection, so in a T3 thread it sees a plain terminal (`cli`): hooks, skills, `task verify` and the merge check apply as in any terminal, where the provider runs ateam's hooks. That was last seen working for Claude in the live run of 2026-11-07, while T3 was still a supported host, and has not been rechecked since. Codex and Antigravity under T3 were never run live.
+
+**What is not provided.** No review launch or notify for T3, no support for its worktree mode or `t3/` branches (the Claim rule wants `.worktrees/<agent>-<topic>` on an agent-prefixed branch), no in-thread confidence card, and no coordinator runs.
+
+**Keeping your own host file.** A host manifest is data, not code, so you can maintain one yourself: `ATEAM_HOST=t3code` makes `ateam review request` and `ateam review notify` read `.agents/hosts/t3code.toml` in your repository, in the format of [Optional review launch hosts](#optional-review-launch-hosts). Nothing sets `return_to` for this host, so pass `--return-to <thread id>`. Create worktrees with `git worktree add` as [protocol § 2](../.agents/protocol.md) says, not with T3's worktree mode. T3's docs at the commit above show `t3 thread start` taking `--provider`, `--model` and `--option id=value` (`effort=high` for Claude, `reasoningEffort=high` for Codex), so a launch can be a `command` array that pins the effort the merge gate ranks; that was read, not run. A `t3code.toml` kept from before #575 is now yours in the same way, or delete it; a leftover `.agents/skills/handoff/t3-card.html` is read by nothing and can be deleted. You maintain and verify this file; ateam neither ships nor tests it.
+
+Coordinated runs are exercised in the herdr app and Enjoy, both run daily (see [Support levels](#support-levels)).
 
 ## Optional herdr adapter
 
