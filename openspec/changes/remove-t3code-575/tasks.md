@@ -13,7 +13,7 @@
 - [x] 2.5 D2 (`internal/state/state.go:3658-3660`, `state_test.go:2046-2115`): reword the comment; rename `t3/...` fixture branches to `feature/...`. Accept: `go test ./internal/state` unchanged results.
 - [x] 2.6 Docs and skills: `docs/hosts.md:3,23-31,51,63,69` (remove; add the D3 removal line), `README.md:66,124`, `docs/adoption.md:78,267`, `docs/daily-use.md:100`, `.agents/skills/coordinate/SKILL.md:30`. Accept: the `git grep` in the proposal's Definition of Done.
 - [x] 2.7 Spec deltas (this change's `specs/harness/spec.md`, `specs/model-review/spec.md`); `task spec:check`. The main specs take the deltas in the archive commit (3.1), as #561 did.
-- [ ] 2.8 `task verify`, `ateam doctor --check`; `scripts/gate-files.sh <pr> <sha>` output quoted in the handoff.
+- [x] 2.8 `task verify`, `ateam doctor --check`; `scripts/gate-files.sh <pr> <sha>` output quoted in the handoff. Done at 16c0f98: `task verify` exit 0; `ateam doctor --check` exit 0 (warnings: stale local binaries and MCP processes, shared forge token).
 
 ## 3. Close
 
