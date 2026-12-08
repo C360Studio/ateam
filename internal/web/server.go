@@ -22,6 +22,7 @@ import (
 
 	"github.com/c360studio/ateam/internal/state"
 	"github.com/c360studio/ateam/internal/taskrunner"
+	"github.com/c360studio/ateam/internal/usage"
 )
 
 //go:embed all:dist
@@ -57,6 +58,7 @@ type Server struct {
 	forgeFiles            func(root string, cfg state.ForgeConfig) (state.ForgeFiles, error) // tests replace it
 	now                   func() time.Time
 	replays               *replayMemory // guarded by mu
+	usage                 *usage.Reader // has its own lock; never read under mu (agy takes ~2 s)
 	mu                    sync.Mutex
 	mux                   *http.ServeMux
 }
@@ -78,6 +80,7 @@ func NewServer(repoRoot string) (*Server, error) {
 		replays:               newReplayMemory(1024),
 		forgeFiles:            state.NewForgeFiles,
 		now:                   time.Now,
+		usage:                 usage.NewReader(),
 		mux:                   http.NewServeMux(),
 	}
 	if err := s.registerRoutes(); err != nil {
@@ -103,6 +106,7 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("/api/openspec", s.handleOpenSpec)
 	s.mux.HandleFunc("/api/openspec/approve", s.handleOpenSpecApprove)
 	s.mux.HandleFunc("/api/shortcuts", s.handleShortcuts)
+	s.mux.HandleFunc("/api/usage", s.handleUsage)
 	s.mux.HandleFunc("/api/sync", s.handleSyncForge)
 	s.mux.HandleFunc("/api/webhooks/gitea", s.handleWebhook("gitea"))
 	s.mux.HandleFunc("/api/webhooks/github", s.handleWebhook("github"))
@@ -800,6 +804,15 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
+}
+
+// handleUsage reports each host's subscription usage with the time of its reading, or unknown (#742).
+func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.validateReadRequest(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.usage.Read(r.Context()))
 }
 
 type approveRequest struct {
