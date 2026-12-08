@@ -20,4 +20,4 @@
 ## 4. Close
 
 - [x] 4.1 Record Chromium and Node versions and remaining coverage limits in the PR; `task verify` green. Done: PR #731 description, verify green at 2ddf769.
-- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`. Archived after the approving record (codex (gpt-6-astra, medium), APPROVE at 9c363ca).
