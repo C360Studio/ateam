@@ -164,7 +164,7 @@ jobs:
     steps:
       - name: Require every needed job to succeed
         env:
-          RESULTS: verify=${{ needs.verify.result }}
+          RESULTS: verify=${{ needs.verify.result }} adoption=${{ needs.adoption.result }}
         run: |
           echo "needed job results: ${RESULTS:-<none>}"
           if [ -z "$RESULTS" ]; then echo "no needed jobs reported"; exit 1; fi

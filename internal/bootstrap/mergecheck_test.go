@@ -1047,7 +1047,7 @@ jobs:
     steps:
       - name: Require every needed job to succeed
         env:
-          RESULTS: verify=${{ needs.verify.result }}
+          RESULTS: verify=${{ needs.verify.result }} adoption=${{ needs.adoption.result }}
         run: |
           echo "needed job results: ${RESULTS:-<none>}"
           if [ -z "$RESULTS" ]; then echo "no needed jobs reported"; exit 1; fi
@@ -1099,14 +1099,14 @@ jobs:
 		{"step exits 0 for skipped", `if [ "${r#*=}" != "success" ]`, `if [ "${r#*=}" != "success" ] && [ "${r#*=}" != "skipped" ]`,
 			[]string{"job required", "exits 0", "verify=skipped"}},
 		{"step exits 0 for an empty result", `if [ "${r#*=}" != "success" ]`, `if [ -n "${r#*=}" ] && [ "${r#*=}" != "success" ]`,
-			[]string{"job required", "exits 0 for verify=;"}},
+			[]string{"job required", "exits 0 for verify= adoption=success;"}},
 		{"step reads needs.* (#735)", "verify=${{ needs.verify.result }}", "${{ join(needs.*.result, ' ') }}",
 			[]string{"job required", "needs.* filter empty", "verify=${{ needs.verify.result }} 0 times"}},
 		{"step reads verify unlabelled", "verify=${{ needs.verify.result }}", "${{ needs.verify.result }}",
 			[]string{"job required", "verify=${{ needs.verify.result }} 0 times"}},
 		{"step reads verify twice", "verify=${{ needs.verify.result }}", "verify=${{ needs.verify.result }} verify=${{ needs.verify.result }}",
 			[]string{"job required", "verify=${{ needs.verify.result }} 2 times"}},
-		{"a needed job left unread", "needs: [verify]", "needs: [verify, lint]",
+		{"a needed job left unread", "needs: [verify, adoption]", "needs: [verify, adoption, lint]",
 			[]string{"job required", "lint=${{ needs.lint.result }} 0 times"}},
 		{"ready type missing", "types: [opened, synchronize, reopened, ready_for_review]", "types: [opened, synchronize, reopened]",
 			[]string{"pull_request", "ready_for_review"}},
