@@ -125,6 +125,25 @@ Never undo a mutant with `git checkout`, `git restore`, `git stash` or `git rese
 
 Stryker lists Svelte among its supported frameworks; ateam has not run it on `.svelte` files and does not claim it.
 
+**What is proved, and how.** ATeam commits four example projects under `testdata/adoption/` (#354) and runs them in CI's `Adoption` job, which `Required` needs, on Node 22 and then 24. Each is copied to a temporary git repository with no remote and an environment holding no forge token, `GITEA_URL` or `~/.npmrc`; its `*.fixture` test files are renamed into place; then `npm ci`, `ateam init` and the project's own `task verify` (the recipe above) must pass, and three deliberate faults must each fail with their own message: a test's citation removed (`missing spec citation`), a citation to a missing Requirement (`requirement resolves 0 times`), and the covered behaviour broken (the named test fails). `CI`'s `Verify` job also runs ATeam's own board browser journeys in Chromium.
+
+| Example | Layout | What it adds | GitHub, Node 22 and 24 | Gitea, Node 22 and 24 |
+| --- | --- | --- | --- | --- |
+| `js-root` | one package at the repository root | plain JavaScript, Vitest, `typescript` only for the checker | GITHUB_EVIDENCE | GITEA_EVIDENCE |
+| `ts-workspace` | npm workspaces; `packages/core` uses the root's `typescript` 5, `packages/legacy` installs its own `typescript` 4 | `tsc --noEmit` per member; the run asserts `legacy` resolves its own copy | GITHUB_EVIDENCE | GITEA_EVIDENCE |
+| `sveltekit` | one package in `app/`, no root `package.json` | `svelte-check`, Vitest with `svelte/server`, a Playwright journey against `vite preview`; the broken behaviour is caught only by the browser | GITHUB_EVIDENCE | GITEA_EVIDENCE |
+| `brownfield` | an existing project with its own `AGENTS.md`, lint script and lockfile | SHA-256 of `AGENTS.md`, `package.json`, `package-lock.json` and `scripts/lint.js` match before and after `ateam init` (no `--force`); its uncited tests pass `ateam test-spec --base HEAD`, a new uncited one fails | GITHUB_EVIDENCE | GITEA_EVIDENCE |
+
+Run them locally with `task adoption:check` (all four) or `task adoption:check -- sveltekit`; it needs Node, npm, Task, Git and network access for `npm ci`, and the `sveltekit` example downloads Chromium on first use. A failure prints the step and the last lines of its log and keeps the temporary repository; set `ADOPTION_KEEP_DIR` to copy it, without `node_modules`, somewhere you choose (CI uploads it as the `adoption-fixtures` artifact, and a failed board journey as `playwright-board`). The job's 30-minute timeout and Playwright's own timeouts bound a hang.
+
+**Troubleshooting.**
+
+- `typescript is not installed for <file>: run npm ci in <dir>`: `ateam test-spec` parses tests with the project's own TypeScript; install in the folder it names.
+- Chromium fails to start on Linux with a missing shared library: run `npx playwright install --with-deps chromium`, which installs its system packages (root or sudo needed).
+- Yarn Plug'n'Play has no `node_modules`, so the checker cannot find TypeScript; it is not claimed.
+
+**Not claimed.** pnpm, Yarn, Bun and Deno; Node versions other than 22 and 24; Firefox and WebKit; Playwright component testing; StrykerJS on `.svelte` files.
+
 ## ateam and skill packs
 
 A skill pack describes how one agent works on a task: the skills, prompts and checklists it loads and follows. ateam ships skills too (`.agents/skills/`), but its other layer enforces what holds in the repository whichever agent ran. The difference shows in one question: what happens when the agent ignores the rule?
