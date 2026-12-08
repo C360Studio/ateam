@@ -127,6 +127,14 @@ describe('session facts on Current Ops', () => {
 		expect(relativeAge('2026-12-08T11:57:00Z', now)).toBe('3m ago');
 		expect(relativeAge('2026-12-08T10:00:00Z', now)).toBe('2h ago');
 		expect(relativeAge('2026-12-04T12:00:00Z', now)).toBe('4d ago');
+		// Unit boundaries: 59s/60s, 59m59s/60m, 23h59m/24h, and a future time clamps to 0s.
+		expect(relativeAge('2026-12-08T11:59:01Z', now)).toBe('59s ago');
+		expect(relativeAge('2026-12-08T11:59:00Z', now)).toBe('1m ago');
+		expect(relativeAge('2026-12-08T11:00:01Z', now)).toBe('59m ago');
+		expect(relativeAge('2026-12-08T11:00:00Z', now)).toBe('1h ago');
+		expect(relativeAge('2026-12-07T12:01:00Z', now)).toBe('23h ago');
+		expect(relativeAge('2026-12-07T12:00:00Z', now)).toBe('1d ago');
+		expect(relativeAge('2026-12-08T12:05:00Z', now)).toBe('0s ago');
 		expect(relativeAge(undefined, now)).toBe('unknown age');
 		expect(relativeAge('not a time', now)).toBe('unknown age');
 	});
