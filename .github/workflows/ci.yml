@@ -72,6 +72,10 @@ jobs:
   # (failure, cancelled, skipped, or a job that never ran) fails the aggregate.
   # The merge check is its own workflow and required check (merge-check.yml,
   # #255), so an open flake issue or a missing review never fails Required.
+  # The step reads each needed job by name as job=result, one pair per entry in
+  # needs: Gitea 28.4 evaluates a needs.* filter empty (#735), and an empty
+  # result leaves job= and fails. TestCIWorkflowPinned fails a needed job left
+  # unread.
   # On a draft every job is skipped and renamed, so a draft head carries no check
   # run named Required (GitHub counts a skipped one as passing, #250). A skipped
   # job's name is not evaluated: the draft check run shows the raw expression.
@@ -85,10 +89,10 @@ jobs:
     steps:
       - name: Require every needed job to succeed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: verify=${{ needs.verify.result }}
         run: |
           echo "needed job results: ${RESULTS:-<none>}"
           if [ -z "$RESULTS" ]; then echo "no needed jobs reported"; exit 1; fi
           for r in $RESULTS; do
-            if [ "$r" != "success" ]; then echo "required check did not succeed: $r"; exit 1; fi
+            if [ "${r#*=}" != "success" ]; then echo "required check did not succeed: $r"; exit 1; fi
           done
