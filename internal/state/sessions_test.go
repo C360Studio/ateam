@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -85,7 +86,7 @@ func TestWorktreeSessions(t *testing.T) {
 		}
 		return m
 	}
-	got := byPath(WorktreeSessions(st, selected))
+	got := byPath(WorktreeSessions(context.Background(), st, selected))
 	if len(got) != len(st.Git.Worktrees) {
 		t.Fatalf("got %d sessions, want %d", len(got), len(st.Git.Worktrees))
 	}
@@ -145,7 +146,7 @@ func TestWorktreeSessions(t *testing.T) {
 	// A detached review checkout selected on the board is kept by its path: the branch check alone skips
 	// detached worktrees (#273 second ruling).
 	st.Git.Branch, st.Git.HeadSHA = "", "6666666"
-	detached := byPath(WorktreeSessions(st, review))
+	detached := byPath(WorktreeSessions(context.Background(), st, review))
 	if p := detached[review].Prune; p.Candidate || p.Reason != "current checkout" || p.Checkout != review {
 		t.Errorf("selected detached review checkout prune = %+v, want kept as current checkout", p)
 	}
@@ -167,7 +168,7 @@ func TestWorktreeSessionsUnreadableCache(t *testing.T) {
 	st := defaultState()
 	st.Git.Branch = "main"
 	st.Git.Worktrees = []Worktree{{Path: t.TempDir(), Branch: "main"}, {Path: wt, Branch: "claude/x"}}
-	s := WorktreeSessions(st, st.Git.Worktrees[0].Path)[1]
+	s := WorktreeSessions(context.Background(), st, st.Git.Worktrees[0].Path)[1]
 	if len(s.Handoffs) != 0 || s.HandoffError == "" {
 		t.Fatalf("unreadable cache: handoffs %+v, error %q; want none and an error", s.Handoffs, s.HandoffError)
 	}
