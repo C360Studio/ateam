@@ -113,6 +113,13 @@ tasks:
       - touch internal/web/dist/.keep
       - cp -R ui/build/. internal/web/dist/
 
+  ui:e2e:
+    desc: Run Playwright browser journeys (Chromium) against the built board served by bin/ateam
+    cmds:
+      - task: build
+      - cd ui && npx playwright install chromium
+      - cd ui && npm run test:e2e
+
   build:
     desc: Build static UI and single ./bin/ateam binary
     cmds:
