@@ -235,12 +235,14 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			spec.Rereview = rereview(ctx, root, &spec, policy, manifest, *reviewerSession, notify, *dryRun, run)
 		}
 		if spec.Rereview == "same-session" {
+			recordRequest(ctx, root, spec, previousReviewer(ctx, root, pr), *reviewerSession, *dryRun)
 			return encodeSpec(out, spec)
 		}
 	}
+	// With no manifest the reviewer is still the run the prompt names; an ineligible one leaves the record unnamed.
+	reviewer, chooseErr := chooseReviewer(policy, implementers, reviewers, spec.Eligible)
 	if manifest != nil {
-		reviewer, err := chooseReviewer(policy, implementers, reviewers, spec.Eligible)
-		if err != nil {
+		if err := chooseErr; err != nil {
 			fmt.Fprintf(os.Stderr, "ateam review: %v\n", err)
 			return 2
 		}
@@ -265,8 +267,53 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			}
 			spec.Launch = "executed"
 		}
+		recordRequest(ctx, root, spec, namedReviewer(reviewer, chooseErr), "", *dryRun)
 	}
 	return encodeSpec(out, spec)
+}
+
+// recordRequest keeps a request handed to a host in this checkout's cache, so pickup lists it after this session
+// exits (#327). A failed write only warns: the reviewer has started or its launch text is printed, and an exit 1
+// would make the agent request again and start a second reviewer.
+// A dry run or a manual launch handed nothing to a host, so it records nothing.
+func recordRequest(ctx context.Context, root string, spec launchSpec, reviewer review.Run, reviewerSession string, dryRun bool) {
+	if dryRun || spec.Launch == review.LaunchManual {
+		return
+	}
+	r := state.ReviewRequest{Forge: requestForge(ctx, root), PR: spec.PR, SHA: spec.HeadSHA, Agent: reviewer.Provider, Model: reviewer.Model,
+		Effort: reviewer.Effort, Host: spec.Host, ReturnTo: spec.ReturnTo, Requester: requesterBranch(ctx, root),
+		ReviewerSession: reviewerSession, Launch: spec.Launch, At: time.Now().UTC()}
+	if _, err := state.Update(root, func(st *state.State) error { st.RecordReviewRequest(r); return nil }); err != nil {
+		fmt.Fprintf(os.Stderr, "ateam review: request launched but not recorded: %v\n", err)
+	}
+}
+
+// previousReviewer is the run of the cached record a same-session re-review goes back to.
+func previousReviewer(ctx context.Context, root string, pr int) review.Run {
+	if rec := cachedRecord(ctx, root, pr); rec != nil {
+		return review.Run{Provider: rec.Agent, Model: rec.Model, Effort: rec.Effort}
+	}
+	return review.Run{}
+}
+
+// namedReviewer is the chosen reviewer, or no run when none could be chosen.
+func namedReviewer(r review.Run, err error) review.Run {
+	if err != nil {
+		return review.Run{}
+	}
+	return r
+}
+
+// requesterBranch is the requesting checkout's branch, "detached" off any branch, or "" when git cannot say.
+var requesterBranch = func(ctx context.Context, root string) string {
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	if b := strings.TrimSpace(string(out)); b != "HEAD" {
+		return b
+	}
+	return "detached"
 }
 
 // refuseLaunch prints each blocker and reports whether the request must refuse: --dry-run only warns.
