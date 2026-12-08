@@ -10,7 +10,7 @@
 - [x] 2.2 D1 doctor (`internal/bootstrap/review.go:147-159`, `cmd/ateam/main.go:774`): delete `CheckDeprecatedPolicyKeys` and its call; delete `TestCheckDeprecatedPolicyKeys` (`review_test.go:369-400`). Accept: `go test ./internal/bootstrap ./cmd/ateam`.
 - [x] 2.3 D2 docs (`docs/model-review.md:44`): replace the alias sentence with the removal note. PR body carries the release-note line. Accept: the `git grep` in the proposal's Definition of Done.
 - [x] 2.4 Spec delta (this change's `specs/harness/spec.md`: REMOVED *Reviewer checks policy key*, ADDED *Reviewer checks policy field*); `task spec:check`; the renamed test cites the new title (resolved from this change until archive). The main spec takes the delta in the archive commit (3.1).
-- [ ] 2.5 `task verify`, `ateam doctor --check`; `scripts/gate-files.sh <pr> <sha>` output quoted in the handoff.
+- [x] 2.5 `task verify`, `ateam doctor --check`; `scripts/gate-files.sh <pr> <sha>` output quoted in the handoff. Done at b6aefe2: `task verify` exit 0; `ateam doctor --check` (branch build) exit 0, no violations (warnings: unranked local codex model, stale MCP processes and hook binary, shared forge token).
 
 ## 3. Close
 
