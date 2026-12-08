@@ -60,6 +60,7 @@ func TestInitShipsCoordinatorAsCanonical(t *testing.T) {
 }
 
 // spec: harness / Judge approvals under the hold-my-beer opt-in
+// spec: harness / Judge approval of gate-file proposals under a second opt-in
 func TestInitShipsJudgeContract(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
@@ -104,14 +105,14 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
 			"With the mode `off`, rule on correctness only.",
 			// judge-gate-proposal-608 D2.
-			"Answer \"cannot decide\" too when the change's `tasks.md` names a path `scripts/gate-files.sh` matches: a gate-file change's proposal is the owner's.",
+			"Answer \"cannot decide\" too when the change's `tasks.md` names a path `scripts/gate-files.sh` matches, unless the default branch's `.agents/review-policy.json` sets both `\"hold_my_beer\": true` and `\"judge_gate_proposals\": true`: read both as `ateam review compare` reads the policy, from `origin/<default>`, never your worktree's copy, and when either is false or absent there, answer \"cannot decide\" whatever your worktree's copy sets. Without both a gate-file change's proposal is the owner's; with both, the `gate-change-approved` at the pull request's live head still is.",
 		},
 		".agents/contracts/coordinator.md": {
-			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
+			"A change touching a gate file and a release still stop for the owner: a gate-file change stops only its unit, for the owner's proposal approval, unless the setting below lets a judge give it, and later the `gate-change-approved` its developer run posts on the owner's yes, while you keep routing the other units.",
 			"an issue labelled `status:needs-decision`, and an issue labelled `status:blocked` that `ateam state queue-check` reports with every `Depends on:` issue closed.",
 			"Any other `status:blocked` issue stays an owner gate and does not end the run.",
 			// judge-gate-proposal-608 D2.
-			"Start no judge for a proposal whose developer handoff names a gate file the change will touch, or does not say whether it will.",
+			"Start no judge for a proposal whose developer handoff names a gate file the change will touch, or does not say whether it will, unless the default branch's `.agents/review-policy.json`, read from `origin/<default>` and never a checkout's copy, sets both `\"hold_my_beer\": true` and `\"judge_gate_proposals\": true`; that opt-in never covers the `gate-change-approved` at the live head, which stays the owner's.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
 			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
 		},
