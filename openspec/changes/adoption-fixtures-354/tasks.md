@@ -22,9 +22,9 @@
 
 ## 5. Review round 1
 
-- [x] 5.0 R1 (review record 7529877739 at 76950d1): brownfield lacked a `Taskfile.yml` and spec, and `run_brownfield` (premise `scripts/adoption-check.sh:191-211`) ran no `task verify`, citation faults or behaviour fault. Done: brownfield `Taskfile.yml` (lint, test, `spec-check`, `test-spec --base main`; no `doctor --check` before the instruction merge, asserted instead), `openspec/specs/greeting/`, a cited `greet-name` test; the run checksums `Taskfile.yml` too, then runs verify, both citation faults (`--base main`), a behaviour fault and the new-uncited case. Passes on Node 22.23.2 and 24.23.0; dropping `--base main` from its verify fails it on the old uncited test, and a no-op behaviour fault fails the run (`detection` ×2, cp + SHA-256).
+- [x] 5.1 R1 (review record 7529877739 at 76950d1): brownfield lacked a `Taskfile.yml` and spec, and `run_brownfield` (premise `scripts/adoption-check.sh:191-211`) ran no `task verify`, citation faults or behaviour fault. Done: brownfield `Taskfile.yml` (lint, test, `spec-check`, `test-spec --base main`; no `doctor --check` before the instruction merge, asserted instead), `openspec/specs/greeting/`, a cited `greet-name` test; the run checksums `Taskfile.yml` too, then runs verify, both citation faults (`--base main`), a behaviour fault and the new-uncited case. Passes on Node 22.23.2 and 24.23.0; dropping `--base main` from its verify fails it on the old uncited test, and a no-op behaviour fault fails the run (`detection` ×2, cp + SHA-256).
 
 ## 6. Close
 
-- [x] 5.1 PR records Node, npm, Chromium, Gitea and runner versions, run ids, the benchmark criterion as not applicable, and remaining limits; `task verify` green. Done: PR #734 description; `task verify` green locally at 8d55e99 and in CI.
-- [ ] 5.2 After the approving review record, archive this change in a document-only commit and hand off `holding`; gate-file approval asked last at the live head.
+- [x] 6.1 PR records Node, npm, Chromium, Gitea and runner versions, run ids, the benchmark criterion as not applicable, and remaining limits; `task verify` green. Done: PR #734 description; `task verify` green locally at 8d55e99 and in CI.
+- [ ] 6.2 After the approving review record, archive this change in a document-only commit and hand off `holding`; gate-file approval asked last at the live head.
