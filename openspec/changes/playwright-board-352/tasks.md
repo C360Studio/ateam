@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md` at the digest `ateam state spec-queue` prints. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approved `proposal.md` and `design.md` at sha256:bf61cd0cf8b9 (2026-12-08), recommended options.
 
 ## 2. Tooling
 
