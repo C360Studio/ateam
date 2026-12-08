@@ -124,11 +124,13 @@ mutate() {
 
 # citation_cases removes a test's citation, then points it at a missing Requirement; each must
 # fail ateam test-spec with its own diagnostic. The file is restored and checksummed after each.
+# Extra arguments go to ateam test-spec (brownfield passes --base main).
 citation_cases() {
   local repo=$1 file=$2 title=$3 heading=$4
-  mutate "citation removed" "$repo" "$file" "// spec: $heading" "// no citation" "$repo" "$title: missing spec citation" ateam test-spec
+  shift 4
+  mutate "citation removed" "$repo" "$file" "// spec: $heading" "// no citation" "$repo" "$title: missing spec citation" ateam test-spec "$@"
   mutate "dangling citation" "$repo" "$file" "#Requirement: ${heading##*#Requirement: }" "#Requirement: Missing requirement" "$repo" \
-    "requirement resolves 0 times: ${heading%%#*}#Requirement: Missing requirement" ateam test-spec
+    "requirement resolves 0 times: ${heading%%#*}#Requirement: Missing requirement" ateam test-spec "$@"
 }
 
 # prepare copies a tree to a fresh repository and commits it.
@@ -190,7 +192,7 @@ run_sveltekit() {
 
 run_brownfield() {
   local repo="$work/brownfield" files before after
-  files=(AGENTS.md package.json package-lock.json scripts/lint.js)
+  files=(AGENTS.md package.json package-lock.json scripts/lint.js Taskfile.yml)
   step "$repo" "npm ci" npm ci
   before=$(sum_files "$repo" "${files[@]}")
   step "$repo" "ateam init" ateam init
@@ -201,14 +203,16 @@ run_brownfield() {
     fail "ateam init changed the project's own files"
   fi
   echo "adoption-check: brownfield: own files unchanged by ateam init"
-  step "$repo" "npm run lint" npm run lint
-  step "$repo" "npm test" npm test
+  # Until the team merges ateam's instructions into its AGENTS.md, doctor names what is missing.
+  expect_fail "$repo" "doctor before the merge" 'is in .agents/rules-index.md but missing from AGENTS.md' ateam doctor --check
   step "$repo" "commit init" sh -c 'git add -A && git commit -q -m "ateam init"'
-  # Existing uncited tests pass under --base; a new uncited test fails (brownfield guide § 5).
-  step "$repo" "test-spec --base" ateam test-spec --base HEAD
-  printf "import { expect, it } from 'vitest';\nimport { greet } from './greet.js';\n\nit('greets by name', () => {\n  expect(greet('Ada')).toBe('Hello, Ada!');\n});\n" >"$repo/src/greet-name.test.js"
-  expect_fail "$repo" "new uncited test" "src/greet-name.test.js:4: greets by name: missing spec citation" ateam test-spec --base HEAD
-  rm "$repo/src/greet-name.test.js"
+  # The legacy test stays uncited: verify's test-spec --base main gates only changed tests.
+  step "$repo" "task verify" task verify
+  citation_cases "$repo" src/greet-name.test.js "greets by name" "openspec/specs/greeting/spec.md#Requirement: Greeting by name" --base main
+  mutate "behaviour broken" "$repo" src/greet.js 'Hello, ${name}!' 'Hello, ${name}.' "$repo" "greets by name" npm test
+  printf "import { expect, it } from 'vitest';\nimport { greet } from './greet.js';\n\nit('greets by email', () => {\n  expect(greet('a@b')).toBe('Hello, a@b!');\n});\n" >"$repo/src/greet-email.test.js"
+  expect_fail "$repo" "new uncited test" "src/greet-email.test.js:4: greets by email: missing spec citation" ateam test-spec --base main
+  rm "$repo/src/greet-email.test.js"
 }
 
 echo "adoption-check: node $(node -v), npm $(npm -v), $(task --version 2>/dev/null | head -n1), $("$root/bin/ateam" version 2>/dev/null | head -n1)"
