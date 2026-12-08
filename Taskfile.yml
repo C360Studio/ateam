@@ -120,6 +120,12 @@ tasks:
       - cd ui && npx playwright install chromium
       - cd ui && npm run test:e2e
 
+  adoption:check:
+    desc: "Build, then run the JS/TS/Svelte adoption fixtures in temporary repositories (npm ci, Chromium; -- <tree>...)"
+    cmds:
+      - task: build
+      - scripts/adoption-check.sh {{.CLI_ARGS}}
+
   build:
     desc: Build static UI and single ./bin/ateam binary
     cmds:
