@@ -22,6 +22,7 @@
 	let movingCards = $state<string[]>([]);
 	const cardMover = createCardMover((ids) => (movingCards = ids));
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
+	import SessionFacts from '$lib/SessionFacts.svelte';
 	import { openModal } from '$lib/modal';
 	import {
 		BOARD_COLUMNS,
@@ -95,7 +96,7 @@
 	const allRequirements = $derived<OpenSpecRequirement[]>(
 		openspecSpecs.flatMap((sp) => sp.requirements ?? [])
 	);
-	const opsItems = $derived(buildOpsItems(payload?.state, payload?.active_repo));
+	const opsItems = $derived(buildOpsItems(payload?.state, payload?.active_repo, payload?.sessions));
 	const selectedOps = $derived(
 		opsItems.find((item) => item.id === selectedOpsId) ?? opsItems[0] ?? null
 	);
@@ -538,11 +539,11 @@
 				{#if selectedOps}
 					<dl class="context-grid">
 						<div class="context-field">
-							<dt>Working On / Goal</dt>
+							<dt>Card / Last Commit</dt>
 							<dd>{selectedOps.goal}</dd>
 						</div>
 						<div class="context-field">
-							<dt>Linked PR / Addresses</dt>
+							<dt>Linked PR / Card</dt>
 							<dd>
 								{#if selectedOps.prNumber && safeHref(selectedOps.prUrl)}
 									<a href={safeHref(selectedOps.prUrl)} target="_blank" rel="noreferrer" class="pr-link">
@@ -562,18 +563,11 @@
 							<dd><code>{selectedOps.writerStatus}</code></dd>
 						</div>
 						<div class="context-field">
-							<dt>Holds &amp; Constraints</dt>
+							<dt>Holds</dt>
 							<dd>{selectedOps.constraints}</dd>
 						</div>
-						<div class="context-field context-field-wide">
-							<dt>Done When &amp; Verification</dt>
-							<dd>
-								{selectedOps.doneWhen}
-								<span class="muted"> · Checks: </span>
-								<code>{selectedOps.checksToRun}</code>
-							</dd>
-						</div>
 					</dl>
+					<SessionFacts session={selectedOps.session} handoffs={selectedOps.handoffs} />
 				{:else}
 					<div class="muted">Select a worktree or claim on the left to inspect its context.</div>
 				{/if}
@@ -716,7 +710,7 @@
 								<th>Status Column</th>
 								<th>Type</th>
 								<th>Forge</th>
-								<th>Agent Claim</th>
+								<th>Claimed by</th>
 								<th>Linked Spec / Branch</th>
 								<th>Labels / Hold</th>
 							</tr>
