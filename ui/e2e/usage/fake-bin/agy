@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for Antigravity's CLI in browser journeys (#744 D6): prints a recorded `agy usage --json` answer, so no
+# journey runs the developer's real agy or contacts its service.
+cat "$(dirname "$0")/../agy-usage.json"

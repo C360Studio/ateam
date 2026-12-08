@@ -17,7 +17,7 @@ const stopTimeoutMs = 5_000;
 const usageFixture = path.join(here, 'usage');
 function serverEnv(home: string): NodeJS.ProcessEnv {
 	return {
-		PATH: [path.join(usageFixture, 'bin'), process.env.PATH ?? ''].join(path.delimiter),
+		PATH: [path.join(usageFixture, 'fake-bin'), process.env.PATH ?? ''].join(path.delimiter),
 		CODEX_HOME: path.join(usageFixture, 'codex'),
 		HOME: home,
 		GIT_CONFIG_NOSYSTEM: '1',
