@@ -22,4 +22,4 @@
 ## 4. Close
 
 - [x] 4.1 `task verify`, `task ui:e2e` and `ateam doctor --check` green. Done at the implementation commit.
-- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`. Archived after the approving record (codex (gpt-6-astra, medium), APPROVE at e2006a5); the coordinator released the PR to arm directly.
