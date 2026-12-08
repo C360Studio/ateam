@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,8 +9,7 @@ const factories = new Set(['each', 'for', 'skipIf', 'runIf']);
 // Parse declarations rather than searching source text, so strings and callback
 // comments cannot satisfy attribution. Imports are resolved by local symbols;
 // arbitrary wrappers and dynamic alias construction are deliberately unsupported.
-export function scanSource(file, source, root = process.cwd()) {
-  const ts = createRequire(path.join(root, 'ui/package.json'))('typescript');
+export function scanSource(file, source, ts) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const host = {
     getSourceFile: name => name === file ? sf : undefined,
@@ -119,12 +118,48 @@ export function scanSource(file, source, root = process.cwd()) {
   return records.sort((a, b) => a.line - b.line);
 }
 
+// findUp walks from a repository-relative file's directory to the root, returning the first
+// directory where has(dir) holds. Paths stay as written, so an in-root symlink counts, and
+// nothing above the root, NODE_PATH or a global folder is ever consulted (#350).
+export function findUp(root, file, has) {
+  const top = path.resolve(root);
+  for (let dir = path.dirname(path.resolve(top, file)); dir === top || dir.startsWith(top + path.sep); dir = path.dirname(dir)) {
+    if (has(dir)) return dir;
+    if (dir === top) break;
+  }
+  return undefined;
+}
+
+// loadTypeScript returns the typescript module reachable from file, or undefined.
+export function loadTypeScript(root, file) {
+  const dir = findUp(root, file, d => existsSync(path.join(d, 'node_modules', 'typescript', 'package.json')));
+  if (!dir) return undefined;
+  const install = path.join(dir, 'node_modules', 'typescript');
+  return createRequire(path.join(install, 'package.json'))(install);
+}
+
 if (process.argv[1] === '-' || (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
   const [root, ...files] = process.argv.slice(2);
-  // Missing parser installation is an infrastructure failure, not a source diagnostic.
-  createRequire(path.join(root, 'ui/package.json'))('typescript');
+  // Missing parser installation is an infrastructure failure, not a source diagnostic:
+  // report every package folder that lacks one, and exit 3 so the caller exits 2.
+  const missing = new Map();
+  const parsers = new Map(files.map(file => {
+    const ts = loadTypeScript(root, file);
+    if (!ts) {
+      const pkg = findUp(root, file, d => existsSync(path.join(d, 'package.json')));
+      const rel = pkg ? path.relative(path.resolve(root), pkg) || '.' : '.';
+      if (!missing.has(rel)) missing.set(rel, file);
+    }
+    return [file, ts];
+  }));
+  if (missing.size) {
+    for (const [dir, file] of [...missing].sort()) {
+      process.stderr.write(`typescript is not installed for ${file}: run npm ci in ${dir}\n`);
+    }
+    process.exit(3);
+  }
   const records = files.flatMap(file => {
-    try { return scanSource(file, readFileSync(path.join(root, file), 'utf8'), root); }
+    try { return scanSource(file, readFileSync(path.join(root, file), 'utf8'), parsers.get(file)); }
     catch (err) { return [{ file, line: 1, error: err.message }]; }
   });
   process.stdout.write(JSON.stringify(records));
