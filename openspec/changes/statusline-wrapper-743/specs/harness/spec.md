@@ -13,7 +13,7 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 
 #### Scenario: Uninstall refuses a changed status line
 
-- **WHEN** any member of the installed `statusLine` differs from what install wrote, or the file changes between ateam reading it and replacing it
+- **WHEN** any member of the installed `statusLine` differs from what install wrote, or ateam detects that the file changed after reading it, up to its final check before replacing it
 - **THEN** `ateam statusline uninstall` exits non-zero with the reason and writes nothing
 - **AND** edits to other settings made after install are kept by a successful uninstall
 
