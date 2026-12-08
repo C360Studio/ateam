@@ -1,15 +1,126 @@
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const modifiers = new Set(['skip', 'only', 'todo', 'fails', 'concurrent', 'sequential']);
 const factories = new Set(['each', 'for', 'skipIf', 'runIf']);
+// Playwright: declaration modifiers, and members that never declare a test (#351, design D5).
+const pwModifiers = new Set(['only', 'skip', 'fixme', 'fail']);
+const pwMembers = new Set(['describe', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'step', 'use', 'extend', 'info', 'setTimeout', 'slow', 'expect']);
+const frameworks = { vitest: ['it', 'test'], '@playwright/test': ['test'] };
+const label = { vitest: 'Vitest', '@playwright/test': 'Playwright' };
 
-// Parse declarations rather than searching source text, so strings and callback
-// comments cannot satisfy attribution. Imports are resolved by local symbols;
-// arbitrary wrappers and dynamic alias construction are deliberately unsupported.
-export function scanSource(file, source, ts) {
+// bindings finds the framework test bindings of one file: framework imports, consts bound to a
+// test with .extend(...) applied, and, when load is given, named imports from a relative module
+// whose export is one of those (one hop: the module's own relative imports are not followed).
+// Returns symbol -> framework maps plus the import diagnostics; consumed collects the references
+// that .extend initializers use, so they are not reported as aliases.
+function bindings(sf, ts, checker, load, consumed) {
+  // A file the checker cannot bind (no source extension) has no symbols; never key a map by undefined.
+  const tests = new Map();
+  const namespaces = new Map();
+  const problems = [];
+  const bind = (map, node, framework) => { const target = checker.getSymbolAtLocation(node); if (target) map.set(target, framework); };
+  const symbol = node => checker.getSymbolAtLocation(node);
+  for (const statement of sf.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const spec = statement.moduleSpecifier.text;
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    const names = frameworks[spec];
+    const bindings = clause.namedBindings;
+    if (names) {
+      if (clause.name && spec === 'vitest') problems.push([clause.name, 'unsupported default Vitest import; use named or namespace imports']);
+      if (clause.name && spec !== 'vitest') bind(tests, clause.name, spec); // Playwright's default export is test
+      if (bindings && ts.isNamespaceImport(bindings)) bind(namespaces, bindings.name, spec);
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          if (names.includes((element.propertyName ?? element.name).text)) bind(tests, element.name, spec);
+        }
+      }
+      continue;
+    }
+    const relative = spec.startsWith('./') || spec.startsWith('../');
+    const wrapper = (node, name) => problems.push([node, `unsupported test wrapper: ${name} from '${spec}'; import test from vitest or @playwright/test, or from a repository-relative module exporting test.extend(...)`, true]);
+    if (clause.name && ['it', 'test'].includes(clause.name.text)) wrapper(clause.name, clause.name.text);
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      if (element.isTypeOnly) continue;
+      const imported = (element.propertyName ?? element.name).text;
+      const framework = relative && load ? exported(load(spec), imported, ts) : undefined;
+      if (framework) bind(tests, element.name, framework);
+      else if (['it', 'test'].includes(imported) || ['it', 'test'].includes(element.name.text)) wrapper(element.name, element.name.text);
+    }
+  }
+  // testRef returns the framework of a direct test reference: a bound identifier or ns.test.
+  const testRef = (node, refs) => {
+    if (ts.isIdentifier(node) && tests.has(symbol(node))) { refs.push(node); return tests.get(symbol(node)); }
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      const framework = namespaces.get(symbol(node.expression));
+      if (framework && frameworks[framework].includes(node.name.text)) { refs.push(node.expression); return framework; }
+    }
+    return undefined;
+  };
+  // extended returns the framework of <test>.extend(...), chains of .extend included.
+  const extended = (node, refs) => {
+    while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression?.(node) || ts.isNonNullExpression(node)) node = node.expression;
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== 'extend') return undefined;
+    return testRef(node.expression.expression, refs) ?? extended(node.expression.expression, refs);
+  };
+  const declarations = [];
+  const collect = node => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+        ts.isVariableDeclarationList(node.parent) && node.parent.flags & ts.NodeFlags.Const) declarations.push(node);
+    ts.forEachChild(node, collect);
+  };
+  collect(sf);
+  // Each pass binds the consts whose base is already bound; a chain of n consts needs n passes.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const declaration of declarations) {
+      const target = symbol(declaration.name);
+      if (!target || tests.has(target)) continue;
+      const refs = [];
+      const framework = extended(declaration.initializer, refs);
+      if (framework) {
+        tests.set(target, framework);
+        refs.forEach(ref => consumed?.add(ref));
+        changed = true;
+      }
+    }
+  }
+  return { tests, namespaces, problems, symbol };
+}
+
+// exported returns the framework of the test a loaded module exports under name, or undefined:
+// an exported const bound to a framework test with .extend(...), an export list naming such a
+// binding or a framework import, or a re-export of the framework test itself.
+function exported(module, name, ts) {
+  if (!module) return undefined;
+  const { sf, checker } = module;
+  const { tests, symbol } = module.bound ??= bindings(sf, ts, checker);
+  for (const statement of sf.statements) {
+    if (ts.isVariableStatement(statement) && statement.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name) && declaration.name.text === name) return tests.get(symbol(declaration.name));
+      }
+    }
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+    for (const element of statement.exportClause.elements) {
+      if (element.name.text !== name) continue;
+      if (statement.moduleSpecifier) {
+        const names = frameworks[statement.moduleSpecifier.text];
+        return names?.includes((element.propertyName ?? element.name).text) ? statement.moduleSpecifier.text : undefined;
+      }
+      return tests.get(checker.getExportSpecifierLocalTargetSymbol(element));
+    }
+  }
+  return undefined;
+}
+
+// parse builds a single-file syntax tree and checker; nothing outside the file is resolved.
+export function parse(file, source, ts) {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const host = {
     getSourceFile: name => name === file ? sf : undefined,
@@ -20,38 +131,37 @@ export function scanSource(file, source, ts) {
     getNewLine: () => '\n'
   };
   const checker = ts.createProgram([file], { noLib: true, noResolve: true, allowJs: true }, host).getTypeChecker();
+  return { sf, checker };
+}
+
+// Parse declarations rather than searching source text, so strings and callback
+// comments cannot satisfy attribution. Imports are resolved by local symbols;
+// load(specifier) returns the parsed relative module a test file imports, or undefined.
+// Runtime-built wrappers and dynamic alias construction are deliberately unsupported.
+export function scanSource(file, source, ts, load) {
+  const { sf, checker } = parse(file, source, ts);
   const records = [];
-  const tests = new Set();
-  const namespaces = new Set();
   const consumed = new Set();
   const line = node => sf.getLineAndCharacterOfPosition(typeof node === 'number' ? node : node.getStart(sf)).line + 1;
-  const error = (node, message) => records.push({ file, line: line(node), error: message });
+  const error = (node, message, wrapper) => records.push({ file, line: line(node), error: message, ...(wrapper && { wrapper }) });
   for (const diagnostic of sf.parseDiagnostics) error(diagnostic.start ?? 0, ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
   if (records.length) return records;
-  for (const statement of sf.statements) {
-    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== 'vitest') continue;
-    const clause = statement.importClause;
-    if (!clause) continue;
-    if (clause.name) error(clause.name, 'unsupported default Vitest import; use named or namespace imports');
-    const bindings = clause.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(checker.getSymbolAtLocation(bindings.name));
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const element of bindings.elements) {
-        if (['it', 'test'].includes((element.propertyName ?? element.name).text)) tests.add(checker.getSymbolAtLocation(element.name));
-      }
-    }
-  }
+  const { tests, namespaces, problems, symbol } = bindings(sf, ts, checker, load, consumed);
+  for (const [node, message, wrapper] of problems) error(node, message, wrapper);
+  // base returns the framework of a test identifier; an unbound it/test is a Vitest global.
   function base(node) {
-    if (!ts.isIdentifier(node)) return false;
-    if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return false;
-    const symbol = checker.getSymbolAtLocation(node);
-    return tests.has(symbol) || (!symbol && ['it', 'test'].includes(node.text));
+    if (!ts.isIdentifier(node)) return undefined;
+    if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return undefined;
+    const target = symbol(node);
+    return tests.get(target) ?? (!target && ['it', 'test'].includes(node.text) ? 'vitest' : undefined);
   }
   function chain(node) {
-    if (base(node)) return { refs: [node], props: [], configured: false };
+    const framework = base(node);
+    if (framework) return { refs: [node], props: [], configured: false, framework };
     if (ts.isPropertyAccessExpression(node)) {
-      if (ts.isIdentifier(node.expression) && namespaces.has(checker.getSymbolAtLocation(node.expression)) && ['it', 'test'].includes(node.name.text)) {
-        return { refs: [node.expression], props: [], configured: false };
+      const space = ts.isIdentifier(node.expression) && namespaces.get(symbol(node.expression));
+      if (space && frameworks[space].includes(node.name.text)) {
+        return { refs: [node.expression], props: [], configured: false, framework: space };
       }
       const inner = chain(node.expression);
       if (inner) return { ...inner, props: [...inner.props, node.name.text], configured: false };
@@ -59,42 +169,54 @@ export function scanSource(file, source, ts) {
     if (ts.isCallExpression(node) || ts.isTaggedTemplateExpression(node)) {
       const expression = ts.isCallExpression(node) ? node.expression : node.tag;
       const inner = chain(expression);
-      if (inner && factories.has(inner.props.at(-1))) return { ...inner, configured: true };
+      if (inner && inner.framework === 'vitest' && factories.has(inner.props.at(-1))) return { ...inner, configured: true };
     }
     return undefined;
+  }
+  function declare(node) {
+    const title = node.arguments[0];
+    const name = title && (ts.isStringLiteralLike(title) ? title.text : title.getText(sf));
+    if (!name) return error(node, 'test declaration requires a name');
+    const ranges = ts.getLeadingCommentRanges(source, node.getFullStart()) ?? [];
+    const comments = [];
+    let nextStart = node.getStart(sf);
+    for (const range of [...ranges].reverse()) {
+      if (line(nextStart) - line(range.end) > 1) break;
+      comments.unshift({ line: line(range.pos), text: source.slice(range.pos, range.end) });
+      nextStart = range.pos;
+    }
+    records.push({ file, line: line(node), end: line(node.getEnd()), name, comments });
+  }
+  // playwright classifies a call on a Playwright test: test(title, [details,] fn) and its
+  // only/skip/fixme/fail forms declare a test; annotations such as test.skip(condition, reason),
+  // test.fixme() and the members in pwMembers do not; any other member fails closed.
+  function playwright(node, props) {
+    if (pwMembers.has(props[0])) return;
+    const unknown = props.find(prop => !pwModifiers.has(prop));
+    if (unknown) return error(node, `unsupported Playwright test member: ${unknown}`);
+    const args = node.arguments;
+    const fn = arg => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg);
+    const declares = args.length >= 2 && !fn(args[0]) && !ts.isStringLiteralLike(args.at(-1));
+    if (declares) return declare(node);
+    if (!props.length) error(node, 'Playwright test declaration requires a title and a function');
   }
   function visit(node) {
     if (ts.isImportDeclaration(node)) return;
     if (ts.isCallExpression(node)) {
       if ((node.expression.kind === ts.SyntaxKind.ImportKeyword ||
           (ts.isIdentifier(node.expression) && node.expression.text === 'require')) &&
-          node.arguments.some(arg => ts.isStringLiteralLike(arg) && arg.text === 'vitest')) {
-        error(node, 'unsupported dynamic Vitest import; use static named or namespace imports');
+          node.arguments.some(arg => ts.isStringLiteralLike(arg) && frameworks[arg.text])) {
+        error(node, `unsupported dynamic ${label[node.arguments.find(arg => ts.isStringLiteralLike(arg) && frameworks[arg.text]).text]} import; use static named or namespace imports`);
       }
       const found = chain(node.expression);
       if (found) {
-        // A factory invocation is part of the outer declaration, not a test.
-        const factory = factories.has(found.props.at(-1)) && !found.configured;
-        if (!factory) {
-          found.refs.forEach(ref => consumed.add(ref));
+        found.refs.forEach(ref => consumed.add(ref));
+        if (found.framework !== 'vitest') playwright(node, found.props);
+        // A factory invocation is part of the outer declaration, not a test; .extend makes a binding.
+        else if (!(factories.has(found.props.at(-1)) && !found.configured) && found.props[0] !== 'extend') {
           const unknown = found.props.find(prop => !modifiers.has(prop) && !factories.has(prop));
           if (unknown) error(node, `unsupported Vitest modifier: ${unknown}`);
-          else {
-            const title = node.arguments[0];
-            const name = title && (ts.isStringLiteralLike(title) ? title.text : title.getText(sf));
-            if (!name) error(node, 'test declaration requires a name');
-            else {
-              const ranges = ts.getLeadingCommentRanges(source, node.getFullStart()) ?? [];
-              const comments = [];
-              let nextStart = node.getStart(sf);
-              for (const range of [...ranges].reverse()) {
-                if (line(nextStart) - line(range.end) > 1) break;
-                comments.unshift({ line: line(range.pos), text: source.slice(range.pos, range.end) });
-                nextStart = range.pos;
-              }
-              records.push({ file, line: line(node), end: line(node.getEnd()), name, comments });
-            }
-          }
+          else declare(node);
         }
       }
     }
@@ -102,13 +224,14 @@ export function scanSource(file, source, ts) {
   }
   visit(sf);
   function checkUses(node) {
-    if (ts.isImportDeclaration(node)) return;
-    if (ts.isIdentifier(node) && !consumed.has(node)) {
-      if (base(node)) error(node, 'unsupported test alias or declaration; use a direct Vitest test call');
-      else if (namespaces.has(checker.getSymbolAtLocation(node))) {
+    if (ts.isImportDeclaration(node) || ts.isExportSpecifier(node)) return;
+    if (ts.isIdentifier(node) && !consumed.has(node) && !(ts.isVariableDeclaration(node.parent) && node.parent.name === node)) {
+      const space = namespaces.get(symbol(node));
+      if (base(node)) error(node, 'unsupported test alias or declaration; use a direct test call');
+      else if (space) {
         const parent = node.parent;
-        if (!ts.isPropertyAccessExpression(parent) || parent.expression !== node || ['it', 'test'].includes(parent.name.text)) {
-          error(node, 'unsupported Vitest namespace use; use a direct .test or .it call');
+        if (!ts.isPropertyAccessExpression(parent) || parent.expression !== node || frameworks[space].includes(parent.name.text)) {
+          error(node, `unsupported ${label[space]} namespace use; use a direct .test call`);
         }
       }
     }
@@ -138,6 +261,25 @@ export function loadTypeScript(root, file) {
   return createRequire(path.join(install, 'package.json'))(install);
 }
 
+const sourceExts = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const tsFor = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
+
+// resolveModule returns the repository-relative file a relative specifier in file names, or
+// undefined: the path as written, a TypeScript source for a .js specifier, the path plus a
+// source extension, or its folder's index file. A path leaving the root is never resolved.
+export function resolveModule(root, file, specifier) {
+  const top = path.resolve(root);
+  const target = path.resolve(top, path.dirname(file), specifier);
+  if (!target.startsWith(top + path.sep)) return undefined;
+  const ext = path.extname(target);
+  const candidates = [target, ...(tsFor[ext] ?? []).map(alt => target.slice(0, -ext.length) + alt),
+    ...sourceExts.map(alt => target + alt), ...sourceExts.map(alt => path.join(target, 'index' + alt))];
+  const found = candidates.find(candidate => {
+    try { return statSync(candidate).isFile(); } catch { return false; }
+  });
+  return found && path.relative(top, found);
+}
+
 if (process.argv[1] === '-' || (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
   const [root, ...files] = process.argv.slice(2);
   // Missing parser installation is an infrastructure failure, not a source diagnostic:
@@ -158,8 +300,16 @@ if (process.argv[1] === '-' || (process.argv[1] && path.resolve(process.argv[1])
     }
     process.exit(3);
   }
+  const modules = new Map(); // repository-relative path -> parsed module, read once per scan
+  const loader = (file, ts) => specifier => {
+    const target = resolveModule(root, file, specifier);
+    if (!target) return undefined;
+    if (!modules.has(target)) modules.set(target, parse(target, readFileSync(path.join(root, target), 'utf8'), ts));
+    return modules.get(target);
+  };
   const records = files.flatMap(file => {
-    try { return scanSource(file, readFileSync(path.join(root, file), 'utf8'), parsers.get(file)); }
+    const ts = parsers.get(file);
+    try { return scanSource(file, readFileSync(path.join(root, file), 'utf8'), ts, loader(file, ts)); }
     catch (err) { return [{ file, line: 1, error: err.message }]; }
   });
   process.stdout.write(JSON.stringify(records));

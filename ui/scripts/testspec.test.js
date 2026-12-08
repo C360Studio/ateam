@@ -1,8 +1,11 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { scanSource as scan } from '../../internal/testspec/vitest.mjs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { parse, resolveModule, scanSource as scan } from '../../internal/testspec/vitest.mjs';
 import ts from 'typescript';
-const scanSource = (file, source) => scan(file, source, ts);
+const scanSource = (file, source, ...rest) => scan(file, source, ts, ...rest);
 
 // spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
 test('finds imported aliases and modifiers without inheriting suite comments', () => {
@@ -73,4 +76,120 @@ test('nearest', () => {});`;
       { line: 8, text: '// second line' }
     ] }
   ]);
+});
+
+const names = records => records.map(record => record.error ? `error ${record.line}: ${record.error}` : `${record.line} ${record.name}`);
+// modules builds a load(specifier) stub over in-memory relative modules, as the scanner's loader would.
+const modules = files => specifier => files[specifier] === undefined ? undefined : parse(specifier.slice(2) + '.ts', files[specifier], ts);
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('selects Playwright declarations and skips suites, hooks, steps and annotations', () => {
+  const source = `import { test, expect } from '@playwright/test';
+import { test as pw } from '@playwright/test';
+test.describe('suite', () => {
+  test.beforeEach(async ({ page }) => {});
+  test.describe.configure({ mode: 'serial' });
+  test.use({ locale: 'en' });
+  test('a', async ({ page }) => { await test.step('s', async () => {}); });
+  test.describe.only('inner', () => {
+    pw.only('b', async () => {});
+    test.fixme('c', { tag: '@x' }, async () => {});
+    test.fail.only('d', function () {});
+  });
+  test.skip(({ browserName }) => browserName === 'webkit', 'reason');
+  test.skip(true, 'reason');
+  test.fixme();
+  test.slow();
+  test.skip('e', async () => {});
+});
+run('helper', () => {});
+const text = "test('fake', () => {})";`;
+  assert.deepEqual(names(scanSource('a.spec.ts', source)), ['7 a', '9 b', '10 c', '11 d', '17 e']);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('binds Playwright default and namespace imports and fails closed on other calls', () => {
+  assert.deepEqual(names(scanSource('a.spec.ts', `import test from '@playwright/test';\ntest('default', () => {});`)), ['2 default']);
+  assert.deepEqual(names(scanSource('a.spec.ts', `import * as pw from '@playwright/test';\npw.test('ns', () => {});\npw.expect(1).toBe(1);`)), ['2 ns']);
+  assert.deepEqual(names(scanSource('a.spec.ts', `import { test } from '@playwright/test';\ntest.each([1])('x', () => {});`)),
+    ['error 2: unsupported Playwright test member: each']);
+  assert.deepEqual(names(scanSource('a.spec.ts', `import { test } from '@playwright/test';\ntest('no body');`)),
+    ['error 2: Playwright test declaration requires a title and a function']);
+  assert.deepEqual(names(scanSource('a.spec.ts', `import { test } from '@playwright/test';\nconst t = test;\nt('hidden', () => {});`)),
+    ['error 2: unsupported test alias or declaration; use a direct test call']);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('treats .extend bindings in the file as tests, chains and Vitest included', () => {
+  const source = `import { test as base } from '@playwright/test';
+import { test as vt } from 'vitest';
+const one = base.extend({ a: 1 });
+const two = one.extend<{ b: number }>({ b: 2 }).extend({});
+const v = vt.extend({});
+one('p1', () => {});
+two.only('p2', () => {});
+v('v1', () => {});
+v.skip('v2', () => {});`;
+  assert.deepEqual(names(scanSource('a.spec.ts', source)), ['6 p1', '7 p2', '8 v1', '9 v2']);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('follows one hop to a relative fixtures module and no further', () => {
+  const load = modules({
+    './fixtures': `import { test as base } from '@playwright/test';
+const auth = base.extend({});
+export const test = auth.extend({});
+export { auth as authed };
+export const plain = 1;`,
+    './reexport': `export { test } from '@playwright/test';`,
+    './listed': `import { test } from 'vitest';\nexport { test as it };`,
+    './twohop': `import { test } from './fixtures';\nexport const test2 = test.extend({});\nexport { test };`
+  });
+  const source = `import { test, authed, plain } from './fixtures';
+import { test as re } from './reexport';
+import { it } from './listed';
+test('f1', () => {});
+authed.skip('f2', () => {});
+re('f3', () => {});
+it('f4', () => {});
+plain('helper');`;
+  assert.deepEqual(names(scanSource('e2e/a.spec.ts', source, load)), ['4 f1', '5 f2', '6 f3', '7 f4']);
+  assert.deepEqual(names(scanSource('a.spec.ts', `import { test, test2 } from './twohop';\ntest('x', () => {});\ntest2('y', () => {});`, load)), [
+    "error 1: unsupported test wrapper: test from './twohop'; import test from vitest or @playwright/test, or from a repository-relative module exporting test.extend(...)"
+  ]);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('fails closed on test or it imported from any other module', () => {
+  const load = modules({ './helpers': `export const test = (name, fn) => fn();` });
+  for (const [source, name, spec] of [
+    [`import { test } from 'node:test';`, 'test', 'node:test'],
+    [`import { it as check } from '@jest/globals';`, 'check', '@jest/globals'],
+    [`import { test } from '$lib/fixtures';`, 'test', '$lib/fixtures'],
+    [`import test from './fixtures';`, 'test', './fixtures'],
+    [`import { test } from './helpers';`, 'test', './helpers'],
+    [`import { test } from './missing';`, 'test', './missing'],
+    [`import { test } from '@playwright/experimental-ct-svelte';`, 'test', '@playwright/experimental-ct-svelte']
+  ]) {
+    const records = scanSource('a.test.ts', `${source}\n${name}('hidden', () => {});`, load);
+    assert.equal(records.length, 1, source);
+    assert.deepEqual({ ...records[0] }, {
+      file: 'a.test.ts', line: 1, wrapper: true,
+      error: `unsupported test wrapper: ${name} from '${spec}'; import test from vitest or @playwright/test, or from a repository-relative module exporting test.extend(...)`
+    }, source);
+  }
+  assert.deepEqual(scanSource('a.test.ts', `import { describe, helper } from './helpers';\nimport type { test } from './types';`, load), []);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('resolves relative modules inside the root only', () => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), 'testspec-')), 'repo');
+  // ../outside.ts exists beside the root, so only the root boundary keeps it unresolved.
+  for (const file of ['e2e/fixtures.ts', 'e2e/dir/index.ts', 'e2e/esm.mts', 'e2e/plain.js', '../outside.ts']) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), '');
+  }
+  const resolve = specifier => resolveModule(root, 'e2e/a.spec.ts', specifier);
+  assert.deepEqual(['./fixtures', './fixtures.js', './dir', './esm.mjs', './plain.js', './nope', '../../outside', '..'].map(resolve),
+    ['e2e/fixtures.ts', 'e2e/fixtures.ts', 'e2e/dir/index.ts', 'e2e/esm.mts', 'e2e/plain.js', undefined, undefined, undefined]);
 });

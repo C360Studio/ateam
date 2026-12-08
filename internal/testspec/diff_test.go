@@ -46,6 +46,13 @@ it('legacy', () => {
 it('other', () => {});
 `
 
+// legacyNode imports another runner's test, an unsupported test wrapper (#351).
+const legacyNode = "import { test } from 'node:test';\ntest('n', () => {\n  const y = 1;\n});\n"
+
+const legacyPlaywright = "import { test } from '@playwright/test';\ntest('p', async () => {\n  const z = 1;\n});\ntest('q', async () => {});\n"
+
+const nodeWrapper = "ui/node.test.ts:1: unsupported test wrapper: test from 'node:test'; import test from vitest or @playwright/test, or from a repository-relative module exporting test.extend(...)\n"
+
 const legacySpaced = "package p\n\nimport \"testing\"\n\nfunc TestSpaced(t *testing.T) {\n\t_ = 1\n}\n"
 
 // legacyPayload holds a raw string whose edited line can print as a +++ file header.
@@ -69,7 +76,7 @@ func brownfield(t *testing.T) string {
 	if err := os.Remove(filepath.Join(root, "sample_test.go")); err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, root, map[string]string{"legacy_test.go": legacyGo, "ui/legacy.test.ts": legacyVitest, ".gitignore": "node_modules\n",
+	writeFiles(t, root, map[string]string{"legacy_test.go": legacyGo, "ui/legacy.test.ts": legacyVitest, "ui/node.test.ts": legacyNode, "ui/e2e/legacy.spec.ts": legacyPlaywright, ".gitignore": "node_modules\n",
 		"some tests/legacy space_test.go": legacySpaced, "payload_test.go": legacyPayload})
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "add", ".")
@@ -129,6 +136,15 @@ func TestBaseScope(t *testing.T) {
 		{"edited Vitest legacy body fails only that test", func(t *testing.T, root string) {
 			writeFiles(t, root, map[string]string{"ui/legacy.test.ts": strings.Replace(legacyVitest, "const x = 1", "const x = 2", 1)})
 		}, "ui/legacy.test.ts:2: legacy: missing spec citation\n"},
+		{"edited Playwright legacy body fails only that test", func(t *testing.T, root string) {
+			writeFiles(t, root, map[string]string{"ui/e2e/legacy.spec.ts": strings.Replace(legacyPlaywright, "const z = 1", "const z = 2", 1)})
+		}, "ui/e2e/legacy.spec.ts:2: p: missing spec citation\n"},
+		{"edited file importing another runner's test reports the wrapper", func(t *testing.T, root string) {
+			writeFiles(t, root, map[string]string{"ui/node.test.ts": strings.Replace(legacyNode, "const y = 1", "const y = 2", 1)})
+		}, nodeWrapper},
+		{"untracked file importing another runner's test reports the wrapper", func(t *testing.T, root string) {
+			writeFiles(t, root, map[string]string{"ui/new.test.ts": legacyNode})
+		}, strings.Replace(nodeWrapper, "node.test.ts", "new.test.ts", 1)},
 		{"context coalesced by diff.interHunkContext stays out of scope", func(t *testing.T, root string) {
 			git(t, root, "config", "diff.interHunkContext", "10")
 			edited := strings.Replace(legacyGo, "_ = 1", "_ = 2", 1)
@@ -182,7 +198,8 @@ func TestBaseScope(t *testing.T) {
 			"legacy_test.go:19: TestLegacySpacedAIP: write //aip:verifies without a space\n" +
 			"legacy_test.go:24: TestLegacyEmptyAIP: aip:verifies names no scenario IDs\n" +
 			"payload_test.go:9: TestPayload: missing spec citation\nsome tests/legacy space_test.go:5: TestSpaced: missing spec citation\n" +
-			"ui/legacy.test.ts:2: legacy: missing spec citation\nui/legacy.test.ts:5: other: missing spec citation\n"
+			"ui/e2e/legacy.spec.ts:2: p: missing spec citation\nui/e2e/legacy.spec.ts:5: q: missing spec citation\n" +
+			"ui/legacy.test.ts:2: legacy: missing spec citation\nui/legacy.test.ts:5: other: missing spec citation\n" + nodeWrapper
 		if got := Format(ds); got != want {
 			t.Fatalf("got %q want %q", got, want)
 		}

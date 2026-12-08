@@ -42,6 +42,7 @@ type declaration struct {
 	Name     string    `json:"name"`
 	Comments []comment `json:"comments"`
 	Error    string    `json:"error"`
+	Wrapper  bool      `json:"wrapper"` // an unsupported test wrapper import, diff-scoped by file under --base (#351)
 }
 
 const aipDirective = "aip:verifies"
@@ -63,7 +64,8 @@ var vitestScanner string
 
 // Check checks supported test sources under root. Build tags do not exclude Go tests.
 // A nonempty base limits missing and malformed citation diagnostics to tests changed since the
-// merge base of base and HEAD (see changedLines); unresolved target and source diagnostics still apply.
+// merge base of base and HEAD (see changedLines), and unsupported test wrappers to changed files;
+// unresolved target and source diagnostics still apply.
 func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -151,6 +153,9 @@ func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 			return nil, err
 		}
 		if d.Error != "" {
+			if d.Wrapper && changed != nil && !changed[d.File].all && len(changed[d.File].lines) == 0 {
+				continue // an untouched brownfield file importing another runner's test stays out of scope
+			}
 			diagnostics = append(diagnostics, Diagnostic{d.File, d.Line, d.Error})
 			continue
 		}

@@ -467,3 +467,29 @@ func TestAIPSpecFileRefusals(t *testing.T) {
 		}
 	}
 }
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+func TestPlaywrightFixtureModules(t *testing.T) {
+	root := fixture(t, "package p\n", "### Requirement: Works\n")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../ui/node_modules")), filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, root, map[string]string{
+		"e2e/fixtures.ts": "import { test as base } from '@playwright/test';\nexport const test = base.extend({});\n",
+		"e2e/a.spec.ts":   "import { test } from './fixtures.js';\n" + citation + "test('cited', async () => {});\ntest('uncited', async () => {});\n",
+		"e2e/b.spec.ts":   "import { test } from '../../outside';\ntest('hidden', async () => {});\n",
+	})
+	ds, err := Check(context.Background(), root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "e2e/a.spec.ts:4: uncited: missing spec citation\n" +
+		"e2e/b.spec.ts:1: unsupported test wrapper: test from '../../outside'; import test from vitest or @playwright/test, or from a repository-relative module exporting test.extend(...)\n"
+	if got := Format(ds); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

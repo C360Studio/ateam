@@ -127,7 +127,7 @@ Run these in the repository you want agents to work in. A repository that alread
 | [docs/brownfield.md](docs/brownfield.md) | The repository already has `AGENTS.md`, `CLAUDE.md`, hooks, or a `Taskfile.yml` |
 | [docs/daily-use.md](docs/daily-use.md) | Day to day: planning tracks, claim, handoff, review, merge, `/coordinate` |
 | [docs/hook-flow.md](docs/hook-flow.md) | What each lifecycle hook reads, writes, and returns |
-| [docs/test-attribution.md](docs/test-attribution.md) | Citing tests for `ateam test-spec`: `// spec:` and `//aip:verifies` syntax, scanned files, Rust and Vitest rules |
+| [docs/test-attribution.md](docs/test-attribution.md) | Citing tests for `ateam test-spec`: `// spec:` and `//aip:verifies` syntax, scanned files, Rust, Vitest and Playwright rules |
 | [docs/mcp.md](docs/mcp.md) | Registering and checking the two MCP tools |
 | [docs/model-review.md](docs/model-review.md) | Model routing, review records, `design_paths`, hold-my-beer, `review_record` |
 | [docs/adr/](docs/adr/0001-review-gate-scope.md) | Why: review gate scope (0001), tiers and bands (0002), role catalog (0003) |
@@ -165,7 +165,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam state holds\|debt\|spec-queue\|spec-check [--base REF]` | List `Hold:` items; list `// shortcut:` markers; show in-flight OpenSpec changes; validate them |
 | `ateam review setup\|route\|check\|compare\|gate [--awaiting]` | Model policy, routing, review evidence, reviewer strength, and the merge check (`task merge:check`) |
 | `ateam review request\|notify\|whole` | Start a reviewer and send its result back; record a whole-repository review as a tag |
-| `ateam test-spec [--base REF]` | Check test citations against OpenSpec requirement headings (Go, Vitest, Rust); `--base` gates only changed tests |
+| `ateam test-spec [--base REF]` | Check test citations against OpenSpec requirement headings (Go, Vitest, Playwright, Rust); `--base` gates only changed tests |
 | `ateam mutate -pkg P -test T -file F -mutant M` | Non-destructive `go test -overlay` mutation check (Go only) |
 | `ateam hook --event <event> [--agent A]` | Lifecycle hook: `session-start`, `before-prompt`, `pre-compact`, `turn-end` |
 | `ateam mcp`, `ateam serve`, `ateam task [list\|<target>]` | Two-tool stdio MCP server; local web board; list or run `Taskfile.yml` targets |
