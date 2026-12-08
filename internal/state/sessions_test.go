@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// spec: openspec/specs/harness/spec.md#Requirement: Read-only session facts per worktree on the board
+// spec: harness / Read-only session facts per worktree on the board
 func TestWorktreeSessions(t *testing.T) {
 	clearAgentSessionEnv(t)
 	now := time.Now()
@@ -154,7 +154,7 @@ func TestWorktreeSessions(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Read-only session facts per worktree on the board
+// spec: harness / Read-only session facts per worktree on the board
 func TestWorktreeSessionsUnreadableCache(t *testing.T) {
 	clearAgentSessionEnv(t)
 	wt := t.TempDir()

@@ -68,7 +68,7 @@ describe('session facts on Current Ops', () => {
 	const items = buildOpsItems(state, '/r', sessions);
 	const byPath: Record<string, OpsItem> = Object.fromEntries(items.map((i) => [i.path, i]));
 
-	// spec: openspec/specs/harness/spec.md#Requirement: Read-only session facts per worktree on the board
+	// spec: harness / Read-only session facts per worktree on the board
 	it('keeps every handoff field out of the factual Current Ops fields', () => {
 		const stale = byPath['/r/stale'];
 		// Unmatched worktree with no forge PR: generated label, no PR badge, even though its handoff names PR #77.
@@ -85,7 +85,7 @@ describe('session facts on Current Ops', () => {
 		expect(byPath['/r/done'].prNumber).toBe('PR #5');
 	});
 
-	// spec: openspec/specs/harness/spec.md#Requirement: Read-only session facts per worktree on the board
+	// spec: harness / Read-only session facts per worktree on the board
 	it('renders lease, prune and handoff with their sources, handoff text only in the agent-written region', () => {
 		const html = (path: string) => {
 			const item = byPath[path];
@@ -121,7 +121,7 @@ describe('session facts on Current Ops', () => {
 		for (const body of [live, stale, done]) expect(body).not.toMatch(/<(button|input|select|textarea|form)\b/);
 	});
 
-	// spec: openspec/specs/harness/spec.md#Requirement: Read-only session facts per worktree on the board
+	// spec: harness / Read-only session facts per worktree on the board
 	it('relativeAge never invents a time', () => {
 		expect(relativeAge('2026-12-08T11:59:15Z', now)).toBe('45s ago');
 		expect(relativeAge('2026-12-08T11:57:00Z', now)).toBe('3m ago');

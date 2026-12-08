@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// spec: openspec/specs/harness/spec.md#Requirement: Read-only session facts per worktree on the board
+// spec: harness / Read-only session facts per worktree on the board
 func TestStateCarriesWorktreeSessions(t *testing.T) {
 	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
 		t.Setenv(k, v)
