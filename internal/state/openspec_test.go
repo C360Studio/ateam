@@ -341,6 +341,34 @@ func TestBlockedCaveatOnlyFromHoldLine(t *testing.T) {
 	}
 }
 
+// spec: harness / BLOCKED caveat comes only from a Hold line
+func TestRedCaveatOnlyFromMarkerWord(t *testing.T) {
+	for _, tc := range []struct {
+		tasks string
+		want  []string // markers, in order
+	}{
+		{"- [ ] 2.1 A missing head object or failed read sets GateFilesUnknown\n", nil},
+		{"- [ ] 2.1 Retry the failing check before reporting\n", nil},
+		{"- [ ] 2.1 Paint the warning badge red\n", nil},
+		{"- [ ] 2.1 Show a Red badge when a run fails\n", nil},
+		{"- [ ] 1.5 RED — integration suite is failing on port check\n", []string{"RED"}},
+		{"- [ ] 2.1 Explain the `RED` caveat in the docs\n", []string{"RED"}},
+		{"- [ ] 2.1 Work\n  Hold: RED: main CI is failing\n", []string{"RED"}},
+	} {
+		ch, _, err := ParseTasksMarkdown("openspec/changes/c1/tasks.md", []byte("## 2. Tasks\n\n"+tc.tasks))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range ch.Caveats {
+			got = append(got, c.Marker)
+		}
+		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("%q: markers %v, want %v (%+v)", tc.tasks, got, tc.want, ch.Caveats)
+		}
+	}
+}
+
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
 func TestProposalLengthWarning(t *testing.T) {
 	// Fixtures are not strict-valid; keep a host openspec on PATH out of a length check (#205).
