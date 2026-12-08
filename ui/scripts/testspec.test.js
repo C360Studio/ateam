@@ -1,9 +1,8 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { scanSource as scan } from '../../internal/testspec/vitest.mjs';
-import { fileURLToPath } from 'node:url';
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const scanSource = (file, source) => scan(file, source, root);
+import ts from 'typescript';
+const scanSource = (file, source) => scan(file, source, ts);
 
 // spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
 test('finds imported aliases and modifiers without inheriting suite comments', () => {

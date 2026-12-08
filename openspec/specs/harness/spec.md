@@ -608,6 +608,11 @@ The README and adoption documentation SHALL identify ATeam as an opinionated har
 - **WHEN** a reader adopts ATeam in a Cargo repository
 - **THEN** the adoption guide names what works unchanged, the Rust debt-scan and test-attribution support, `cargo-mutants` as the mutation recipe with its outcome mapping, the excluded-crate worktree fix, and a `task verify` example, and generated instructions label Go-only tools as examples
 
+#### Scenario: Adopting in a JavaScript, TypeScript or SvelteKit repository
+
+- **WHEN** a reader adopts ATeam in an npm project, plain JavaScript, TypeScript or SvelteKit
+- **THEN** the adoption guide names npm (workspaces included) on Node 22 and 24 as the claimed setup and pnpm, Yarn, Bun and Deno as not claimed, gives a `task verify` example whose steps call the project's own package scripts plus the `ateam` checks, says `ateam init` writes no Taskfile and adds only missing `.gitignore` entries to existing files, gives the copy-and-checksum mutation recipe in which a mutant that fails type-check or build is `invalid`, never `detection`, and a StrykerJS outcome mapping that does not claim Svelte, and generated instructions point to that section
+
 #### Scenario: Interpreting discipline claims
 
 - **WHEN** a reader evaluates Ponytail modes
@@ -1468,25 +1473,6 @@ When `.codex/hooks.json` satisfies doctor's Codex hook check, `ateam doctor` SHA
 #### Scenario: Trust not checkable
 - **WHEN** the Codex config is missing or is not valid TOML, or the Codex hooks were satisfied by `~/.codex/hooks.json` or failed doctor's hook check
 - **THEN** doctor reports `codex_hook_trust: not checked: <reason>` and adds no Codex trust warning
-
-### Requirement: Reviewer checks policy key
-
-`.agents/review-policy.json` SHALL name the checks a reviewer must run and pass at the current head under `reviewer_checks`. It SHALL accept `required_checks` as a deprecated alias with the same meaning for one release, SHALL reject a policy that sets both keys, and `ateam doctor` SHALL warn when the deprecated key is present. `reviewer_checks` is unrelated to `ATEAM_REQUIRED_CHECKS`, which names the forge status contexts the merge gate requires.
-
-#### Scenario: New key and deprecated alias parse alike
-
-- **WHEN** a policy with models sets `reviewer_checks: ["task verify"]`, or instead sets only `required_checks: ["task verify"]`
-- **THEN** `ParsePolicy` returns the same `ReviewerChecks` for both, and a review record lacking reviewer-sourced passing evidence for `task verify` at the current head is rejected with `reviewer check "task verify" lacks reviewer-executed passing evidence at current head`
-
-#### Scenario: Both keys are rejected
-
-- **WHEN** a policy sets both `reviewer_checks` and `required_checks`, even when either one is an empty array
-- **THEN** `ParsePolicy` fails with an error naming both keys
-
-#### Scenario: Doctor names the replacement
-
-- **WHEN** `ateam doctor` runs in a repository whose `.agents/review-policy.json` sets `required_checks`
-- **THEN** it warns `.agents/review-policy.json: required_checks is deprecated; rename it to reviewer_checks`, and it does not warn for a policy using `reviewer_checks` or setting neither key
 
 ### Requirement: Bounded board reads
 
@@ -2363,3 +2349,17 @@ A judge SHALL approve the proposal of a change whose `tasks.md` names a path `sc
 - **WHEN** `ateam init` runs in an empty directory
 - **THEN** `.agents/contracts/judge.md` tells a proposal judge to answer "cannot decide" when the change's `tasks.md` names a path `scripts/gate-files.sh` matches, unless the default branch's `.agents/review-policy.json` sets `"judge_gate_proposals": true`
 - **AND** `.agents/contracts/coordinator.md` starts a judge for such a proposal only while that policy sets it, and keeps the `gate-change-approved` at the live head the owner's
+
+### Requirement: Reviewer checks policy field
+
+`.agents/review-policy.json` SHALL name the checks a reviewer must run and pass at the current head under `reviewer_checks`. The pre-v0.5.0 name `required_checks` SHALL be rejected as an unknown field. `reviewer_checks` is unrelated to `ATEAM_REQUIRED_CHECKS`, which names the forge status contexts the merge gate requires.
+
+#### Scenario: Reviewer checks are enforced
+
+- **WHEN** a policy with models sets `reviewer_checks: ["task verify"]`
+- **THEN** `ParsePolicy` returns `ReviewerChecks` `["task verify"]`, and a review record lacking reviewer-sourced passing evidence for `task verify` at the current head is rejected with `reviewer check "task verify" lacks reviewer-executed passing evidence at current head`
+
+#### Scenario: The removed name is rejected
+
+- **WHEN** a policy sets `required_checks`, alone or beside `reviewer_checks`
+- **THEN** `ParsePolicy` fails with `unknown or duplicate field "required_checks"`
