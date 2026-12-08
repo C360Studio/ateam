@@ -2,6 +2,17 @@
 
 How ateam runs under the herdr app and CLI, Enjoy and a plain terminal. T3 Code support was removed in #575: a repository that adopted ateam earlier may still hold `.agents/skills/handoff/t3-card.html` or `.agents/hosts/t3code.toml`, which no host detection selects any more (only an explicit `ATEAM_HOST=t3code` would still load a copied `t3code.toml`, with no `return_to`) and which you can delete. The opt-in for unattended agy runs, and tips for a quieter interactive agy session, are in the adoption guide: [Unattended agy runs](adoption.md#unattended-agy-runs-started-by-a-coordinator-opt-in) and [Tips](adoption.md#tips-a-quieter-less-blocked-interactive-agy).
 
+## Support levels
+
+How well each host is exercised, so you can tell what is proven by daily use from what rests on a few runs. *Run daily* means the owner works there every day; *supported* means the code paths are kept and tested, with live runs only where the table says so.
+
+| Host | Level | What it rests on |
+| --- | --- | --- |
+| herdr app (`hc`) | run daily | The coordinator, hold-my-beer judges and review launch are developed and run here; its newest coordinator change is the host capacity check (#656, 2026-12-08). The codex reviewer launch was run live (bbstack#126, hc 0.1.23). |
+| Enjoy | run daily | Run daily on the owner's machine (owner decision on #574, 2026-12-02); a move to herdr only is undecided. Its review launch was last fixed in #600 (reviewer checkout, 2026-12-03) and #703 (Antigravity provider, 2026-12-08). |
+| herdr CLI 0.9.5 (`herdr-cli`) | supported, less exercised | Restored as a second host in #558; a claude review launch and notify were run live in PR #561 (2026-12-02). |
+| plain terminal (`cli`) | supported | Hooks, the MCP server, skills, state sync, OpenSpec checks and the merge gate need no host; you pass launch prompts and wake-ups by hand, and `ateam review notify` prints what to deliver (#358). |
+
 ## Optional herdr adapter
 
 When agents run in terminals of the [herdr](https://herdr.dev) app (herdr-core, CLI `hc`), each terminal sets `HC_TERMINAL_ID`, its address. ATeam reads it in three places and keeps the rest local: the writer lease records it as `hc_terminal_id` and the different-writer warning names the terminal (`hc get <id>` shows it); `ateam review request` detects the `herdr` host from it and takes it as `return_to`; and the reviewer's notify reaches it with `hc send`. The hook path only reads env and never calls `hc`. Claim with `git worktree add`: the app's own *New worktree* puts checkouts under its `worktrees.directory` (default `~/.herdr/worktrees`), outside `.worktrees/`. Its plugin (toasts and pickup/spec-queue popups) was removed in #537.
