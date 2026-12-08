@@ -110,7 +110,7 @@ func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 		}
 		goTest := strings.HasSuffix(rel, "_test.go")
 		jsTest := false
-		for _, ext := range []string{"ts", "tsx", "js", "jsx"} {
+		for _, ext := range []string{"ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"} {
 			if strings.HasSuffix(rel, ".test."+ext) || strings.HasSuffix(rel, ".spec."+ext) {
 				jsTest = true
 			}
@@ -137,24 +137,9 @@ func Check(ctx context.Context, root, base string) ([]Diagnostic, error) {
 		return nil, fmt.Errorf("discover tests: %w", err)
 	}
 	if len(jsFiles) > 0 {
-		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		args := append([]string{"--input-type=module", "-", root}, jsFiles...)
-		cmd := exec.CommandContext(cctx, "node", args...)
-		cmd.Dir = root
-		cmd.Stdin = strings.NewReader(vitestScanner)
-		out, err := cmd.Output()
-		// A fresh worktree has no ui/node_modules, and node's own error ends in a bare exit status (#547).
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "Cannot find module 'typescript'") {
-			return nil, fmt.Errorf("scan Vitest tests: typescript is not installed for ui/: run npm ci in ui/ (or task ui:install)")
-		}
+		ds, err := scanJS(ctx, root, jsFiles)
 		if err != nil {
-			return nil, fmt.Errorf("scan Vitest tests (requires node and ui/node_modules/typescript): %w", err)
-		}
-		var ds []declaration
-		if err := json.Unmarshal(out, &ds); err != nil {
-			return nil, fmt.Errorf("decode Vitest scan: %w", err)
+			return nil, err
 		}
 		declarations = append(declarations, ds...)
 	}
@@ -517,4 +502,31 @@ func Format(ds []Diagnostic) string {
 		fmt.Fprintf(&out, "%s:%d: %s\n", d.File, d.Line, d.Message)
 	}
 	return out.String()
+}
+
+// scanJS parses JS/TS test files with the embedded scanner, using the typescript each file reaches.
+func scanJS(ctx context.Context, root string, jsFiles []string) ([]declaration, error) {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	args := append([]string{"--input-type=module", "-", root}, jsFiles...)
+	cmd := exec.CommandContext(cctx, "node", args...)
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(vitestScanner)
+	if cmd.Err != nil { // exec.Command's own PATH lookup failed
+		return nil, fmt.Errorf("scan JS/TS tests: node is not on PATH: install Node 22 or 24 to scan JS/TS tests such as %s", jsFiles[0])
+	}
+	out, err := cmd.Output()
+	// The scanner exits 3 when a test file has no typescript between its directory and the root (#350).
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 3 {
+		return nil, fmt.Errorf("scan JS/TS tests: %s", strings.TrimSpace(string(exit.Stderr)))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scan JS/TS tests (requires node and typescript in each test's package): %w", err)
+	}
+	var ds []declaration
+	if err := json.Unmarshal(out, &ds); err != nil {
+		return nil, fmt.Errorf("decode Vitest scan: %w", err)
+	}
+	return ds, nil
 }
