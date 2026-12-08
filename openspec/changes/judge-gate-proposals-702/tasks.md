@@ -13,6 +13,11 @@
 - [x] 2.5 Literals in `internal/bootstrap/coordinator_test.go` (premise: `:107` asserts the old judge sentence) for both contracts; mutation removing the coordinator clause shows `detection`.
 - [ ] 2.6 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr> <sha>` output at the pushed head in the handoff.
 
-## 3. Close
+## 3. Round 1 review (REQUEST CHANGES at 327ba90)
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, ask the owner's gate approval last, and arm auto-merge when the coordinator says so.
+- [x] 3.1 R1 (premise: `.agents/contracts/coordinator.md:9` and `.agents/contracts/judge.md:7` checked only `judge_gate_proposals` on the default branch). Accept: both contracts require `hold_my_beer` and `judge_gate_proposals` true in the default branch's policy, never a checkout's copy; the judge answers "cannot decide" when either is false or absent there; literals in `internal/bootstrap/coordinator_test.go` updated; removing `hold_my_beer` from either sentence fails `TestInitShipsJudgeContract`.
+- [x] 3.2 Non-blocking (premise: `docs/model-review.md:160` said gate-file proposals always stay the owner's). Accept: qualified by the opt-in.
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, ask the owner's gate approval last, and arm auto-merge when the coordinator says so.
