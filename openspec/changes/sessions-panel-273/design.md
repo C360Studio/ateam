@@ -24,7 +24,7 @@ Non-goals: writes of any kind, new endpoints, pickup text changes, mobile `/runs
 
 ### D1. Where session facts are computed
 
-- **(a) Recommended: one `state.WorktreeSessions` function, sent as `sessions` on the dashboard payload.** It loops `st.Git.Worktrees` and, per worktree, calls `ReadWriterStatus(wt.Path)`, `readWorktreeHandoffSlots` plus the selected checkout's slots for that branch, `handoffStaleReasonsAt`, `PruneVerdict(wt, owner, "", false)`, and the cache age. Cost: ~80 lines Go plus tests. Blast radius: one additive JSON field; the hook path never calls it. Forecloses nothing.
+- **(a) Recommended: one `state.WorktreeSessions` function, sent as `sessions` on the dashboard payload.** It loops `st.Git.Worktrees` and, per worktree, calls `ReadWriterStatus(wt.Path)`, `readWorktreeHandoffSlots` plus the selected checkout's slots for that branch, `handoffStaleReasonsAt`, `PruneVerdict(wt, owner, "", false)` (D3), `leaseElsewhere` (D4), and the cache age. Cost: ~80 lines Go plus tests. Blast radius: one additive JSON field; the hook path never calls it. Forecloses nothing.
 - (b) Add lease/handoff/prune fields to `state.Worktree`. They would persist into every `.ateam/state.json` and be read by the session-start hook. Forecloses keeping the cache small.
 - (c) Parse `PickupText` in the UI. Zero Go, but couples the board to wording that changes often; no staleness reasons.
 
@@ -32,21 +32,21 @@ Adopter seam: `/api/state` gains `sessions`; a client ignoring it sees no change
 
 ### D2. Where the board shows them
 
-- **(a) Recommended: extend Current Ops.** Each `OpsItem` gains `lease`, `prune` and `handoffs` from the matching session (joined on worktree path). The detail view adds a lease line and a prune line (verdict, source, command in `<code>`), and a separate `<section aria-label="Agent-written handoff">` headed "Agent-written" holding goal, done-when, checks and age/stale. The selected-checkout handoff logic stays as fallback. Cost: ~60 lines Svelte/TS. Forecloses nothing.
+- **(a) Recommended: extend Current Ops.** Each `OpsItem` gains `lease`, `prune` and `handoffs` from the matching session (joined on worktree path). The detail view adds a lease line and a prune line (verdict, source, command in `<code>`), and a separate `<section aria-label="Agent-written handoff">` headed "Agent-written" holding every handoff field: goal, addresses, constraints, done-when, checks, age/stale. Outside that region nothing reads a handoff: `title` falls back from the matched card to the commit subject to the generated `Active worktree (<branch>)` label, never the handoff goal (`board.ts:620-626`); `addresses` and `constraints` drop their handoff parts (`board.ts:628-641`, Holds stay); `agent` drops its handoff fallback (`board.ts:589`); `extractPRRef` gets no handoff goal or addresses (`board.ts:595-603`), so the PR badge in the row (`+page.svelte:499-500`), detail (`+page.svelte:545-555`) and card drawer (`+page.svelte:1408-1410`) comes from forge cards and git only. A PR number named in a handoff shows only as handoff text. The HEAD-drift note in `writerStatus` stays: it compares the tool-recorded checkpoint sha with git, not agent prose. The selected-checkout handoff logic stays as fallback inside the region. Cost: ~80 lines Svelte/TS. Forecloses nothing.
 - (b) A new Sessions panel. Matches the issue's wording, but repeats Current Ops' worktree list, so two lists of the same rows can disagree.
 
 Adopter seam: none (board only).
 
 ### D3. Whose prune verdict
 
-- **(a) Recommended: the row's owning agent** (branch prefix, or the review-checkout prefix), shown with `ateam state prune --agent <owner> --dry-run`. Host-created branches read `no agent prefix (host-created branch)` and show no command. Matches what that agent's own prune would do.
+- **(a) Recommended: the row's owning agent, in the dashboard's selected-checkout and effective-session context.** `PruneVerdict(wt, owner, "", false)` keeps its rules unchanged, and still excludes the selected checkout via `st.Git.Branch` (`prune.go:39-42`) and exempts the effective session's own lease and handoff (`st.effectiveSessionID()`, `state.go:1045`); no second eligibility algorithm and no impersonation of the row's writer. The board labels it an advisory cached verdict, names the selected checkout, and shows `ateam state prune --agent <owner> --dry-run` to run there; a CLI run in another session can differ, and its fresh dry run is authoritative. Pickup judges as the caller's agent (`state.go:3600`), so the board and the session-start line may differ by design. Host-created branches read `no agent prefix (host-created branch)` and show no command.
 - (b) The agent running `ateam serve`. Every foreign row reads `owned by <agent>`, which tells the owner nothing.
 
 Adopter seam: the shown command is advice; prune re-checks everything when run.
 
 ### D4. Labelling sources (no options; follows HAAG E3)
 
-Lease shows `ReadWriterStatus`'s state and reason verbatim (`live`, `stale: pid exited`, `unknown: other host`). Prune candidate and merged labels name the forge cache age pickup prints. Stale handoffs list their reasons.
+Lease shows `ReadWriterStatus`'s state and reason, and additionally the existing `leaseElsewhere` explanation when present (`writerstatus.go:72-83`), because `classifyWriterLease` reports an expired lease from another host or PID namespace as `stale: past ttl` (`writerstatus.go:51-55`): TTL expiry is never shown as proof of process exit. Global lease classification is unchanged. Prune candidate and merged labels name the forge cache age pickup prints. Stale handoffs list their reasons.
 
 ## Risks / Trade-offs
 
@@ -60,4 +60,4 @@ None: additive field and UI. Older boards ignore `sessions`.
 
 ## Open Questions
 
-None needing a ruling beyond D1–D3 (recommended options marked).
+None needing a ruling beyond D1–D3 (recommended options marked). Judge ruling at sha256:a7e5566153cd (PR #747 comment 7533095660, codex gpt-6-astra medium) kept D1(a), D2(a), D3(a) and asked for the three corrections now written into D2, D3 and D4.
