@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parse, resolveModule, scanSource as scan } from '../../internal/testspec/vitest.mjs';
@@ -185,11 +185,48 @@ test('fails closed on test or it imported from any other module', () => {
 test('resolves relative modules inside the root only', () => {
   const root = path.join(mkdtempSync(path.join(tmpdir(), 'testspec-')), 'repo');
   // ../outside.ts exists beside the root, so only the root boundary keeps it unresolved.
-  for (const file of ['e2e/fixtures.ts', 'e2e/dir/index.ts', 'e2e/esm.mts', 'e2e/plain.js', '../outside.ts']) {
+  for (const file of ['e2e/fixtures.ts', 'e2e/dir/index.ts', 'e2e/esm.mts', 'e2e/plain.js', 'e2e/data.json', '../outside.ts', '../outsidedir/fixtures.ts']) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), '');
   }
+  // Symlinks: a file and a directory pointing outside the root, and one file pointing inside it.
+  symlinkSync('../../outside.ts', path.join(root, 'e2e/linkfile.ts'));
+  symlinkSync('../../outsidedir', path.join(root, 'e2e/linkdir'));
+  symlinkSync('fixtures.ts', path.join(root, 'e2e/inside.ts'));
   const resolve = specifier => resolveModule(root, 'e2e/a.spec.ts', specifier);
-  assert.deepEqual(['./fixtures', './fixtures.js', './dir', './esm.mjs', './plain.js', './nope', '../../outside', '..'].map(resolve),
-    ['e2e/fixtures.ts', 'e2e/fixtures.ts', 'e2e/dir/index.ts', 'e2e/esm.mts', 'e2e/plain.js', undefined, undefined, undefined]);
+  assert.deepEqual(['./fixtures', './fixtures.js', './dir', './esm.mjs', './plain.js', './nope', '../../outside', '..',
+    './linkfile', './linkdir/fixtures', './inside', './data.json'].map(resolve),
+    ['e2e/fixtures.ts', 'e2e/fixtures.ts', 'e2e/dir/index.ts', 'e2e/esm.mts', 'e2e/plain.js', undefined, undefined, undefined,
+      undefined, undefined, 'e2e/inside.ts', undefined]);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('annotations never need citations, whatever their reason or condition expression', () => {
+  const source = `import { test } from '@playwright/test';
+const reason = 'known issue';
+const skipper = ({ browserName }) => browserName === 'webkit';
+test.skip(true, reason);
+test.fixme(false, reason + '!');
+test.fail(isCI, reason);
+test.fail(skipper, \`\${reason} on CI\`);
+test.skip(skipper);
+test.skip('t1', handler);
+test.fixme(\`t2 \${n}\`, async () => {});
+test('t3', handler);
+test.only(title, async () => {});
+test(title, handler);`;
+  assert.deepEqual(names(scanSource('a.spec.ts', source)), ['9 t1', '10 `t2 ${n}`', '11 t3', '12 title', '13 title']);
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('a parse error in an imported fixtures module fails at the import', () => {
+  const load = modules({
+    './reexport': `export { test } from '@playwright/test';\nconst broken = ;`,
+    './extended': `import { test as base } from '@playwright/test';\nexport const test = base.extend({});\nfunction (`
+  });
+  assert.deepEqual(names(scanSource('a.spec.ts', `import { test } from './reexport';\n// spec: x\ntest('a', () => {});`, load)),
+    ['error 1: parse error in imported module reexport.ts:2: Expression expected.']);
+  assert.deepEqual(names(scanSource('a.spec.ts', `import { test } from './extended';\n// spec: x\ntest('a', () => {});`, load)),
+    ['error 1: parse error in imported module extended.ts:3: Identifier expected.']);
+  assert.equal(scanSource('a.spec.ts', `import { test } from './reexport';`, load)[0].wrapper, undefined);
 });

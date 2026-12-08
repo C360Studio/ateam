@@ -51,6 +51,11 @@ const legacyNode = "import { test } from 'node:test';\ntest('n', () => {\n  cons
 
 const legacyPlaywright = "import { test } from '@playwright/test';\ntest('p', async () => {\n  const z = 1;\n});\ntest('q', async () => {});\n"
 
+// legacyFixture and legacyFixtureSpec: a cited test importing a fixtures module (#730 review).
+const legacyFixture = "export { test } from '@playwright/test';\n"
+
+const legacyFixtureSpec = "import { test } from './fx';\n" + citation + "test('f', async () => {});\n"
+
 const nodeWrapper = "ui/node.test.ts:1: unsupported test wrapper: test from 'node:test'; import test from vitest or @playwright/test, or from a repository-relative module exporting test.extend(...)\n"
 
 const legacySpaced = "package p\n\nimport \"testing\"\n\nfunc TestSpaced(t *testing.T) {\n\t_ = 1\n}\n"
@@ -76,7 +81,7 @@ func brownfield(t *testing.T) string {
 	if err := os.Remove(filepath.Join(root, "sample_test.go")); err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, root, map[string]string{"legacy_test.go": legacyGo, "ui/legacy.test.ts": legacyVitest, "ui/node.test.ts": legacyNode, "ui/e2e/legacy.spec.ts": legacyPlaywright, ".gitignore": "node_modules\n",
+	writeFiles(t, root, map[string]string{"legacy_test.go": legacyGo, "ui/legacy.test.ts": legacyVitest, "ui/node.test.ts": legacyNode, "ui/e2e/legacy.spec.ts": legacyPlaywright, "ui/e2e/fx.ts": legacyFixture, "ui/e2e/fx.spec.ts": legacyFixtureSpec, ".gitignore": "node_modules\n",
 		"some tests/legacy space_test.go": legacySpaced, "payload_test.go": legacyPayload})
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "add", ".")
@@ -145,6 +150,9 @@ func TestBaseScope(t *testing.T) {
 		{"untracked file importing another runner's test reports the wrapper", func(t *testing.T, root string) {
 			writeFiles(t, root, map[string]string{"ui/new.test.ts": legacyNode})
 		}, strings.Replace(nodeWrapper, "node.test.ts", "new.test.ts", 1)},
+		{"broken fixtures module fails its untouched importing test", func(t *testing.T, root string) {
+			writeFiles(t, root, map[string]string{"ui/e2e/fx.ts": legacyFixture + "const broken = ;\n"})
+		}, "ui/e2e/fx.spec.ts:1: parse error in imported module ui/e2e/fx.ts:2: Expression expected.\n"},
 		{"context coalesced by diff.interHunkContext stays out of scope", func(t *testing.T, root string) {
 			git(t, root, "config", "diff.interHunkContext", "10")
 			edited := strings.Replace(legacyGo, "_ = 1", "_ = 2", 1)

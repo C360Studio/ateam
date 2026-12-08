@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,7 +48,15 @@ function bindings(sf, ts, checker, load, consumed) {
     for (const element of bindings.elements) {
       if (element.isTypeOnly) continue;
       const imported = (element.propertyName ?? element.name).text;
-      const framework = relative && load ? exported(load(spec), imported, ts) : undefined;
+      const module = relative && load ? load(spec) : undefined;
+      const broken = module?.sf.parseDiagnostics[0];
+      if (broken) {
+        // No attribution decision from a partially parsed module (#730 review).
+        const at = module.sf.getLineAndCharacterOfPosition(broken.start ?? 0).line + 1;
+        problems.push([statement.moduleSpecifier, `parse error in imported module ${module.sf.fileName}:${at}: ${ts.flattenDiagnosticMessageText(broken.messageText, '\n')}`]);
+        break;
+      }
+      const framework = exported(module, imported, ts);
       if (framework) bind(tests, element.name, framework);
       else if (['it', 'test'].includes(imported) || ['it', 'test'].includes(element.name.text)) wrapper(element.name, element.name.text);
     }
@@ -190,13 +198,18 @@ export function scanSource(file, source, ts, load) {
   // playwright classifies a call on a Playwright test: test(title, [details,] fn) and its
   // only/skip/fixme/fail forms declare a test; annotations such as test.skip(condition, reason),
   // test.fixme() and the members in pwMembers do not; any other member fails closed.
+  // A modifier call is a declaration when its title is a string, or when it ends in an inline
+  // function after a first argument that is not a callback; otherwise it is
+  // the annotation overload (condition or callback, optional reason of any expression).
   function playwright(node, props) {
     if (pwMembers.has(props[0])) return;
     const unknown = props.find(prop => !pwModifiers.has(prop));
     if (unknown) return error(node, `unsupported Playwright test member: ${unknown}`);
     const args = node.arguments;
     const fn = arg => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg);
-    const declares = args.length >= 2 && !fn(args[0]) && !ts.isStringLiteralLike(args.at(-1));
+    const title = arg => ts.isStringLiteralLike(arg) || ts.isTemplateExpression(arg);
+    const declares = args.length >= 2 && !fn(args[0]) &&
+      (!props.length || title(args[0]) || fn(args.at(-1)));
     if (declares) return declare(node);
     if (!props.length) error(node, 'Playwright test declaration requires a title and a function');
   }
@@ -266,7 +279,8 @@ const tsFor = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cj
 
 // resolveModule returns the repository-relative file a relative specifier in file names, or
 // undefined: the path as written, a TypeScript source for a .js specifier, the path plus a
-// source extension, or its folder's index file. A path leaving the root is never resolved.
+// source extension, or its folder's index file; only JS/TS sources are read. A path leaving
+// the root, as written or through a file or directory symlink, is never resolved (#730 review).
 export function resolveModule(root, file, specifier) {
   const top = path.resolve(root);
   const target = path.resolve(top, path.dirname(file), specifier);
@@ -275,9 +289,12 @@ export function resolveModule(root, file, specifier) {
   const candidates = [target, ...(tsFor[ext] ?? []).map(alt => target.slice(0, -ext.length) + alt),
     ...sourceExts.map(alt => target + alt), ...sourceExts.map(alt => path.join(target, 'index' + alt))];
   const found = candidates.find(candidate => {
-    try { return statSync(candidate).isFile(); } catch { return false; }
+    try { return sourceExts.includes(path.extname(candidate)) && statSync(candidate).isFile(); } catch { return false; }
   });
-  return found && path.relative(top, found);
+  if (!found) return undefined;
+  const real = realpathSync(found);
+  const realTop = realpathSync(top);
+  return real.startsWith(realTop + path.sep) ? path.relative(top, found) : undefined;
 }
 
 if (process.argv[1] === '-' || (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
