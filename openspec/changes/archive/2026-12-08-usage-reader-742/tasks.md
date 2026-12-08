@@ -18,4 +18,4 @@
 ## 4. Close
 
 - [x] 4.1 `task verify` and `ateam doctor --check` green.
-- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 4.2 After the approving review record, archive this change in a document-only commit. Archived after the approving record (codex (gpt-6-astra, medium), APPROVE at fbb5822, PR #748 comment 7534478753); auto-merge armed on the coordinator's message.
