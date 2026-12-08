@@ -125,6 +125,23 @@ Never undo a mutant with `git checkout`, `git restore`, `git stash` or `git rese
 
 Stryker lists Svelte among its supported frameworks; ateam has not run it on `.svelte` files and does not claim it.
 
+## ateam and skill packs
+
+A skill pack describes how one agent works on a task: the skills, prompts and checklists it loads and follows. ateam ships skills too (`.agents/skills/`), but its other layer enforces what holds in the repository whichever agent ran. The difference shows in one question: what happens when the agent ignores the rule?
+
+| Rule | When the agent ignores it, with instructions alone | When the agent ignores it, in an ateam repository | Enforced by |
+| --- | --- | --- | --- |
+| Run the project's checks | The change can merge unchecked | The pull request cannot merge until `Required` passes | `task verify` in a CI job that the `main` ruleset (GitHub) or branch protection (Gitea) requires |
+| Get an independent review | Self-review, or none, can pass | A code pull request cannot merge: `Merge check` stays absent or fails without `implemented-by:`, `reviewed-by:` and an approving record from a reviewer not weaker by model tier, then effort band, current under the forge's freshness rules (on GitHub, only documents-only commits and `main` merges touching none of the pull request's code files may follow it; on Gitea, no commit). A documents-only pull request passes without a record ([protocol § 4](../.agents/protocol.md#4-configured-model-routing--independent-review), [reviewer contract § Record](../.agents/contracts/reviewer.md#record)) | `ateam review gate` ([the merge gate](#the-merge-gate-on-github-and-gitea)) as a required check |
+| Keep the approved proposal current | The proposal can change after approval | `Approved-by:` no longer matches the digest, so the check fails | `ateam state spec-check` in `task verify` |
+| Cite a spec from every test | Tests can drift from the specs | A missing, malformed or dangling citation fails | `ateam test-spec` in `task verify` |
+| Keep every agent's setup in step | One agent's adapters or hooks drift | `ateam doctor --check` fails | `ateam doctor --check` in a required CI job |
+| Ask the owner before changing a gate file | The gate can be weakened in the same pull request | `Gate files` fails until the owner's approval names the head | `scripts/gate-files.sh` as a required check; ateam's own, not installed by `ateam init` |
+
+Some rules stay instructions in ateam too: the decision ladder, a read-only reviewer, and working in your own worktree. Hooks inject the ladder and pickup state at session start but never block a tool ([how the harness runs](hook-flow.md#automatic-work-versus-explicit-work)); review, and the host's permissions ([what the host governs](#what-the-host-governs)), are the control there.
+
+The two compose. A skill pack can be used inside an ateam repository: `ateam doctor` lists its skills as `adopter_skills` beside the canonical ones, and the hooks, `task verify` and the merge check still apply to whatever it produces. The checks hold only once they are wired: `ateam init` installs no CI workflow or ruleset, so until your CI runs `task verify` and `ateam review gate` as required checks, ateam is instructions too.
+
 ## What the host governs
 
 ATeam does not govern what data leaves the machine, who can see the result, which tools a session may run, or what a session may spend. The host runtime (Claude Code, Codex CLI, Gemini CLI, Antigravity, or a wrapper such as Enjoy or herdr) owns these, and ateam cannot see the host's settings. Decide each one before work starts:
@@ -205,7 +222,7 @@ CI sets neither role variable, so both gates run on the job token. A role token 
 
 ## The merge gate on GitHub and Gitea
 
-Call the released binary from your own CI or `task verify`; do not copy ateam's workflows or `Taskfile.yml`. `ateam review gate [PR]` exits 0 on pass, 1 on a failed rule, and 2 when a read was unavailable (`scripts/merge-check.sh` is only a wrapper around it). It checks that main requires a status check with the up-to-date rule, that a non-draft code PR carries `implemented-by:` and `reviewed-by:` with a record at its head, and that no `class:flake` issue is open.
+Call the released binary from your own CI or `task verify`; do not copy ateam's workflows or `Taskfile.yml`. `ateam review gate [PR]` exits 0 on pass, 1 on a failed rule, and 2 when a read was unavailable (`scripts/merge-check.sh` is only a wrapper around it). It checks that main requires a status check with the up-to-date rule, that a non-draft code PR carries `implemented-by:` and `reviewed-by:` with an approving record that is current under the forge's freshness rules ([reviewer contract § Record](../.agents/contracts/reviewer.md#record)), and that no `class:flake` issue is open.
 
 | Behavior | GitHub | Gitea |
 | --- | --- | --- |
