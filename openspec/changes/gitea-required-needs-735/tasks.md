@@ -2,8 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approved `proposal.md` and `design.md` at sha256:9e877f21fa1a (2026-12-08), recommended options.
 
 ## 2. Workflow and test
 

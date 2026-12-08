@@ -1,5 +1,5 @@
 # Proposal: gitea-required-needs-735
-Approved-by:
+Approved-by: cglusky (2026-12-08) sha256:9e877f21fa1a
 
 ## Track
 
