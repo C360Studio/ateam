@@ -9,7 +9,7 @@ The dashboard state SHALL carry, for every git worktree, its writer lease, its h
 - **WHEN** one linked worktree holds a lease whose process is alive, another holds a handoff whose branch head has moved since it was recorded, and a third is clean, owned by its branch's agent and labelled merged
 - **THEN** the first row shows the lease's agent, pid and last-seen age as live, the second shows the handoff marked stale with its reason, and the third shows `prune candidate` as an advisory verdict naming the selected checkout and the forge cache age, with `ateam state prune --agent <agent> --dry-run`
 - **AND** a lease whose process is proven exited reads `pid exited`, and a lease recorded on another host or PID namespace names that place whether fresh or expired, never `pid exited`
-- **AND** the selected checkout reads `current checkout`, and a worktree the effective session occupies is judged differently from one another session occupies, as `ateam state prune` judges them
+- **AND** the selected checkout reads `current checkout`, whether on a branch or a detached review checkout at a closed PR head, and a worktree the effective session occupies is judged differently from one another session occupies, as `ateam state prune` judges them
 
 #### Scenario: Agent text is fenced
 

@@ -24,7 +24,7 @@ Non-goals: writes of any kind, new endpoints, pickup text changes, mobile `/runs
 
 ### D1. Where session facts are computed
 
-- **(a) Recommended: one `state.WorktreeSessions` function, sent as `sessions` on the dashboard payload.** It loops `st.Git.Worktrees` and, per worktree, calls `ReadWriterStatus(wt.Path)`, `readWorktreeHandoffSlots` plus the selected checkout's slots for that branch, `handoffStaleReasonsAt`, `PruneVerdict(wt, owner, "", false)` (D3), `leaseElsewhere` (D4), and the cache age. Cost: ~80 lines Go plus tests. Blast radius: one additive JSON field; the hook path never calls it. Forecloses nothing.
+- **(a) Recommended: one `state.WorktreeSessions` function, sent as `sessions` on the dashboard payload.** `WorktreeSessions(st, currentPath)` takes the dashboard's selected checkout root (`ActiveRepo`, `internal/web/server.go:318-333`), loops `st.Git.Worktrees` and, per worktree, calls `ReadWriterStatus(wt.Path)`, `readWorktreeHandoffSlots` plus the selected checkout's slots for that branch, `handoffStaleReasonsAt`, `PruneVerdict(wt, owner, currentPath, false)` (D3), `leaseElsewhere` (D4), and the cache age. Cost: ~80 lines Go plus tests. Blast radius: one additive JSON field; the hook path never calls it. Forecloses nothing.
 - (b) Add lease/handoff/prune fields to `state.Worktree`. They would persist into every `.ateam/state.json` and be read by the session-start hook. Forecloses keeping the cache small.
 - (c) Parse `PickupText` in the UI. Zero Go, but couples the board to wording that changes often; no staleness reasons.
 
@@ -39,7 +39,7 @@ Adopter seam: none (board only).
 
 ### D3. Whose prune verdict
 
-- **(a) Recommended: the row's owning agent, in the dashboard's selected-checkout and effective-session context.** `PruneVerdict(wt, owner, "", false)` keeps its rules unchanged, and still excludes the selected checkout via `st.Git.Branch` (`prune.go:39-42`) and exempts the effective session's own lease and handoff (`st.effectiveSessionID()`, `state.go:1045`); no second eligibility algorithm and no impersonation of the row's writer. The board labels it an advisory cached verdict, names the selected checkout, and shows `ateam state prune --agent <owner> --dry-run` to run there; a CLI run in another session can differ, and its fresh dry run is authoritative. Pickup judges as the caller's agent (`state.go:3600`), so the board and the session-start line may differ by design. Host-created branches read `no agent prefix (host-created branch)` and show no command.
+- **(a) Recommended: the row's owning agent, in the dashboard's selected-checkout and effective-session context.** `st.PruneVerdict(wt, owner, currentPath, false)`, with `currentPath` the selected checkout root, keeps its rules unchanged and reuses its existing exclusions: the path check keeps the selected checkout as `current checkout` even when it is a detached review checkout, which the branch check alone skips (`prune.go:39-42` requires `!detached`) and exempts the effective session's own lease and handoff (`st.effectiveSessionID()`, `state.go:1045`); no second eligibility algorithm and no impersonation of the row's writer. The board labels it an advisory cached verdict, names the selected checkout, and shows `ateam state prune --agent <owner> --dry-run` to run there; a CLI run in another session can differ, and its fresh dry run is authoritative. Pickup judges as the caller's agent (`state.go:3600`), so the board and the session-start line may differ by design. Host-created branches read `no agent prefix (host-created branch)` and show no command.
 - (b) The agent running `ateam serve`. Every foreign row reads `owned by <agent>`, which tells the owner nothing.
 
 Adopter seam: the shown command is advice; prune re-checks everything when run.
@@ -60,4 +60,4 @@ None: additive field and UI. Older boards ignore `sessions`.
 
 ## Open Questions
 
-None needing a ruling beyond D1–D3 (recommended options marked). Judge ruling at sha256:a7e5566153cd (PR #747 comment 7533095660, codex gpt-6-astra medium) kept D1(a), D2(a), D3(a) and asked for the three corrections now written into D2, D3 and D4.
+None needing a ruling beyond D1–D3 (recommended options marked). Judge ruling at sha256:a7e5566153cd (PR #747 comment 7533095660, codex gpt-6-astra medium) kept D1(a), D2(a), D3(a) and asked for the three corrections now written into D2, D3 and D4. A fresh judge at sha256:ce6461da9a0e (comment 7533163837, codex gpt-6-astra medium) asked that the selected checkout root be passed to `PruneVerdict`, now in D1 and D3. No UI-side exclusion is added.
