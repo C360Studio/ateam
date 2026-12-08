@@ -7,7 +7,7 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 Per the approved option, narrow `redWordRe` (premise `internal/state/openspec.go:220`) and update the `ClassifyTaskLine` comment (`:237-238`). Accept: a table test with literal expected markers for each row of the spec delta's four scenarios, plus lower-case marker-word prose rows with no caveat; mutation restoring the old regex gives `detection`.
+- [ ] 2.1 Per the approved option, narrow `redWordRe` (premise `internal/state/openspec.go:220`) and update the `ClassifyTaskLine` comment (`:237-238`). Accept: a table test with literal expected markers for each row of the spec delta's four scenarios, plus lower-case marker-word prose rows with no caveat and a row with the capital word inside backticks that still raises the caveat; mutation restoring the old regex gives `detection`.
 - [ ] 2.2 Generated-check decision recorded (examples suffice: one regex, one word, both cases and each removed word covered); `task verify` and `ateam doctor --check` green; evidence recorded here.
 
 ## 3. Close

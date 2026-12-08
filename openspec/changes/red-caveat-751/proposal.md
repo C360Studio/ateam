@@ -9,7 +9,7 @@ Approved-by:
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **Only the marker word `RED` marks a task red** (recommended (a)). The change queue shows a `RED` caveat when an open task's first line contains `RED` in capitals, or its `Hold:` line leads with `RED`, as today. A task that says `failed`, `failing` or `red` in lower case, such as "a failed read sets `GateFilesUnknown`", shows no caveat. A task whose text quotes the capital word, such as "explain the RED caveat", still shows one; write it in lower case or backticks to avoid it. Option (b): `RED` only from a `Hold:` line, as #547 did for `BLOCKED`; stricter, but a task written `1.5 RED — integration suite is failing`, the style the existing tests use, stops showing a caveat until its author moves the word into a `Hold:` line.
+- **Only the marker word `RED` marks a task red** (recommended (a)). The change queue shows a `RED` caveat when an open task's first line contains `RED` in capitals, or its `Hold:` line leads with `RED`, as today. A task that says `failed`, `failing` or `red` in lower case, such as "a failed read sets `GateFilesUnknown`", shows no caveat. A task whose first line mentions the capital word RED, including inside backticks, still shows a RED caveat. Use lower-case red for a prose mention that should not raise that caveat. Option (b): `RED` only from a `Hold:` line, as #547 did for `BLOCKED`; stricter, but a task written `1.5 RED — integration suite is failing`, the style the existing tests use, stops showing a caveat until its author moves the word into a `Hold:` line.
 
 ## Why
 
