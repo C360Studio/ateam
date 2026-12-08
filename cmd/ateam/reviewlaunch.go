@@ -397,7 +397,8 @@ func cachedCard(root, forge string, pr int) *state.BoardCard {
 }
 
 // roundsStop says why another review round waits for the owner, or returns "": the last sync read three or more
-// REQUEST CHANGES records on the PR and no review-rounds-continue: line naming that count (#411). It reads the cache,
+// REQUEST CHANGES records on the PR and no review-rounds-continue: line naming that count (#411), offering an outside
+// design read by an architect run before the continue line (#639). It reads the cache,
 // so a round requested before the sync that reads the third record still runs; the coordinator's own stop covers it.
 func roundsStop(c *state.BoardCard) string {
 	if c == nil || len(c.Rejections) < 3 || c.RoundsContinue == len(c.Rejections) {
@@ -405,8 +406,10 @@ func roundsStop(c *state.BoardCard) string {
 	}
 	n := len(c.Rejections)
 	var b strings.Builder
-	fmt.Fprintf(&b, "PR #%d has %d REQUEST CHANGES records, so the next review round waits for the owner's decision; to allow one more round, the owner, or a judge the coordinator started, posts this line in a PR comment:\n%s %d\n",
-		c.Number, n, state.RoundsContinuePrefix, n)
+	fmt.Fprintf(&b, "PR #%d has %d REQUEST CHANGES records, so the next review round waits for the owner's decision.\n", c.Number, n)
+	b.WriteString("When the findings share one mechanism, pick an outside design read first: the coordinator starts a read-only architect run on a different model (.agents/contracts/architect.md) that answers in the change's design.md, and the revised design is approved before code resumes.\n")
+	fmt.Fprintf(&b, "To allow one more round, the owner, or a judge the coordinator started, posts this line in a PR comment:\n%s %d\n",
+		state.RoundsContinuePrefix, n)
 	for i, r := range c.Rejections {
 		who := cmp.Or(r.Agent, "unnamed agent")
 		if r.Model != "" {

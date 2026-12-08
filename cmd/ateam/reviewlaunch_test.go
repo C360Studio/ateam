@@ -987,6 +987,10 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 			if !strings.Contains(stderr, "\n"+tc.stopLine+"\n") || !strings.Contains(stderr, prHead) {
 				t.Fatalf("stderr %q; want the line %q on its own and the head", stderr, tc.stopLine)
 			}
+			read := strings.Index(stderr, "outside design read")
+			if read < 0 || read > strings.Index(stderr, tc.stopLine) || !strings.Contains(stderr, "architect run") {
+				t.Fatalf("stderr %q; want an outside design read by an architect run offered before %q (#639)", stderr, tc.stopLine)
+			}
 			for _, sha := range shas[:tc.rejections] {
 				if !strings.Contains(stderr, "at "+sha+" by codex (gpt-6-astra, xhigh) https://forge.test/pr/42#"+sha) {
 					t.Fatalf("stderr %q; want rejection %s with its reviewer and link", stderr, sha)
