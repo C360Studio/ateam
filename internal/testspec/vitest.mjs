@@ -195,23 +195,60 @@ export function scanSource(file, source, ts, load) {
     }
     records.push({ file, line: line(node), end: line(node.getEnd()), name, comments });
   }
-  // playwright classifies a call on a Playwright test: test(title, [details,] fn) and its
-  // only/skip/fixme/fail forms declare a test; annotations such as test.skip(condition, reason),
-  // test.fixme() and the members in pwMembers do not; any other member fails closed.
-  // A modifier call is a declaration when its title is a string, or when it ends in an inline
-  // function after a first argument that is not a callback; otherwise it is
-  // the annotation overload (condition or callback, optional reason of any expression).
+  // shape tells what an argument is from its syntax: 'string', 'function', 'boolean', or
+  // undefined when unknown. A const or function declared in this file is followed (bounded, so a
+  // const initialized from another const resolves); imports, parameters and calls stay unknown.
+  function shape(node, depth = 0) {
+    while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression?.(node) || ts.isNonNullExpression(node)) node = node.expression;
+    if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) return 'string';
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return 'function';
+    if (node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) return 'boolean';
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) return 'boolean';
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (op === ts.SyntaxKind.PlusToken) return shape(node.left, depth) === 'string' || shape(node.right, depth) === 'string' ? 'string' : undefined;
+      return comparisons.has(op) ? 'boolean' : undefined;
+    }
+    if (ts.isIdentifier(node) && depth < 4) {
+      const declaration = symbol(node)?.valueDeclaration;
+      if (declaration && ts.isFunctionDeclaration(declaration)) return 'function';
+      if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer &&
+          ts.isVariableDeclarationList(declaration.parent) && declaration.parent.flags & ts.NodeFlags.Const) {
+        return shape(declaration.initializer, depth + 1);
+      }
+    }
+    return undefined;
+  }
+  const comparisons = new Set([ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken,
+    ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.LessThanToken,
+    ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanEqualsToken,
+    ts.SyntaxKind.InstanceOfKeyword, ts.SyntaxKind.InKeyword]);
+  // playwright classifies a call on a Playwright test by Playwright's overloads. Declarations:
+  // test(title, [details,] body) and its only/skip/fixme/fail forms. Annotations: skip, fixme and
+  // fail with no arguments, a condition or callback alone, or a condition or callback and a
+  // reason. Members in pwMembers are neither; any other member fails closed.
+  // - plain test, anything with only, and any three-argument call have no annotation overload;
+  // - a call with fewer than two arguments is an annotation;
+  // - with two, a string title or a function body is evidence of a declaration, and a callback
+  //   or boolean condition or a string reason of an annotation; with neither, or both, the call
+  //   fails closed rather than guess (#730 review rounds 1 and 2).
   function playwright(node, props) {
     if (pwMembers.has(props[0])) return;
     const unknown = props.find(prop => !pwModifiers.has(prop));
     if (unknown) return error(node, `unsupported Playwright test member: ${unknown}`);
     const args = node.arguments;
-    const fn = arg => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg);
-    const title = arg => ts.isStringLiteralLike(arg) || ts.isTemplateExpression(arg);
-    const declares = args.length >= 2 && !fn(args[0]) &&
-      (!props.length || title(args[0]) || fn(args.at(-1)));
-    if (declares) return declare(node);
-    if (!props.length) error(node, 'Playwright test declaration requires a title and a function');
+    const member = ['test', ...props].join('.');
+    if (!props.length || props.includes('only') || args.length >= 3) {
+      if (args.length >= 2 && shape(args[0]) !== 'function') return declare(node);
+      return error(node, `Playwright ${member} declaration requires a title and a function`);
+    }
+    if (args.length < 2) return;
+    const [first, second] = args.map(arg => shape(arg));
+    const declaration = first === 'string' || second === 'function';
+    const annotation = first === 'function' || first === 'boolean' || second === 'string';
+    if (declaration && !annotation) return declare(node);
+    if (annotation && !declaration) return;
+    error(node, `cannot tell whether ${member}(...) declares a test or annotates one: use a string title or a function body for a test, or a boolean or callback condition with a string reason for an annotation`);
   }
   function visit(node) {
     if (ts.isImportDeclaration(node)) return;

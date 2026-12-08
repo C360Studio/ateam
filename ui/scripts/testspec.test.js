@@ -230,3 +230,76 @@ test('a parse error in an imported fixtures module fails at the import', () => {
     ['error 1: parse error in imported module extended.ts:3: Identifier expected.']);
   assert.equal(scanSource('a.spec.ts', `import { test } from './reexport';`, load)[0].wrapper, undefined);
 });
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('a bound title with a named callback declares a test for every modifier and binding form', () => {
+  const load = modules({ './fixtures': `import { test as base } from '@playwright/test';\nexport const test = base.extend({});` });
+  const forms = [
+    ['named', `import { test } from '@playwright/test';`, 'test'],
+    ['aliased', `import { test as pw } from '@playwright/test';`, 'pw'],
+    ['default', `import pw from '@playwright/test';`, 'pw'],
+    ['namespace', `import * as pw from '@playwright/test';`, 'pw.test'],
+    ['same-file extend', `import { test as base } from '@playwright/test';\nconst pw = base.extend({});`, 'pw'],
+    ['one-hop fixture', `import { test as pw } from './fixtures';`, 'pw']
+  ];
+  for (const [label, imports, t] of forms) {
+    const header = `${imports}\nconst title = 'valid';\nconst handler = async () => {};\nfunction named() {}\n`;
+    const start = header.split('\n').length; // line of the first call
+    const calls = [
+      `${t}.only(title, handler);`,
+      `${t}.skip(title, handler);`,
+      `${t}.fixme(title, named);`,
+      `${t}.fail(title, handler);`,
+      `${t}.fail.only(title, handler);`,
+      `${t}.skip(title, { tag: '@slow' }, handler);`,
+      `${t}.fixme(title, { annotation: { type: 'issue' } }, named);`,
+      `${t}.fail(title, details, handler);`,
+      `${t}.only(title, details, handler);`
+    ];
+    const records = scanSource('a.spec.ts', header + calls.join('\n'), load);
+    assert.deepEqual(names(records), calls.map((_, i) => `${start + i} title`), label);
+  }
+});
+
+// spec: openspec/specs/test-attribution/spec.md#Requirement: Attached test citations
+test('skip, fixme and fail overloads: declarations, annotations and calls that fail closed', () => {
+  const source = `import { test } from '@playwright/test';
+import { importedTitle, importedHandler, isMobile, REASON } from './elsewhere';
+const title = 'valid';
+const alias = title;
+const handler = async () => {};
+const reason = 'known issue';
+const condition = ({ browserName }) => browserName === 'webkit';
+function named() {}
+test.skip(title, handler);
+test.fixme('literal', named);
+test.fail(title + ' suffix', importedHandler);
+test.skip(importedTitle, async () => {});
+test.fixme(alias, handler);
+test.only(importedTitle, importedHandler);
+test.skip(importedTitle, { tag: '@x' }, importedHandler);
+test.fixme(importedTitle, named);
+test.skip(true, reason);
+test.fixme(!isMobile, REASON);
+test.fail(isMobile, reason);
+test.skip(condition, REASON);
+test.fixme(named);
+test.fail(isMobile === true, \`\${reason}!\`);
+test.skip(isMobile === true, REASON);
+test.skip(isMobile);
+test.skip();
+test.skip(isMobile, REASON);
+test.fixme(importedTitle, importedHandler);
+test.fail('title', 'reason');
+test.skip(condition, handler);
+test.only(importedTitle);`;
+  const ambiguous = member => `cannot tell whether test.${member}(...) declares a test or annotates one: use a string title or a function body for a test, or a boolean or callback condition with a string reason for an annotation`;
+  assert.deepEqual(names(scanSource('a.spec.ts', source)), [
+    '9 title', '10 literal', "11 title + ' suffix'", '12 importedTitle', '13 alias', '14 importedTitle', '15 importedTitle', '16 importedTitle',
+    `error 26: ${ambiguous('skip')}`,
+    `error 27: ${ambiguous('fixme')}`,
+    `error 28: ${ambiguous('fail')}`,
+    `error 29: ${ambiguous('skip')}`,
+    'error 30: Playwright test.only declaration requires a title and a function'
+  ]);
+});
