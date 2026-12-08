@@ -15,7 +15,7 @@ Drafted in the developer run: claude, opus (`claude-opus-5-5`), medium effort.
 
 ## Goals / Non-Goals
 
-- Goals: the coordinator never starts a run past a session cap or under a free-disk floor; admission keeps progress possible; held launches are named to the owner and retried, and a capacity deadlock is named rather than retried forever; finished judge and reviewer terminals are closed, a reviewer awaiting fixes is kept.
+- Goals: the coordinator never starts a run past a session cap or under a free-disk floor; admission keeps progress possible; held launches are named to the owner and retried, and a capacity deadlock is named rather than retried forever; finished judge and reviewer terminals, and developer terminals after their `closed` handoff, are closed; a reviewer awaiting fixes is kept.
 - Non-goals: an ateam command; stopping running sessions; trimming GOCACHE; labelling reviewer launches.
 
 ## Decisions
@@ -41,7 +41,7 @@ Adopter seam: unset env gives the machine-derived defaults; a committed setting 
 (b) Stop the oldest idle developer to make room. A safety action on running work; rejected by the issue.
 
 **D5. Closing finished helpers (recommended: a).**
-(a) Close (`hc kill <name>` then `hc rm <name>`) a judge once its ruling comment is posted, its wake-up arrived and `hc ls` shows it idle; close a reviewer under the same three conditions only when it is no longer needed: its latest record approves, its pull request is closed or merged, or it declined further rounds. A reviewer whose `REQUEST CHANGES` round awaits fixes stays open and counts toward both caps, so the next round goes to it through the existing `--reviewer-session` line. Review checkouts left behind are removed by `ateam state prune`. Developers are never closed by the coordinator.
+(a) Close (`hc kill <name>` then `hc rm <name>`) a judge once its ruling comment is posted, its wake-up arrived and `hc ls` shows it idle; close a reviewer under the same three conditions only when it is no longer needed: its latest record approves, its pull request is closed or merged, or it declined further rounds. A reviewer whose `REQUEST CHANGES` round awaits fixes stays open and counts toward both caps, so the next round goes to it through the existing `--reviewer-session` line. Review checkouts left behind are removed by `ateam state prune`. Close a developer under the same command once its `closed` handoff is read (its PR merged and worktree removed), its wake-up arrived and `hc ls` shows it idle; never close any other developer. The owner chose this on 2026-12-07 in the developer run, replacing the judge-approved "never close a developer"; a developer that has handed off `closed` has no further step in protocol § 2, and on the 2026-12-06 run idle finished developers held ~370 MB each.
 (b) Leave closing to the owner. Today's state: 15 idle judges held ~2 GB.
 (c) Close every reviewer after any record. Breaks same-session re-review; rejected by the judge ruling on PR #711.
 

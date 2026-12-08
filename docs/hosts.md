@@ -16,7 +16,7 @@ A coordinator (the `coordinate` skill's Host Capacity check) caps the developer,
 | `ATEAM_MAX_REVIEWERS` | live reviewer terminals | cores ÷ 4, rounded down, at least 1 |
 | `ATEAM_MIN_FREE_GIB` | free GiB on the repository's filesystem (`df -Pk`) | 10, a heuristic: one `task verify`'s build-cache growth is unmeasured |
 
-Set them in the coordinator's own environment (`hc run … env ATEAM_MAX_SESSIONS=6 claude …`), since `hc run` does not pass on the caller's. Only the coordinator's skill reads them; no ateam command does. The coordinator closes a judge or reviewer terminal once it is finished, keeps a reviewer whose requested changes await fixes, never closes a developer, and names a held launch or a capacity deadlock in its owner message.
+Set them in the coordinator's own environment (`hc run … env ATEAM_MAX_SESSIONS=6 claude …`), since `hc run` does not pass on the caller's. Only the coordinator's skill reads them; no ateam command does. The coordinator closes a judge or reviewer terminal once it is finished, keeps a reviewer whose requested changes await fixes, closes a developer only after its `closed` handoff, and names a held launch or a capacity deadlock in its owner message.
 
 An interactive Antigravity (`agy`) session in an hc terminal runs its commands in agy's macOS sandbox, which denies `hc` and its socket, `gh`'s config (`~/.config/gh`) and `~/.codex` (so `ateam doctor` reports codex hook trust as not checked): run those outside the sandbox or approve them when agy asks (#539). Before its first turn, agy asks whether to trust a checkout it has not seen, and it may stop again to approve its first command; hc shows either as `blocked, turn 0`, so `hc read <terminal>` before treating the session as stuck.
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Coordinator host capacity
 
-The shipped `coordinate` skill SHALL, before starting any developer, judge or reviewer run, close finished helpers, then check its live sessions against a session cap, its live reviewers against a lower reviewer cap, and free disk against a floor. It SHALL hold a launch at a limit rather than drop it, keep a slot for a judge or reviewer, name a capacity deadlock, and never stop a running session or close a developer session.
+The shipped `coordinate` skill SHALL, before starting any developer, judge or reviewer run, close finished helpers, then check its live sessions against a session cap, its live reviewers against a lower reviewer cap, and free disk against a floor. It SHALL hold a launch at a limit rather than drop it, keep a slot for a judge or reviewer, name a capacity deadlock, and never stop a running session or close a developer session before its `closed` handoff.
 
 #### Scenario: A launch at a limit is held and named
 
@@ -27,7 +27,12 @@ The shipped `coordinate` skill SHALL, before starting any developer, judge or re
 #### Scenario: Finished helpers are closed
 
 - **WHEN** a judge's ruling has been posted, its wake-up has arrived and its terminal is idle, or a reviewer meets the same three conditions and its latest record approves, its pull request is closed, or it declined further rounds
-- **THEN** the shipped skill ends and removes that terminal, and never ends or removes a developer session
+- **THEN** the shipped skill ends and removes that terminal
+
+#### Scenario: A developer is closed only after its closed handoff
+
+- **WHEN** a developer run has handed off `closed`, its wake-up has arrived and its terminal is idle
+- **THEN** the shipped skill ends and removes that terminal, and never ends or removes a developer session that has not handed off `closed`
 
 #### Scenario: A reviewer that requested changes reviews the fixes
 

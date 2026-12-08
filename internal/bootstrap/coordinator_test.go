@@ -612,7 +612,8 @@ func TestInitShipsHostCapacityCheck(t *testing.T) {
 			"`df -Pk <repository root>`",
 			"Close a reviewer under the same three conditions only once it is no longer needed: its latest record approves, its PR is closed or merged, or it declined further rounds.",
 			"Keep a reviewer whose `Verdict: REQUEST CHANGES` round awaits fixes: it counts toward both caps, and the next round goes to it through the `--reviewer-session` line (step 3), which starts no new session.",
-			"Never close a developer run.",
+			"Close a developer run only once you have read its `closed` handoff, its wake-up has arrived and its `status` is `done`; never close any other developer run.",
+			"On `closed`, run `ateam state sync`, count the unit done and close its terminal as Host Capacity step 3 says;",
 			"First start the judges and reviewers that units already started wait on",
 			"Then start a developer only while live sessions plus one are under the session cap, so one slot stays free for a judge or reviewer.",
 			"A run you cannot start now is held, never dropped, and you never stop a running session to make room.",
@@ -625,7 +626,7 @@ func TestInitShipsHostCapacityCheck(t *testing.T) {
 		},
 		".agents/contracts/coordinator.md": {
 			"Before every launch, run the skill's Host Capacity check",
-			"never stop a running session or close a developer run.",
+			"never stop a running session or close a developer run before its `closed` handoff.",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
