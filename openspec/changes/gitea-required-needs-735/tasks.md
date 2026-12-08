@@ -13,8 +13,8 @@
 ## 3. Spec and evidence
 
 - [ ] 3.1 Apply this change's delta to `openspec/specs/harness/spec.md:704,713` in the archive commit (repository practice, e.g. fea1555). Accept: `task spec:check` passes.
-- [ ] 3.2 Gitea run per D2. Accept: `Required` succeeds with the stub job at `run: true` and does not with it at `run: false`, both `needed job results:` lines recorded with versions.
-- [ ] 3.3 GitHub `Required` green at the PR head; `task verify` and `ateam doctor --check` green.
+- [x] 3.2 Gitea run per D2. Accept: `Required` succeeds with the stub job at `run: true` and does not with it at `run: false`, both `needed job results:` lines recorded with versions. Done: 2026-12-08, throwaway local Gitea 28.4.0 (`gitea/gitea:latest`) + act_runner v0.6.1, job image `ghcr.io/catthehacker/ubuntu:act-24.04` @ ec71379920ae, push runs of `.gitea/workflows/ci.yml` at 0f392cb with `verify`'s steps stubbed. Run 1 (`run: true`): `needed job results: verify=success`, Required success. Run 2 (`run: false`): `verify=failure`, `required check did not succeed: verify=failure`, Required failure. Run 3 (an `adoption` stub added to `needs`, as #734 will): `verify=success adoption=success`, Required success. Control run 4 (the `join(needs.*.result, ' ')` step): `needed job results: <none>`, `no needed jobs reported`, Required failure, reproducing #735. Containers, network and scratch repo removed.
+- [ ] 3.3 GitHub `Required` green at the PR head; `task verify` and `ateam doctor --check` green. Partial: local `task verify` (exit 0) and `ateam doctor --check` (no violations) green at 0f392cb; GitHub CI waits for ready after #734 merges.
 
 ## 4. Close
 
