@@ -27,4 +27,4 @@
 
 ## 5. Close
 
-- [ ] 5.1 After the approving review record: apply the spec delta to `openspec/specs/test-attribution/spec.md`, archive this change in a document-only commit, and arm auto-merge when the coordinator says so.
+- [x] 5.1 After the approving review record (review-pr-730, codex (gpt-6-astra, medium), APPROVE at dd711c2, round 3): apply the spec delta to `openspec/specs/test-attribution/spec.md`, archive this change in a document-only commit, and arm auto-merge when the coordinator says so.
