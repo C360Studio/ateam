@@ -12,7 +12,10 @@
 - [x] 2.4 Recipe runs: plain JS, TS and SvelteKit projects created in a temp folder, `ateam init`, the D7 `verify`, on Node 22 and 24. Accept: commands, versions and exit codes recorded here.
 - [x] 2.5 Generated text: `internal/bootstrap/templates.go:177,287` and `docs/adoption.md:3,20` name the JS/TS/Svelte section beside the Rust pointer; spec delta applied wording checked; `task verify` and `ateam doctor --check` green.
 
-## Evidence
+## 2a. Review round 1 (REQUEST CHANGES, codex (gpt-6-astra, medium) at 9000c52)
+
+- [x] 2a.1 P2: the recipe's step 4 said "stop here" on an `invalid` mutant before step 6's restore, leaving the mutant in the tree (premise `docs/adoption.md:110-112` at 9000c52). Fix: step 4 skips step 5 and goes to step 6; step 6 runs for every outcome, checks the checksum and reruns the baseline; step 2 now checks the baseline's check and test exits and stops before mutating when either fails (`inconclusive`); a failed restore is copied again and reported `inconclusive`. Accept: followed literally on `ui/src/lib/modal.ts` with `returnFocus(opener, 42)`: step 1 sha256 `d8301167…c505`; step 2 check 0, test 0; step 4 check 1 (`invalid`), step 5 skipped; step 6 checksum matched, rerun check 0, test 0; tree clean.
+
 
 Recipe runs (task 2.4), 2026-12-08, `ateam` built from this branch at a9e32ab, Task 3.53.1. Projects created in a temp folder, each a git repository with one `openspec/specs/demo/spec.md` and the `docs/adoption.md` `Taskfile.yml`, committed, then `ateam init` (no `--force`):
 

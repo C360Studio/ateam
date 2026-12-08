@@ -105,11 +105,11 @@ tasks:
 **Mutation evidence: copy, check, test, restore.** `ateam mutate` stays Go-only. For a `.js`, `.ts` or `.svelte` file, use the protocol's non-Go procedure, run from the package directory:
 
 1. `cp src/lib/modal.ts "${TMPDIR:-/tmp}/modal.ts.bak" && shasum -a 256 src/lib/modal.ts`
-2. Baseline: `npx vitest run src/lib/modal.test.ts` passes.
+2. Baseline: `npm run check` and `npx vitest run src/lib/modal.test.ts` both exit 0. If either fails, the outcome is `inconclusive`: do not mutate.
 3. Write the wrong behaviour into the file, one change, and state the assertion that should catch it.
-4. `npm run check`. If it fails, the outcome is `invalid`: stop here. Vitest strips types without checking them, so a mutant that only breaks the types can still fail a test, and that failure is not a detection. A build failure is `invalid` too.
+4. `npm run check`. If it fails, the outcome is `invalid`: skip step 5 and go to step 6. Vitest strips types without checking them, so a mutant that only breaks the types can still fail a test, and that failure is not a detection. A build failure is `invalid` too.
 5. `npx vitest run src/lib/modal.test.ts`. The named assertion fails: `detection`. Every test passes: `survivor`. The file fails to load or no test reaches the change: `invalid`. A timeout or an unrelated failure: `inconclusive`.
-6. `cp "${TMPDIR:-/tmp}/modal.ts.bak" src/lib/modal.ts`, check that `shasum -a 256` prints the step 1 value, and rerun the test: it passes.
+6. Always, whatever the outcome: `cp "${TMPDIR:-/tmp}/modal.ts.bak" src/lib/modal.ts`, check that `shasum -a 256 src/lib/modal.ts` prints the step 1 value, and rerun step 2: both commands exit 0. A different checksum or a failing rerun means the file is not restored: copy the backup again before doing anything else, and report the run `inconclusive`.
 
 Never undo a mutant with `git checkout`, `git restore`, `git stash` or `git reset`. Worked runs on ATeam's own `ui/` (Node 22.23.2): `el.dataset.focusKey === key` turned to `!==` in `modal.ts` failed `focuses the keyed replacement…` (`detection`); `{:else if status === 'unavailable'}` turned to `'unconfigured'` in `ModelRoutingPanel.svelte` failed `treats absent metadata as unavailable…` through `svelte/server` rendering (`detection`); `returnFocus(opener, 42)` failed `npm run check` with "Argument of type 'number' is not assignable", so it is `invalid`, although Vitest alone failed the same test.
 
