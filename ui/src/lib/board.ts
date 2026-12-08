@@ -865,3 +865,14 @@ export function relativeAge(ts: string | undefined, now: number = Date.now()): s
 	if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
 	return `${Math.floor(s / 86400)}d ago`;
 }
+
+// leaseCheckNote says what the lease state rests on (#273, PR #747 review). Only the classifications that reached
+// a process check on the board's host (live, "pid exited", "pid alive past ttl") claim one; a lease recorded
+// elsewhere names that place, and an unreadable, incomplete or PID-less lease says the process was not checked.
+export function leaseCheckNote(lease: SessionLease, place?: string): string {
+	if (place) return `recorded on ${place}, so its process cannot be checked here`;
+	if (lease.state === 'live' && !lease.reason) return "process found alive on the board's host";
+	if (lease.reason === 'pid exited') return "process found exited on the board's host";
+	if (lease.reason === 'pid alive past ttl') return "process found alive on the board's host, past the lease TTL";
+	return `process not checked: ${lease.reason || 'no reason given'}`;
+}

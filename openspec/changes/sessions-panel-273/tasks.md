@@ -16,6 +16,11 @@
 - [x] 3.3 Spec delta: the new Requirement in `specs/harness/spec.md`; every new test cites it. Accept: `task test:spec` and `task spec:check` green.
 - [x] 3.4 Mutation evidence (protocol § 3): drop the stale flag in 2.1 (`task mutate:check`), and render handoff text outside the region in 3.2 (`cp` + SHA-256). Accept: each reported as `detection`/`survivor`/`invalid`/`inconclusive`. Done: four `detection`s (stale reasons dropped; `currentPath` not passed to `PruneVerdict`; handoff goal rendered in the facts section; handoff addresses fed to `extractPRRef`); records in PR #747.
 
+## 5. Review round 1 (REQUEST CHANGES, PR #747 comment 7533631552)
+
+- [x] 5.1 Project sessions before `BuildPickupSummary` prunes stale handoffs, and read each linked worktree's own slots without the selected cache's duplicate suppression, keeping the newer copy of a key within one worktree (premises `internal/web/server.go:327-336`, `internal/state/sessions.go:96`, `state.go:3726-3765`). Accept: `TestStateSessionsKeepEveryWorktreesHandoffs` over `/api/state` (stale selected attached handoff with its reason; older selected vs newer linked copy of a shared slot; two detached worktrees each holding `codex@HEAD`); overlay mutants for the old call order and the old reader each `detection`.
+- [x] 5.2 `SessionFacts.svelte` reads an unreadable handoff cache as unavailable, never `no handoff recorded`, and claims a process check only for live, `pid exited` and `pid alive past ttl` (premises `ui/src/lib/SessionFacts.svelte:21-24,50-51`, `internal/state/writerstatus.go:34-70`). Accept: render cases for unreadable cache and lease, incomplete lease, no PID, local live/exited/past-TTL-live, remote fresh/expired; `cp` + SHA-256 mutants for each old wording `detection`.
+
 ## 4. Close
 
 - [x] 4.1 `task verify` green; HAAG E5/R5 re-check noted in the PR. Done: verify, doctor --check and ui:e2e green; E5/R5 re-check in the PR #747 description.

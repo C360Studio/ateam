@@ -324,7 +324,10 @@ func (s *Server) buildDashboard(ctx context.Context) (*DashboardPayload, error) 
 		return nil, err
 	}
 	tasks, _ := taskrunner.ListTargets(ctx, root)
-	// BuildPickupSummary reconciles worktrees and drops stale handoffs first, so Sessions reads the same state.
+	// Sessions must see stale handoffs, which BuildPickupSummary deletes from st for its own display, so
+	// project them from the reconciled state first (PR #747 review).
+	st.ReconcileWorktrees()
+	sessions := state.WorktreeSessions(st, root)
 	pickup := state.BuildPickupSummary(st)
 	return &DashboardPayload{
 		ModelRouting: readModelRouting(root),
@@ -333,7 +336,7 @@ func (s *Server) buildDashboard(ctx context.Context) (*DashboardPayload, error) 
 		Tasks:        tasks,
 		Repos:        s.repoEntries(),
 		ActiveRepo:   root,
-		Sessions:     state.WorktreeSessions(st, root),
+		Sessions:     sessions,
 	}, nil
 }
 

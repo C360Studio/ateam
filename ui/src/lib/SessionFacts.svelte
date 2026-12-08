@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { relativeAge, type SessionHandoff, type WorktreeSession } from './board';
+	import { leaseCheckNote, relativeAge, type SessionHandoff, type WorktreeSession } from './board';
 
 	let {
 		session,
@@ -17,12 +17,10 @@
 				none recorded in this worktree
 			{:else}
 				<span class="state {lease.state}">{lease.state}{lease.reason ? ` (${lease.reason})` : ''}</span>
-				· {lease.agent || 'unknown agent'} · pid {lease.pid ?? 'unknown'} · last seen {relativeAge(lease.last_seen, now)}
-				{#if session.lease_place}
-					· recorded on {session.lease_place}, so its process cannot be checked here
-				{:else}
-					· process checked on the board's host
+				{#if lease.agent || lease.last_seen}
+					· {lease.agent || 'unknown agent'} · pid {lease.pid || 'not recorded'} · last seen {relativeAge(lease.last_seen, now)}
 				{/if}
+				· {leaseCheckNote(lease, session.lease_place)}
 			{/if}
 		</p>
 		<p>
@@ -39,16 +37,18 @@
 				Run there for the authoritative answer: <code>{session.prune.command}</code>
 			</p>
 		{/if}
-		{#if session.handoff_error}
-			<p class="warn" role="alert">{session.handoff_error}</p>
-		{/if}
 	</section>
 {/if}
 
 <section class="agent-text" aria-label="Agent-written handoff">
 	<h3>Agent-written <span class="muted">(handoff text, not checked by ateam)</span></h3>
+	{#if session?.handoff_error}
+		<p class="warn" role="alert">
+			Handoffs unavailable: {session.handoff_error}{handoffs.length > 0 ? '; showing only the selected checkout\'s copies' : ''}
+		</p>
+	{/if}
 	{#if handoffs.length === 0}
-		<p class="muted">no handoff recorded</p>
+		{#if !session?.handoff_error}<p class="muted">no handoff recorded</p>{/if}
 	{:else}
 		{#each handoffs as h (h.key)}
 			<article>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import SessionFacts from './SessionFacts.svelte';
-import { buildOpsItems, relativeAge, type DashboardPayload, type OpsItem, type WorktreeSession } from './board';
+import { buildOpsItems, leaseCheckNote, relativeAge, type DashboardPayload, type OpsItem, type WorktreeSession } from './board';
 
 const now = Date.parse('2026-12-08T12:00:00Z');
 const agentGoal = 'Fixed it, see PR #77 merged and green';
@@ -95,7 +95,7 @@ describe('session facts on Current Ops', () => {
 		expect(live).toContain('live');
 		expect(live).toContain('pid 4242');
 		expect(live).toContain('last seen 2m ago');
-		expect(live).toContain("process checked on the board's host");
+		expect(live).toContain("process found alive on the board's host");
 
 		const stale = html('/r/stale');
 		expect(stale).toContain('stale (past ttl)');
@@ -137,5 +137,57 @@ describe('session facts on Current Ops', () => {
 		expect(relativeAge('2026-12-08T12:05:00Z', now)).toBe('0s ago');
 		expect(relativeAge(undefined, now)).toBe('unknown age');
 		expect(relativeAge('not a time', now)).toBe('unknown age');
+	});
+
+	// spec: harness / Read-only session facts per worktree on the board
+	it.each([
+		// [case, lease, place, expected note, process-check claim allowed]
+		['unreadable lease', { state: 'unknown', reason: 'lease unreadable' }, undefined, 'process not checked: lease unreadable', false],
+		['incomplete lease', { state: 'unknown', reason: 'lease incomplete', pid: 7 }, undefined, 'process not checked: lease incomplete', false],
+		['no pid recorded', { state: 'unknown', reason: 'no pid recorded', agent: 'claude', last_seen: '2026-12-08T11:59:00Z' }, undefined, 'process not checked: no pid recorded', false],
+		['local live', { state: 'live', reason: '', agent: 'claude', pid: 9, last_seen: '2026-12-08T11:59:00Z' }, undefined, "process found alive on the board's host", true],
+		['local exited', { state: 'stale', reason: 'pid exited', agent: 'claude', pid: 9, last_seen: '2026-12-08T11:59:00Z' }, undefined, "process found exited on the board's host", true],
+		['local alive past ttl', { state: 'unknown', reason: 'pid alive past ttl', agent: 'claude', pid: 9, last_seen: '2026-12-08T09:00:00Z' }, undefined, "process found alive on the board's host, past the lease TTL", true],
+		['remote fresh', { state: 'unknown', reason: 'other host', agent: 'codex', pid: 9, last_seen: '2026-12-08T11:59:00Z' }, 'other host', 'recorded on other host, so its process cannot be checked here', false],
+		['remote expired', { state: 'stale', reason: 'past ttl', agent: 'codex', pid: 9, last_seen: '2026-12-08T09:00:00Z' }, 'other pid namespace', 'recorded on other pid namespace, so its process cannot be checked here', false]
+	] as const)('lease note for %s claims a process check only when one ran', (_name, lease, place, note, checked) => {
+		expect(leaseCheckNote(lease, place)).toBe(note);
+		const session: WorktreeSession = {
+			path: '/r/x',
+			branch: 'claude/x',
+			lease: { ...lease },
+			lease_place: place,
+			pr_status: 'no PR',
+			prune: { owner: 'claude', candidate: false, reason: 'no PR', checkout: '/r' }
+		};
+		const html = render(SessionFacts, { props: { session, handoffs: [], now } }).body;
+		expect(html).toContain(note);
+		expect(html.includes("on the board's host")).toBe(checked);
+		expect(html).not.toContain('process checked');
+		if (lease.state === 'unknown' && lease.reason === 'lease unreadable') {
+			// No lease fields were read, so none are shown.
+			expect(html).not.toContain('last seen');
+			expect(html).not.toContain('pid ');
+		}
+	});
+
+	// spec: harness / Read-only session facts per worktree on the board
+	it('an unreadable handoff cache reads as unavailable, never as no handoff', () => {
+		const session: WorktreeSession = {
+			path: '/r/x',
+			branch: 'claude/x',
+			lease: { state: 'none', reason: '' },
+			handoff_error: 'handoff cache unreadable: unexpected end of JSON input',
+			pr_status: 'no PR',
+			prune: { owner: 'claude', candidate: false, reason: 'handoff cache unreadable: unexpected end of JSON input', checkout: '/r' }
+		};
+		const html = render(SessionFacts, { props: { session, handoffs: [], now } }).body;
+		expect(html).toContain('Handoffs unavailable: handoff cache unreadable: unexpected end of JSON input');
+		expect(html).not.toContain('no handoff recorded');
+		const withCopy = render(SessionFacts, {
+			props: { session, handoffs: [{ ...handoffBase, key: 'claude@claude/x', branch: 'claude/x', goal: 'selected copy', updated_at: '2026-12-08T11:00:00Z' }], now }
+		}).body;
+		expect(withCopy).toContain("showing only the selected checkout's copies");
+		expect(withCopy).toContain('selected copy');
 	});
 });

@@ -77,29 +77,47 @@ func worktreeOwner(wt Worktree) string {
 	return ""
 }
 
-// sessionHandoffs returns the slots recorded for wt's branch, from st and from wt's own cache, sorted by key.
+// sessionHandoffs returns the slots recorded for wt, sorted by key. The selected checkout's slots come from st;
+// a linked worktree's come from its own cache, read without st's slots so a key both hold is not suppressed.
+// Within one worktree, a key held by both sources keeps the newer copy. A slot key such as "codex@HEAD" names
+// a slot inside one checkout's cache, never the same handoff across two detached worktrees.
 func (st *State) sessionHandoffs(wt Worktree, currentPath string) ([]SessionHandoff, string) {
 	branch := strings.TrimSpace(wt.Branch)
 	detached := branch == "" || branch == "HEAD" || branch == "detached"
+	selected := samePath(wt.Path, currentPath)
 	slots := map[string]*Handoff{}
-	// st holds the selected checkout's slots; a detached checkout records its handoffs on "HEAD", so only the
-	// selected checkout's own detached slots belong to it.
+	keep := func(key string, h *Handoff) {
+		if h == nil {
+			return
+		}
+		if old := slots[key]; old == nil || h.UpdatedAt.After(old.UpdatedAt) {
+			slots[key] = h
+		}
+	}
+	// A detached checkout records its handoffs on "HEAD", so only the selected checkout's own detached slots
+	// in st belong to it.
 	for key, h := range st.Handoffs {
 		if h == nil {
 			continue
 		}
 		hb := strings.TrimSpace(h.Branch)
-		if (!detached && hb == branch) || (detached && (hb == "" || hb == "HEAD") && samePath(wt.Path, currentPath)) {
-			slots[key] = h
+		if (!detached && hb == branch) || (detached && selected && (hb == "" || hb == "HEAD")) {
+			keep(key, h)
 		}
 	}
-	own, err := readWorktreeHandoffSlots(st, wt)
 	errText := ""
-	if err != nil {
-		errText = "handoff cache unreadable: " + err.Error()
-	}
-	for key, h := range own {
-		slots[key] = h
+	if !selected {
+		read := wt
+		if detached {
+			read.Branch = ""
+		}
+		own, err := readWorktreeHandoffSlots(&State{Git: st.Git}, read)
+		if err != nil {
+			errText = "handoff cache unreadable: " + err.Error()
+		}
+		for key, h := range own {
+			keep(key, h)
+		}
 	}
 	keys := make([]string, 0, len(slots))
 	for key := range slots {
