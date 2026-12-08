@@ -22,6 +22,7 @@
 	let movingCards = $state<string[]>([]);
 	const cardMover = createCardMover((ids) => (movingCards = ids));
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
+	import UsagePanel from '$lib/UsagePanel.svelte';
 	import SessionFacts from '$lib/SessionFacts.svelte';
 	import { openModal } from '$lib/modal';
 	import {
@@ -456,6 +457,7 @@
 
 	{#if payload}
 		<ModelRoutingPanel routing={payload.model_routing} />
+		<UsagePanel headers={() => authHeaders()} />
 		<section class="strip" aria-label="Current Ops: Active worktrees, claims, and session context">
 			<div class="strip-card">
 				<div class="strip-header">

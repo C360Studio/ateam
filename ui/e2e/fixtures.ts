@@ -12,10 +12,13 @@ const stopTimeoutMs = 5_000;
 
 // A server environment with nothing inherited but PATH: a developer's GITEA_URL, GH_TOKEN or ATEAM_* would
 // otherwise point the test server at a live forge or change its auth (#352 E1). HOME is the temp directory so
-// git reads no user config.
+// git reads no user config. The board's usage panel makes every journey call /api/usage (#744 D6), so the fake agy
+// comes first on PATH and Codex reads a recorded log: no journey runs the real agy or reads real Codex history.
+const usageFixture = path.join(here, 'usage');
 function serverEnv(home: string): NodeJS.ProcessEnv {
 	return {
-		PATH: process.env.PATH ?? '',
+		PATH: [path.join(usageFixture, 'bin'), process.env.PATH ?? ''].join(path.delimiter),
+		CODEX_HOME: path.join(usageFixture, 'codex'),
 		HOME: home,
 		GIT_CONFIG_NOSYSTEM: '1',
 		GIT_AUTHOR_NAME: 'e2e',
