@@ -1,5 +1,6 @@
 # Proposal: outside-design-read-639
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:10d255b25c66
 
 ## Track
 
