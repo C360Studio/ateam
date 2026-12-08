@@ -8,6 +8,16 @@ When agents run in terminals of the [herdr](https://herdr.dev) app (herdr-core, 
 
 The herdr CLI (the terminal multiplexer, 0.9.5) is a second host, `herdr-cli` (#558). Each of its panes sets `HERDR_ENV=1` and `HERDR_PANE_ID`. The writer lease records the pane as `herdr_pane_id`, and the different-writer warning names it; `ateam review request` detects `herdr-cli` from the two variables and takes the pane as `return_to`; and the reviewer's notify reaches it with `herdr agent prompt`. herdr keeps the outer `HC_TERMINAL_ID` in its panes, so a pane inside an app terminal carries both ids, and the innermost wins: the host is `herdr-cli`, pickup names the pane, and inside a pane only the pane decides whose lease it is. An app terminal never claims a lease a pane recorded, so two panes in one terminal never release or hide each other's lease. If the app's terminals ever inherit `HERDR_*` (not observed), set `ATEAM_HOST=herdr`. To check a download, compare `shasum -a 256 herdr-macos-x86_64` (or your platform's asset) with the `sha256` entry for your platform in `https://herdr.dev/latest.json`, which `install.sh` checks for you, or with the digest `gh release view v0.9.5 -R herdrdev/herdr --json assets` shows. Both come from the publisher: they prove the bytes arrived intact, not who built them; herdr publishes no signature.
 
+A coordinator (the `coordinate` skill's Host Capacity check) caps the developer, judge and reviewer terminals it starts, counted from one `hc ls --json` snapshot, and holds launches while free disk is under a floor (#656). Each limit defaults from the machine and has a per-machine override, used only when it is a whole number of at least 1; it is never a committed setting:
+
+| Variable | Limit | Default |
+| --- | --- | --- |
+| `ATEAM_MAX_SESSIONS` | live developer, judge and reviewer terminals together | CPU cores (`getconf _NPROCESSORS_ONLN`) |
+| `ATEAM_MAX_REVIEWERS` | live reviewer terminals | cores ÷ 4, rounded down, at least 1 |
+| `ATEAM_MIN_FREE_GIB` | free GiB on the repository's filesystem (`df -Pk`) | 10, a heuristic: one `task verify`'s build-cache growth is unmeasured |
+
+Set them in the coordinator's own environment (`hc run … env ATEAM_MAX_SESSIONS=6 claude …`), since `hc run` does not pass on the caller's. Only the coordinator's skill reads them; no ateam command does. The coordinator closes a judge or reviewer terminal once it is finished, keeps a reviewer whose requested changes await fixes, closes a developer only after its `closed` handoff, and names a held launch or a capacity deadlock in its owner message.
+
 An interactive Antigravity (`agy`) session in an hc terminal runs its commands in agy's macOS sandbox, which denies `hc` and its socket, `gh`'s config (`~/.config/gh`) and `~/.codex` (so `ateam doctor` reports codex hook trust as not checked): run those outside the sandbox or approve them when agy asks (#539). Before its first turn, agy asks whether to trust a checkout it has not seen, and it may stop again to approve its first command; hc shows either as `blocked, turn 0`, so `hc read <terminal>` before treating the session as stuck.
 
 ## T3 Code hosts

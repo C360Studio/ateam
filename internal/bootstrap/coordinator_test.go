@@ -194,7 +194,7 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"When a developer hands off at ready-for-review, first read the required checks at the PR head (`gh pr checks <pr> --required`, which exits 8 while a check is pending, not failed;",
-			"has not reported yet (the command lists only checks that have reported), message the developer run with that check and its state instead of requesting review. Otherwise run `ateam review request --return-to <your id> <pr>`",
+			"has not reported yet (the command lists only checks that have reported), message the developer run with that check and its state instead of requesting review. Otherwise, once Host Capacity admits a reviewer (a retained reviewer's `--reviewer-session` round needs no new slot), run `ateam review request --return-to <your id> <pr>`",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
@@ -600,5 +600,66 @@ func TestInitShipsNamedMilestoneRoute(t *testing.T) {
 	}
 	if v := CheckParity(dir); len(v) != 0 {
 		t.Fatalf("parity violations: %v", v)
+	}
+}
+
+// spec: harness / Coordinator host capacity
+func TestInitShipsHostCapacityCheck(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the judge-approved proposal host-capacity-656 (D1 to D5):
+	// one snapshot, validated per-machine limits, helpers closed first, a slot
+	// kept for a judge or reviewer, a REQUEST CHANGES reviewer kept for the
+	// same-session round, held launches named, and the all-developers-waiting
+	// capacity deadlock named instead of retried.
+	for rel, want := range map[string][]string{
+		".agents/skills/coordinate/SKILL.md": {
+			"use it only when it is digits only and at least 1; otherwise use its default.",
+			"Sessions: `ATEAM_MAX_SESSIONS`, else the core count `getconf _NPROCESSORS_ONLN` prints.",
+			"Reviewers: `ATEAM_MAX_REVIEWERS`, else that core count divided by 4, rounded down, at least 1.",
+			"Free-disk floor in GiB: `ATEAM_MIN_FREE_GIB`, else 10, a starting heuristic, not a measured safe margin.",
+			"run `hc ls --json` once per check and keep only entries whose `parent` is you",
+			// Review round 1: hc 0.1.23's JSON has no labels, so classify by name.
+			"tell them apart by `name`, since its JSON carries no labels: developers start `dev-`, judges `judge-` and reviewers `review-pr-`",
+			"`df -Pk <repository root>`",
+			"Close a reviewer under the same three conditions only once it is no longer needed: its latest record approves, its PR is closed or merged, or it declined further rounds.",
+			"Keep a reviewer whose `Verdict: REQUEST CHANGES` round awaits fixes: it counts toward both caps, and the next round goes to it through the `--reviewer-session` line (step 3), which starts no new session.",
+			"Close a developer run only once you have read its `closed` handoff, its wake-up has arrived and its `status` is `done`; never close any other developer run.",
+			"On `closed`, run `ateam state sync`, count the unit done and close its terminal as Host Capacity step 3 says;",
+			"First start the judges and reviewers that units already started wait on",
+			"Then start a developer only while live sessions plus one are under the session cap, so one slot stays free for a judge or reviewer.",
+			"A run you cannot start now is held, never dropped, and you never stop a running session to make room.",
+			"because every live session is a developer waiting on a judge, a reviewer or the owner, or a session cap below 2",
+			"stop retrying that launch until the owner answers or a session ends.",
+			"For the issue `next` names, once Host Capacity admits a developer, start",
+			"once Host Capacity admits a reviewer (a retained reviewer's `--reviewer-session` round needs no new slot), run `ateam review request",
+			"once Host Capacity admits it, start the judge",
+			"every held launch with the limit it met, and any capacity deadlock with the actions that clear it.",
+		},
+		".agents/contracts/coordinator.md": {
+			"Before every launch, run the skill's Host Capacity check",
+			"never stop a running session or close a developer run before its `closed` handoff.",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range want {
+			if !strings.Contains(string(data), s) {
+				t.Errorf("shipped %s lacks %q", rel, s)
+			}
+		}
+	}
+	// The JSON hc ls prints carries no labels, so a snapshot classified by
+	// role label counts nothing (review round 1 on PR #711).
+	skill, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "coordinate", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(skill), "developers carry the label `role=developer`") {
+		t.Error("shipped coordinate skill still classifies the hc ls --json snapshot by role label")
 	}
 }
