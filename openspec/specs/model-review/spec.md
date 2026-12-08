@@ -551,7 +551,7 @@ Every `ateam review notify` command that `ateam review request` hands a reviewer
 
 #### Scenario: Shipped manifests
 
-- **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/herdr.toml`, `.agents/hosts/herdr-cli.toml`, or `.agents/hosts/t3code.toml` expands `[launch] tool`
+- **WHEN** `.agents/hosts/enjoy.toml`, `.agents/hosts/herdr.toml`, or `.agents/hosts/herdr-cli.toml` expands `[launch] tool`
 - **THEN** the text holds the expanded `{notify}` and no bare `ateam review notify`
 - **AND** herdr's finish line passes the reviewer's hc terminal name, `review-pr-<pr>-` followed by the launch's unix seconds, as `--from`
 - **AND** herdr's launch is one `hc run --bg` call that carries the prompt and wraps the agent CLI in `env ATEAM_ROLE=review`, and its notify command is `hc send {return_to}`
