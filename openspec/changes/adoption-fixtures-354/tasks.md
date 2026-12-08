@@ -13,7 +13,7 @@
 ## 3. CI
 
 - [x] 3.1 Both `ci.yml` per F3 (gate files; premise `.github/workflows/ci.yml:26-94`, `.gitea/workflows/ci.yml:26-100`); `internal/bootstrap/mergecheck_test.go:977,1289-1360` learn `adoption`. Accept: `TestCIWorkflowPinned` and its sensitivity cases pass, including one that drops `adoption` from `required.needs`. Done: both workflows; `requiredNeeds`/`ciJobNames` learn `adoption`, three new sensitivity cases; dropping `adoption` from `requiredNeeds` or `ciJobNames` fails them (`detection` ×2, cp + SHA-256).
-- [ ] 3.2 GitHub run at the head: `Verify`, `Adoption` and `Required` pass; a pushed-then-reverted broken board journey fails `Verify` with its trace uploaded (run ids recorded).
+- [x] 3.2 GitHub run at the head: `Verify`, `Adoption` and `Required` pass; a pushed-then-reverted broken board journey fails `Verify` with its trace uploaded (run ids recorded). Done: run 48148460676 at 401e8f6 green (Verify 3m29s, Adoption 2m55s); run 48149226222 at bd7a8aa (Reload state handler made a no-op) failed Verify on that journey with `playwright-board` uploaded (`detection`), reverted in e1cdd33.
 - [x] 3.3 Gitea run per F4, or the unproved record and its issue. Done: local Gitea 28.4.0 + act_runner v0.6.1: WIP run skipped under `(draft, skipped)` names; `Adoption` passed; board journeys passed; `Required` fails at main too (#735); Go tests fail on that runner at main too (#736).
 
 ## 4. Docs
@@ -22,5 +22,5 @@
 
 ## 5. Close
 
-- [ ] 5.1 PR records Node, npm, Chromium, Gitea and runner versions, run ids, the benchmark criterion as not applicable, and remaining limits; `task verify` green.
+- [x] 5.1 PR records Node, npm, Chromium, Gitea and runner versions, run ids, the benchmark criterion as not applicable, and remaining limits; `task verify` green. Done: PR #734 description; `task verify` green locally at 8d55e99 and in CI.
 - [ ] 5.2 After the approving review record, archive this change in a document-only commit and hand off `holding`; gate-file approval asked last at the live head.
