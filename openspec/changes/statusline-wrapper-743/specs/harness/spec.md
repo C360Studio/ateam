@@ -6,26 +6,29 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 
 #### Scenario: Install and uninstall round trip
 
-- **WHEN** a user runs `ateam statusline install` and then `ateam statusline uninstall` on a settings file with or without a `statusLine`
-- **THEN** the file after uninstall is byte-identical to the file before install, and installing twice equals installing once
+- **WHEN** a user runs `ateam statusline install` and then `ateam statusline uninstall` on a missing settings file, or one with or without a `statusLine`, including an escaped command literal or a symlinked file
+- **THEN** the settings are byte-identical to before install (a file install created is removed), a symlink stays a symlink, and installing twice equals installing once
+- **AND** one embedded state carries the original command literal and whether the file and `statusLine` existed, and both running and restoring read it
 - **AND** `ateam init`, `ateam doctor` and an upgrade never write the `statusLine` setting
+
+#### Scenario: Uninstall refuses a changed status line
+
+- **WHEN** any member of the installed `statusLine` differs from what install wrote, or the file changes between ateam reading it and replacing it
+- **THEN** `ateam statusline uninstall` exits non-zero with the reason and writes nothing
+- **AND** edits to other settings made after install are kept by a successful uninstall
 
 #### Scenario: Wrapper passes the user's status line through
 
 - **WHEN** Claude Code runs the wrapper with a session payload on stdin
-- **THEN** the wrapper's stdout and exit status equal those of the user's command run with the same stdin, also when the payload is invalid or the cache cannot be written
-- **AND** with no user command the wrapper prints nothing and exits 0
+- **THEN** the user's command runs with the host's own shell invocation, working directory, environment and exact stdin bytes, and the wrapper's stdout, stderr, exit status and signal termination equal the command's, also when the payload is invalid or oversized or the cache cannot be written
+- **AND** a cancellation of the wrapper reaches the command's process group, caching never delays completion, and with no user command the wrapper prints nothing and exits 0
 
 #### Scenario: Readings from several sessions
 
-- **WHEN** sessions report `rate_limits` windows in any order
-- **THEN** for each window the cache keeps the figure with the later `resets_at`, or with equal `resets_at` the higher `used_percentage`, with the time it was first seen
-- **AND** a session repeating an older figure changes neither the kept figure nor its time
-
-#### Scenario: Uninstall refuses a changed status line
-
-- **WHEN** the `statusLine` command is not a wrapper ateam wrote
-- **THEN** `ateam statusline uninstall` exits non-zero, names the current command and leaves the file unchanged
+- **WHEN** sessions report `rate_limits` windows in any order, including concurrently
+- **THEN** the cache's read, merge and write are serialized by a platform lock and replaced atomically, and for each window the cache keeps the figure with the later `resets_at`, or with equal `resets_at` the higher `used_percentage`, with the time it was first seen
+- **AND** a session repeating an older figure changes neither the kept figure nor its time, and a cache lock not obtained within 100 ms skips caching
+- **AND** each session's latest `context_window` snapshot is kept as reported, nulls included, for seven days, and is not presented as cumulative usage
 
 ## MODIFIED Requirements
 
