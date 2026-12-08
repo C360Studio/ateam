@@ -235,9 +235,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			spec.Rereview = rereview(ctx, root, &spec, policy, manifest, *reviewerSession, notify, *dryRun, run)
 		}
 		if spec.Rereview == "same-session" {
-			if rec := cachedRecord(ctx, root, pr); rec != nil && !*dryRun && spec.Launch != review.LaunchManual {
-				recordRequest(ctx, root, spec, review.Run{Provider: rec.Agent, Model: rec.Model, Effort: rec.Effort}, *reviewerSession)
-			}
+			recordRequest(ctx, root, spec, previousReviewer(ctx, root, pr), *reviewerSession, *dryRun)
 			return encodeSpec(out, spec)
 		}
 	}
@@ -269,12 +267,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			}
 			spec.Launch = "executed"
 		}
-		if !*dryRun {
-			if chooseErr != nil {
-				reviewer = review.Run{}
-			}
-			recordRequest(ctx, root, spec, reviewer, "")
-		}
+		recordRequest(ctx, root, spec, namedReviewer(reviewer, chooseErr), "", *dryRun)
 	}
 	return encodeSpec(out, spec)
 }
@@ -282,13 +275,33 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 // recordRequest keeps a request handed to a host in this checkout's cache, so pickup lists it after this session
 // exits (#327). A failed write only warns: the reviewer has started or its launch text is printed, and an exit 1
 // would make the agent request again and start a second reviewer.
-func recordRequest(ctx context.Context, root string, spec launchSpec, reviewer review.Run, reviewerSession string) {
+// A dry run or a manual launch handed nothing to a host, so it records nothing.
+func recordRequest(ctx context.Context, root string, spec launchSpec, reviewer review.Run, reviewerSession string, dryRun bool) {
+	if dryRun || spec.Launch == review.LaunchManual {
+		return
+	}
 	r := state.ReviewRequest{Forge: requestForge(ctx, root), PR: spec.PR, SHA: spec.HeadSHA, Agent: reviewer.Provider, Model: reviewer.Model,
 		Effort: reviewer.Effort, Host: spec.Host, ReturnTo: spec.ReturnTo, Requester: requesterBranch(ctx, root),
 		ReviewerSession: reviewerSession, Launch: spec.Launch, At: time.Now().UTC()}
 	if _, err := state.Update(root, func(st *state.State) error { st.RecordReviewRequest(r); return nil }); err != nil {
 		fmt.Fprintf(os.Stderr, "ateam review: request launched but not recorded: %v\n", err)
 	}
+}
+
+// previousReviewer is the run of the cached record a same-session re-review goes back to.
+func previousReviewer(ctx context.Context, root string, pr int) review.Run {
+	if rec := cachedRecord(ctx, root, pr); rec != nil {
+		return review.Run{Provider: rec.Agent, Model: rec.Model, Effort: rec.Effort}
+	}
+	return review.Run{}
+}
+
+// namedReviewer is the chosen reviewer, or no run when none could be chosen.
+func namedReviewer(r review.Run, err error) review.Run {
+	if err != nil {
+		return review.Run{}
+	}
+	return r
 }
 
 // requesterBranch is the requesting checkout's branch, "detached" off any branch, or "" when git cannot say.
