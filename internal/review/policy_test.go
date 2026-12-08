@@ -291,7 +291,7 @@ func TestReviewRecordPolicy(t *testing.T) {
 
 // reviewer_checks parses; the pre-v0.5.0 name required_checks is an unknown field,
 // alone or beside reviewer_checks, and an empty array still counts as setting it (#347).
-// spec: openspec/specs/harness/spec.md#Requirement: Reviewer checks policy field
+// spec: harness / Reviewer checks policy field
 func TestReviewerChecksKey(t *testing.T) {
 	base := strings.Replace(string(mustJSON(t, testPolicy())), `"reviewer_checks":["test"],`, "", 1)
 	if strings.Contains(base, "checks") {
