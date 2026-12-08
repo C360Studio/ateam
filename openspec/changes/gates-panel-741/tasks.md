@@ -1,0 +1,25 @@
+# Tasks: gates-panel-741
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Server
+
+- [ ] 2.1 Add `GateFiles []string` and `GateFilesUnknown bool` to `WorktreeSession` per D3, reusing the merge-base diff of `touchedChanges` and reading the pattern from `scripts/gate-files.sh`'s `readonly gate=` line (premises `internal/state/sessions.go:11-24`, `internal/state/commitstatus.go:268-293`, `scripts/gate-files.sh:30`). Accept: Go test over a temp repo with a branch changing `Taskfile.yml`, one changing only docs, and a repo without the script, asserting literals.
+- [ ] 2.2 Add `GateApprovedSHA` to `BoardCard` from the newest unfenced `gate-change-approved: <sha>` line in `setPRComments`, kept on an unread sync like the review fields (premises `internal/state/forge.go:229-238`, `internal/state/state.go:606-612`). Accept: Go test with an older and a newer approval and a fenced one.
+- [ ] 2.3 Add `Rulings []Ruling` to `BoardCard` per D5 from PR comments and open issues' comments, keeping comment `url` and `createdAt` (premises `forge.go:300`, `forge.go:640-683`, `forge.go:719-754`; Gitea paths `forge.go:380-425`). Accept: Go test over GitHub and Gitea payloads with a ruling, a `Ruling:` line without `Question:`, and a fenced one.
+- [ ] 2.4 Add the shape sentence to `.agents/contracts/judge.md` (premise `judge.md:7`). Accept: `ateam doctor --check` green.
+
+## 3. Board
+
+- [ ] 3.1 `ownerGates` and `recentRulings` in `ui/src/lib/board.ts` per D1, D3, D4 (premises `board.ts:133-149`, `cmd/ateam/reviewlaunch.go:404`). Accept: Vitest fixture with one of each gate kind, a gate-file PR approved at an older head, one approved at the live head, a PR at two and at three rejections with and without a continue line, asserting rows against literals.
+- [ ] 3.2 `GatesPanel.svelte` between Current Ops and the tabs per D2, loading `/api/openspec` beside `/api/state`; agent text only in a labelled agent-written box; no button or form (premises `ui/src/routes/+page.svelte:382-389`, `+page.svelte:459-577`). Accept: Vitest render test for rows, the empty state, the gate-files-not-checked note and that the panel holds no button; `task ui:check` green.
+- [ ] 3.3 Playwright journey in `ui/e2e/board.spec.ts`: the built board shows the panel with a fixture gate and ruling and no write control. Accept: `task ui:e2e` green.
+- [ ] 3.4 Spec delta: the new Requirement in `specs/harness/spec.md`; every new test cites it. Accept: `task test:spec` and `task spec:check` green.
+- [ ] 3.5 Mutation evidence (protocol § 3): drop the live-head comparison in 2.2 or 3.1, and the `Question:` check in 2.3 (`task mutate:check`, `cp` + SHA-256 for TS). Accept: each reported as `detection`/`survivor`/`invalid`/`inconclusive`.
+
+## 4. Close
+
+- [ ] 4.1 `task verify`, `task ui:e2e` and `ateam doctor --check` green.
+- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
