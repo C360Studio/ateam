@@ -86,3 +86,35 @@ test('the new-card dialog works from the keyboard and returns focus to its opene
 	await expect(dialog).toBeHidden();
 	await expect(opener).toBeFocused();
 });
+
+// spec: harness / Read-only owner gates and judge rulings on the board
+test('the Gates panel lists a gate and a ruling from the served state and offers no write control', async ({ page }) => {
+	// The fixture repository has no forge, so the served state gains one labelled issue and one ruling on its way
+	// to the built board; everything else is the real server's answer.
+	await page.route('**/api/state', async (route) => {
+		const res = await route.fetch();
+		const body = await res.json();
+		body.state.cards = [
+			...(body.state.cards ?? []),
+			{ id: 'GH-30', number: 30, type: 'issue', title: 'Pick a cap', column: 'needs-decision', labels: ['status:needs-decision'], url: 'https://example.invalid/issues/30' },
+			{
+				id: 'GH-40',
+				number: 40,
+				type: 'issue',
+				title: 'ruled',
+				column: 'backlog',
+				url: 'https://example.invalid/issues/40',
+				rulings: [{ question: 'Keep the cap?', ruling: 'Yes.', url: 'https://example.invalid/issues/40#c1', at: '2026-12-08T11:00:00Z' }]
+			}
+		];
+		await route.fulfill({ response: res, json: body });
+	});
+	await page.goto('/');
+	const panel = page.getByRole('region', { name: 'Gates: what waits on the owner' });
+	await expect(panel.getByRole('heading', { name: 'Waiting on you (1)' })).toBeVisible();
+	await expect(panel.getByRole('link', { name: '#30' })).toHaveAttribute('href', 'https://example.invalid/issues/30');
+	await expect(panel.getByRole('link', { name: 'ruling' })).toHaveAttribute('href', 'https://example.invalid/issues/40#c1');
+	await expect(panel.getByLabel('Agent-written ruling')).toContainText('Keep the cap?');
+	await expect(panel.getByRole('button')).toHaveCount(0);
+	await expect(panel.getByRole('textbox')).toHaveCount(0);
+});
