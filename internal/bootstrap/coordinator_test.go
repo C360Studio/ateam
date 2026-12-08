@@ -150,12 +150,25 @@ func TestInitShipsRoundsContinueRule(t *testing.T) {
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
 		t.Fatalf("InitRepo: %v", err)
 	}
-	// Literals from the approved proposal's D2: who writes the continue line, and who never does.
+	// Literals from the approved proposal's D2: who writes the continue line, and who never does; and #639's outside
+	// design read, offered first and run by an architect that writes no record.
 	for rel, want := range map[string][]string{
-		".agents/contracts/coordinator.md": {"review records, `Approved-by:` or a `review-rounds-continue:` line;"},
-		".agents/contracts/judge.md":       {"end that comment with the line `review-rounds-continue: <n>` outside code fences"},
+		".agents/contracts/coordinator.md": {
+			"review records, `Approved-by:` or a `review-rounds-continue:` line;",
+			"offer three options, the first listed first: an outside design read, one more round",
+		},
+		".agents/contracts/judge.md": {
+			"end that comment with the line `review-rounds-continue: <n>` outside code fences",
+			"rule an outside design read instead: say so on a line starting `Ruling: outside design read`",
+		},
+		".agents/contracts/architect.md": {
+			"## Round-limit read",
+			"You are not a reviewer: write no `reviewed-by:` or `Verdict:` line",
+			"do the open findings share a mechanism; is that mechanism needed; and what is the simplest design that is never worse than the base branch",
+		},
 		".agents/skills/coordinate/SKILL.md": {
 			"`ateam review request` refuses the next round until the owner posts a `review-rounds-continue: <n>` line naming that count",
+			"offering an outside design read first, one more round second and follow-up issues third",
 			"never post the line yourself",
 			"which the judge's `review-rounds-continue: <n>` line allows",
 		},
@@ -622,13 +635,13 @@ func TestInitShipsHostCapacityCheck(t *testing.T) {
 			"Free-disk floor in GiB: `ATEAM_MIN_FREE_GIB`, else 10, a starting heuristic, not a measured safe margin.",
 			"run `hc ls --json` once per check and keep only entries whose `parent` is you",
 			// Review round 1: hc 0.1.23's JSON has no labels, so classify by name.
-			"tell them apart by `name`, since its JSON carries no labels: developers start `dev-`, judges `judge-` and reviewers `review-pr-`",
+			"tell them apart by `name`, since its JSON carries no labels: developers start `dev-`, judges `judge-`, architects `arch-` and reviewers `review-pr-`",
 			"`df -Pk <repository root>`",
 			"Close a reviewer under the same three conditions only once it is no longer needed: its latest record approves, its PR is closed or merged, or it declined further rounds.",
 			"Keep a reviewer whose `Verdict: REQUEST CHANGES` round awaits fixes: it counts toward both caps, and the next round goes to it through the `--reviewer-session` line (step 3), which starts no new session.",
 			"Close a developer run only once you have read its `closed` handoff, its wake-up has arrived and its `status` is `done`; never close any other developer run.",
 			"On `closed`, run `ateam state sync`, count the unit done and close its terminal as Host Capacity step 3 says;",
-			"First start the judges and reviewers that units already started wait on",
+			"First start the judges, architects and reviewers that units already started wait on",
 			"Then start a developer only while live sessions plus one are under the session cap, so one slot stays free for a judge or reviewer.",
 			"A run you cannot start now is held, never dropped, and you never stop a running session to make room.",
 			"because every live session is a developer waiting on a judge, a reviewer or the owner, or a session cap below 2",
