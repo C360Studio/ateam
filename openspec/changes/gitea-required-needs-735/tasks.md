@@ -1,0 +1,22 @@
+# Tasks: gitea-required-needs-735
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves `proposal.md` and `design.md`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Workflow and test
+
+- [ ] 2.1 Test first (premise `internal/bootstrap/mergecheck_test.go:921,1018-1094,1448-1541`): require each `requiredNeeds` entry read once as `<job>=${{ needs.<job>.result }}`, reject `needs.*`, add an empty-result set, and flip the sensitivity case at `:1089` so the `join` form is the violation. Accept: the current `ci.yml` fails the test naming the `join` read.
+- [ ] 2.2 Both `ci.yml` per D1a (gate files; premise `.github/workflows/ci.yml:79-94`, `.gitea/workflows/ci.yml:81-96`). Accept: `TestCIWorkflowPinned`, `TestCIWorkflowPinnedSensitivity` and `TestGiteaWorkflowsTwinGitHub` pass.
+- [ ] 2.3 Mutation evidence (`cp` + SHA-256 on `.github/workflows/ci.yml`, a non-Go file): drop the `verify` pair; restore `join(needs.*.result, ' ')`; make the loop accept an empty value. Each reported `detection`/`survivor`/`invalid`/`inconclusive`, restored and checksummed.
+
+## 3. Spec and evidence
+
+- [ ] 3.1 `openspec/specs/harness/spec.md:704,757` via this change's delta. Accept: `task spec:check` passes.
+- [ ] 3.2 Gitea run per D2. Accept: `Required` succeeds with the stub job at `run: true` and does not with it at `run: false`, both `needed job results:` lines recorded with versions.
+- [ ] 3.3 GitHub `Required` green at the PR head; `task verify` and `ateam doctor --check` green.
+
+## 4. Close
+
+- [ ] 4.1 Archive this change after the approving review record.
