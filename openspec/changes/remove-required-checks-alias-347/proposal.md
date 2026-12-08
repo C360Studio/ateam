@@ -1,5 +1,5 @@
 # Proposal: remove-required-checks-alias-347
-Approved-by:
+Approved-by: cglusky (2026-12-08) sha256:d19cb11d81ca
 
 ## Track
 
