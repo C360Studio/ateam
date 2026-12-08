@@ -170,7 +170,7 @@ CI sets neither role variable, so both gates run on the job token. A role token 
 
 ## The merge gate on GitHub and Gitea
 
-Call the released binary from your own CI or `task verify`; do not copy ateam's workflows or `Taskfile.yml`. `ateam review gate [PR]` exits 0 on pass, 1 on a failed rule, and 2 when a read was unavailable (`scripts/merge-check.sh` is only a wrapper around it). It checks that main requires a status check with the up-to-date rule, that a non-draft code PR carries `implemented-by:` and `reviewed-by:` with a record at its head, and that no `class:flake` issue is open.
+Call the released binary from your own CI or `task verify`; do not copy ateam's workflows or `Taskfile.yml`. `ateam review gate [PR]` exits 0 on pass, 1 on a failed rule, and 2 when a read was unavailable (`scripts/merge-check.sh` is only a wrapper around it). It checks that main requires a status check with the up-to-date rule, that a non-draft code PR carries `implemented-by:` and `reviewed-by:` with an approving record that is current under the forge's freshness rules ([reviewer contract § Record](../.agents/contracts/reviewer.md#record)), and that no `class:flake` issue is open.
 
 | Behavior | GitHub | Gitea |
 | --- | --- | --- |
