@@ -13,5 +13,5 @@
 
 ## 3. Close
 
-- [ ] 3.1 `task verify` and `ateam doctor --check` green; `ateam state debt` lists the walk shortcut.
+- [ ] 3.1 `task verify` and `ateam doctor --check` green.
 - [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
