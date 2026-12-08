@@ -16,6 +16,12 @@ The board SHALL show a read-only Subscription usage panel from `GET /api/usage`,
 
 #### Scenario: Usage request fails
 
-- **WHEN** the first `/api/usage` request fails or returns no host list
-- **THEN** all four hosts show `unknown` with the error
-- **AND WHEN** a later refresh fails after a successful load, the last readings stay with their ages measured from their `read_at`, and the panel states that the refresh failed
+- **WHEN** any `/api/usage` request fails or returns no host list
+- **THEN** all four hosts show `unknown` with the request error and no figure from an earlier report remains
+- **AND** the next successful request displays its report
+
+#### Scenario: Refresh follows page visibility
+
+- **WHEN** the panel is mounted and the page stays visible for 60 seconds
+- **THEN** it requests `/api/usage` again
+- **AND** while the page is hidden it makes no request, on becoming visible it requests at once, and after the panel is destroyed it makes none
