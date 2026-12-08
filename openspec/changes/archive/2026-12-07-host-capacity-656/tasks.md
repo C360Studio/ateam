@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers and developers after their closed handoff, keep a reviewer awaiting fixes).
+- [x] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers and developers after their closed handoff, keep a reviewer awaiting fixes).
 
 ## 2. Implementation
 
@@ -18,4 +18,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
