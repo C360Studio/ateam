@@ -608,6 +608,11 @@ The README and adoption documentation SHALL identify ATeam as an opinionated har
 - **WHEN** a reader adopts ATeam in a Cargo repository
 - **THEN** the adoption guide names what works unchanged, the Rust debt-scan and test-attribution support, `cargo-mutants` as the mutation recipe with its outcome mapping, the excluded-crate worktree fix, and a `task verify` example, and generated instructions label Go-only tools as examples
 
+#### Scenario: Adopting in a JavaScript, TypeScript or SvelteKit repository
+
+- **WHEN** a reader adopts ATeam in an npm project, plain JavaScript, TypeScript or SvelteKit
+- **THEN** the adoption guide names npm (workspaces included) on Node 22 and 24 as the claimed setup and pnpm, Yarn, Bun and Deno as not claimed, gives a `task verify` example whose steps call the project's own package scripts plus the `ateam` checks, says `ateam init` writes no Taskfile and adds only missing `.gitignore` entries to existing files, gives the copy-and-checksum mutation recipe in which a mutant that fails type-check or build is `invalid`, never `detection`, and a StrykerJS outcome mapping that does not claim Svelte, and generated instructions point to that section
+
 #### Scenario: Interpreting discipline claims
 
 - **WHEN** a reader evaluates Ponytail modes
