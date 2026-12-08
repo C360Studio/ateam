@@ -21,5 +21,5 @@
 
 ## 4. Close
 
-- [ ] 4.1 `task verify`, `task ui:e2e` and `ateam doctor --check` green.
+- [x] 4.1 `task verify`, `task ui:e2e` and `ateam doctor --check` green. Done at the implementation commit.
 - [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
