@@ -27,4 +27,4 @@
 ## 6. Close
 
 - [x] 6.1 PR records Node, npm, Chromium, Gitea and runner versions, run ids, the benchmark criterion as not applicable, and remaining limits; `task verify` green. Done: PR #734 description; `task verify` green locally at 8d55e99 and in CI.
-- [ ] 6.2 After the approving review record, archive this change in a document-only commit and hand off `holding`; gate-file approval asked last at the live head.
+- [x] 6.2 After the approving review record, archive this change in a document-only commit and hand off `holding`; gate-file approval asked last at the live head. Archived after the approving record (codex (gpt-6-astra, medium), APPROVE at a6462f1).
