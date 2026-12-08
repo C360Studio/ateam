@@ -24,4 +24,4 @@
 ## 4. Close
 
 - [x] 4.1 `task verify` green; HAAG E5/R5 re-check noted in the PR. Done: verify, doctor --check and ui:e2e green; E5/R5 re-check in the PR #747 description.
-- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`. Archived after the approving record (codex (gpt-6-astra, medium), APPROVE at ff14a40); the coordinator released the PR to arm directly.
