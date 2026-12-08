@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves the proposal: "Approve #351 at sha256:e2767df668a6", relayed unchanged by the coordinator (t6s) on 2026-12-08.
 
 ## 2. Implementation
 

@@ -1,5 +1,5 @@
 # Proposal: playwright-attribution-351
-Approved-by:
+Approved-by: cglusky (2026-12-08) sha256:e2767df668a6
 
 ## Track
 
