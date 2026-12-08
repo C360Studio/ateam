@@ -12,7 +12,7 @@ The shipped `coordinate` skill SHALL, before starting any developer, judge or re
 #### Scenario: One snapshot, helpers before developers
 
 - **WHEN** the coordinator checks capacity under the herdr app
-- **THEN** the shipped skill reads one `hc ls --json` snapshot of its own children, counting `role=developer`, `role=judge` and `review-pr-` named terminals, closes eligible finished helpers first, starts held helpers that started units wait on before any developer, and starts a developer only while one slot under the session cap stays free for a judge or reviewer
+- **THEN** the shipped skill reads one `hc ls --json` snapshot, keeps the entries whose `parent` is the coordinator, and counts them by name (`dev-`, `judge-` and `review-pr-`), since that JSON carries no labels, closes eligible finished helpers first, starts held helpers that started units wait on before any developer, and starts a developer only while one slot under the session cap stays free for a judge or reviewer
 
 #### Scenario: All developers waiting is a named capacity deadlock
 

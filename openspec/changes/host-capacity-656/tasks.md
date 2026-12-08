@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers and developers after their closed handoff, keep a reviewer awaiting fixes).
+- [ ] 1.1 Owner approves the proposal and design (D1 skill-text check, D2 sessions and disk with helper-first admission, D3 machine defaults with validated per-machine overrides, D4 hold, name and capacity deadlock, D5 close finished helpers and developers after their closed handoff, keep a reviewer awaiting fixes). Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Implementation
 
@@ -14,6 +14,7 @@
   Evidence: test `TestInitShipsHostCapacityCheck` (`internal/bootstrap/coordinator_test.go`); `TestInitShipsReviewOnGreenChecks` phrase updated for the § 3 edit. SKILL.md is embedded with `go:embed`, so mutation used the protocol's non-Go method (`cp` backup, SHA-256 d6953061… before and after, matching): M1 hold rule replaced by "dropped" → `detection`; M2 reserved helper slot removed → `detection`; M3 REQUEST CHANGES reviewer closed after any record → `detection`; each failed at the expected `lacks` assertion and the restored file passes. M4 (owner's D5 change, 2026-12-07) developer-close rule loosened to "once its `status` is `done`" → `detection` (SHA-256 74daa509… restored). Generated checks: not applicable, shipped instruction text only (no parser, loop or state logic in Go).
 - [x] 2.6 `task verify`, `ateam doctor --check` green; evidence recorded here, with `scripts/gate-files.sh` output.
   Evidence at 098f372: `task verify` exit 0 on a clean tree (after `npm ci` in `ui/`); `ateam doctor --check` exit 0 with a binary built from this tree (warnings only: hook latency 16.6 ms over the 10 ms target, stale MCP processes, an unranked codex model in the user's `~/.codex/config.toml`). Gate files: none in the plan; `scripts/gate-files.sh` output is in the ready handoff.
+- [x] 2.7 Review round 1 (R1, PR #711): classify the one `hc ls --json` snapshot by `name` (`dev-`, `judge-`, `review-pr-`), since hc 0.1.23's JSON carries no labels; skill step 2, spec scenario, design D2 and test updated. Accept: real capture checked; the test rejects the label wording. Evidence: hc 0.1.23 capture 2026-12-08 with dummy `judge-0-1796699229` and `dev-0-1796699229` under t12v (foreign parent), removed after: name-family counts parent=t6s dev=9 judge=0 review=1 other=0 (live 10), parent=t12v dev=1 judge=1 review=0; no entry has a `labels` key. Mutation: old label wording restored in SKILL.md → `detection` at both assertions (SHA-256 df4353cd… restored). At `ATEAM_MAX_SESSIONS=5` the coordinator admits no developer (10+1 not under 5) and no new helper (10 not under 5); the retained reviewer's round needs no slot.
 
 ## 3. Close
 

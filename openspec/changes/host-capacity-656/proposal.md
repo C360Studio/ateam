@@ -1,6 +1,5 @@
 # Proposal: host-capacity-656
 Approved-by:
-Judged-by: codex (gpt-6-astra, medium) sha256:59f5e56e6ad0
 
 ## Track
 

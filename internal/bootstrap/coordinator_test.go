@@ -621,7 +621,8 @@ func TestInitShipsHostCapacityCheck(t *testing.T) {
 			"Reviewers: `ATEAM_MAX_REVIEWERS`, else that core count divided by 4, rounded down, at least 1.",
 			"Free-disk floor in GiB: `ATEAM_MIN_FREE_GIB`, else 10, a starting heuristic, not a measured safe margin.",
 			"run `hc ls --json` once per check and keep only entries whose `parent` is you",
-			"reviewers have a name starting `review-pr-`",
+			// Review round 1: hc 0.1.23's JSON has no labels, so classify by name.
+			"tell them apart by `name`, since its JSON carries no labels: developers start `dev-`, judges `judge-` and reviewers `review-pr-`",
 			"`df -Pk <repository root>`",
 			"Close a reviewer under the same three conditions only once it is no longer needed: its latest record approves, its PR is closed or merged, or it declined further rounds.",
 			"Keep a reviewer whose `Verdict: REQUEST CHANGES` round awaits fixes: it counts toward both caps, and the next round goes to it through the `--reviewer-session` line (step 3), which starts no new session.",
@@ -651,5 +652,14 @@ func TestInitShipsHostCapacityCheck(t *testing.T) {
 				t.Errorf("shipped %s lacks %q", rel, s)
 			}
 		}
+	}
+	// The JSON hc ls prints carries no labels, so a snapshot classified by
+	// role label counts nothing (review round 1 on PR #711).
+	skill, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "coordinate", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(skill), "developers carry the label `role=developer`") {
+		t.Error("shipped coordinate skill still classifies the hc ls --json snapshot by role label")
 	}
 }
