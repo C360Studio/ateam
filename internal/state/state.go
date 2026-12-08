@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -676,6 +675,8 @@ type State struct {
 	BoardSyncError     string                      `json:"board_sync_error,omitempty"`
 	// ForgeMilestones is each forge's last open-milestones read, for the queue checks (#416).
 	ForgeMilestones map[ForgeProvider]*MilestoneSnapshot `json:"forge_milestones,omitempty"`
+	// ReviewRequests are the review requests this checkout handed to a host, one per forge and PR (#327).
+	ReviewRequests []ReviewRequest `json:"review_requests,omitempty"`
 	// QueueMaxMilestoneIssues is queue.max_milestone_issues from .agents/ateam.json as the last refresh read it, so
 	// the session-start hook applies it without reading the file; zero is the default.
 	QueueMaxMilestoneIssues int `json:"queue_max_milestone_issues,omitempty"`
@@ -3576,7 +3577,12 @@ func (st *State) formatOtherHandoffLine(key string, h *Handoff) string {
 }
 
 func writePickupWorktrees(b *strings.Builder, st *State) {
-	if st == nil || len(st.Git.Worktrees) == 0 {
+	if st == nil {
+		return
+	}
+	var requests []ReviewRequest
+	if len(st.Git.Worktrees) == 0 {
+		writePickupReviewRequests(b, st, nil)
 		return
 	}
 	fmt.Fprintf(b, "Worktrees: %d\n", len(st.Git.Worktrees))
@@ -3616,10 +3622,16 @@ func writePickupWorktrees(b *strings.Builder, st *State) {
 			aheadStr += fmt.Sprintf(", behind=%d", n)
 		}
 		fmt.Fprintf(b, "  - %s (head=%s, dirty=%s, %s, %s)%s\n", branch, wt.Head, dirtyStr, aheadStr, statuses[i], st.worktreeReviewSuffix(wt))
-		for _, line := range worktreeHandoffLines(st, wt) {
+		// One read of the worktree's cache feeds its handoff lines and the Review requests: block (#327).
+		cache, _ := readWorktreeCache(st, wt)
+		for _, line := range worktreeHandoffLines(st, wt, ownHandoffSlots(st, wt, cache)) {
 			fmt.Fprintf(b, "    handoff: %s\n", line)
 		}
+		if cache != nil {
+			requests = append(requests, cache.ReviewRequests...)
+		}
 	}
+	writePickupReviewRequests(b, st, requests)
 }
 
 // worktreeReviewSuffix is "; review record at <sha>, <verdict>, <agent> (<model>, <effort>)" for the cached record
@@ -3698,8 +3710,7 @@ func worktreeHostOwner(st *State, wt Worktree) string {
 // .ateam/state.json, which pickup from another checkout cannot otherwise see (#136).
 // Slots already in st are skipped, so the current checkout is not listed twice.
 // A missing or unreadable worktree state is silent.
-func worktreeHandoffLines(st *State, wt Worktree) []string {
-	slots := worktreeHandoffSlots(st, wt)
+func worktreeHandoffLines(st *State, wt Worktree, slots map[string]*Handoff) []string {
 	keys := make([]string, 0, len(slots))
 	for key := range slots {
 		keys = append(keys, key)
@@ -3730,28 +3741,21 @@ func worktreeHandoffSlots(st *State, wt Worktree) map[string]*Handoff {
 // readWorktreeHandoffSlots is worktreeHandoffSlots for a deletion guard: a missing cache
 // yields none, but an unreadable or malformed one is an error, so prune keeps the worktree (#263).
 func readWorktreeHandoffSlots(st *State, wt Worktree) (map[string]*Handoff, error) {
-	path := strings.TrimSpace(wt.Path)
-	// A branch is checked out in at most one worktree, so this one is the current checkout.
-	if path == "" || (wt.Branch != "" && wt.Branch == st.Git.Branch) {
-		return nil, nil
-	}
-	data, err := os.ReadFile(CacheFilePath(path))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	c, err := readWorktreeCache(st, wt)
 	if err != nil {
 		return nil, err
 	}
-	var wtState struct {
-		Handoffs    map[string]*Handoff `json:"handoffs"`
-		LastHandoff *Handoff            `json:"last_handoff"`
+	return ownHandoffSlots(st, wt, c), nil
+}
+
+// ownHandoffSlots keeps the slots a worktree cache recorded for the worktree's own branch that st does not hold.
+func ownHandoffSlots(st *State, wt Worktree, c *worktreeCache) map[string]*Handoff {
+	if c == nil {
+		return nil
 	}
-	if err := json.Unmarshal(data, &wtState); err != nil {
-		return nil, err
-	}
-	slots := wtState.Handoffs
-	if len(slots) == 0 && wtState.LastHandoff != nil {
-		slots = map[string]*Handoff{HandoffSlotKey(wtState.LastHandoff.Agent, wtState.LastHandoff.Branch): wtState.LastHandoff}
+	slots := c.Handoffs
+	if len(slots) == 0 && c.LastHandoff != nil {
+		slots = map[string]*Handoff{HandoffSlotKey(c.LastHandoff.Agent, c.LastHandoff.Branch): c.LastHandoff}
 	}
 	// A detached worktree is listed with branch "" but its handoffs are recorded on "HEAD".
 	wtBranch := strings.TrimSpace(wt.Branch)
@@ -3767,7 +3771,7 @@ func readWorktreeHandoffSlots(st *State, wt Worktree) (map[string]*Handoff, erro
 		}
 		own[key] = h
 	}
-	return own, nil
+	return own
 }
 
 // ReadHandoff returns one slot's five fields without writing the state cache, touching the writer
