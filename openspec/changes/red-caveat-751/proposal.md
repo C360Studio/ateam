@@ -1,5 +1,6 @@
 # Proposal: red-caveat-751
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:be175964442b
 
 ## Track
 
