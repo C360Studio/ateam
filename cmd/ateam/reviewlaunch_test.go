@@ -1342,3 +1342,85 @@ func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
 		})
 	}
 }
+
+// spec: harness / Outstanding review request in pickup
+func TestReviewRequestRecordsRequest(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	onGitHub(t)
+	prevBody, prevBranch := readPullBody, requesterBranch
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	requesterBranch = func(context.Context, string) string { return "claude/coordinator" }
+	t.Cleanup(func() { readPullBody, requesterBranch = prevBody, prevBranch })
+	command := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
+	tool := "[launch]\ntool = \"start {agent}\"\n"
+	// The cached REQUEST CHANGES record at an older commit sends a --reviewer-session round back to that reviewer.
+	older := &review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
+	fresh := "github #42 " + prHead + " codex gpt-6-astra xhigh fake impl-1 claude/coordinator "
+	for _, tc := range []struct {
+		name, policy, manifest string
+		args                   []string
+		fail                   bool
+		code                   int
+		want                   string // "" means nothing recorded
+	}{
+		{"executed", `"review_launch":"agent",`, command, nil, false, 0, fresh + " executed"},
+		{"printed", `"review_launch":"agent",`, tool, nil, false, 0, fresh + " printed"},
+		{"same-session", `"review_launch":"agent",`, command, []string{"--reviewer-session", "conv-7"}, false, 0, fresh + "conv-7 executed"},
+		{"dry-run", `"review_launch":"agent",`, command, []string{"--dry-run"}, false, 0, ""},
+		{"same-session-dry-run", `"review_launch":"agent",`, command, []string{"--reviewer-session", "conv-7", "--dry-run"}, false, 0, ""},
+		{"manual", `"review_launch":"manual",`, command, nil, false, 0, ""},
+		{"same-session-manual", `"review_launch":"manual",`, command, []string{"--reviewer-session", "conv-7"}, false, 0, ""},
+		{"launch-fails", `"review_launch":"agent",`, command, nil, true, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,`+tc.policy+launchTiers+`}`)
+			writeLaunchFile(t, root, ".agents/hosts/fake.toml", tc.manifest)
+			data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: older}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeLaunchFile(t, root, ".ateam/state.json", string(data))
+			run := (&recorder{}).run
+			if tc.fail {
+				run = func(context.Context, []string) error { return errors.New("host gone") }
+			}
+			args := append([]string{"--implementer", "claude:opus:high", "--return-to", "impl-1"}, tc.args...)
+			code, _ := captureStderr(t, func() int {
+				return reviewRequest(context.Background(), root, append(args, "42"), envOf(map[string]string{"ATEAM_HOST": "fake"}), &bytes.Buffer{}, run)
+			})
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d", code, tc.code)
+			}
+			st, err := state.Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range st.ReviewRequests {
+				if r.At.IsZero() {
+					t.Fatalf("request %+v has no time", r)
+				}
+				got = append(got, fmt.Sprintf("%s #%d %s %s %s %s %s %s %s %s %s", r.Forge, r.PR, r.SHA, r.Agent, r.Model, r.Effort, r.Host, r.ReturnTo, r.Requester, r.ReviewerSession, r.Launch))
+			}
+			if (tc.want == "" && len(got) != 0) || (tc.want != "" && (len(got) != 1 || got[0] != tc.want)) {
+				t.Fatalf("recorded %q, want %q", got, tc.want)
+			}
+		})
+	}
+	// An unwritable cache after a launch warns and keeps exit 0, so the agent does not launch a second reviewer.
+	t.Run("write-fails", func(t *testing.T) {
+		root := t.TempDir()
+		writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,"review_launch":"agent",`+launchTiers+`}`)
+		writeLaunchFile(t, root, ".agents/hosts/fake.toml", command)
+		writeLaunchFile(t, root, ".ateam", "a file where the cache directory belongs")
+		rec := &recorder{}
+		var out bytes.Buffer
+		code, stderr := captureStderr(t, func() int {
+			return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "42"}, envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, rec.run)
+		})
+		if code != 0 || len(rec.calls) != 1 || !strings.Contains(stderr, "ateam review: request launched but not recorded: ") || !strings.Contains(out.String(), `"launch": "executed"`) {
+			t.Fatalf("exit %d, calls %q, stderr %q, out %q; want 0, one launch, the warning and the spec", code, rec.calls, stderr, out.String())
+		}
+	})
+}

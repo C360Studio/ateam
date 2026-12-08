@@ -2095,7 +2095,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 - **THEN** it writes the writer lease as before
 
 ### Requirement: BLOCKED caveat comes only from a Hold line
-`ateam state spec-queue` SHALL report an open task as `BLOCKED` only through a `Hold:` line whose leading token is not `HALT`, `RED`, or `OPEN-Q`. The words `blocked`, `blocking`, or `hold` in a task's own text SHALL add no caveat. The `HALT`, `RED`, `WONTDO`, and `OPEN-Q` word rules SHALL stay unchanged.
+`ateam state spec-queue` SHALL report an open task as `BLOCKED` only through a `Hold:` line whose leading token is not `HALT`, `RED`, or `OPEN-Q`. The words `blocked`, `blocking`, or `hold` in a task's own text SHALL add no caveat. A task's own text SHALL raise `RED` only through the case-sensitive word `RED`; the words `red`, `failed`, or `failing` SHALL add no caveat. The `HALT`, `WONTDO`, and `OPEN-Q` word rules SHALL stay unchanged.
 
 #### Scenario: Prose mention of blocked
 - **WHEN** an open task's first line reads `- [ ] 2.1 Unblock the queue when #12 is no longer blocked`
@@ -2104,6 +2104,14 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 #### Scenario: Hold line still blocks
 - **WHEN** an open task carries `Hold: waiting on #12`
 - **THEN** spec-queue reports one `BLOCKED` caveat for that task
+
+#### Scenario: Prose describing failure handling
+- **WHEN** an open task's first line reads `- [ ] 2.1 A missing head object or failed read sets GateFilesUnknown`
+- **THEN** spec-queue reports no caveat for that task
+
+#### Scenario: RED marker still flags
+- **WHEN** an open task's first line reads `- [ ] 1.5 RED — integration suite is failing on port check`, or an open task carries `Hold: RED: main CI is failing`
+- **THEN** spec-queue reports one `RED` caveat for that task
 
 ### Requirement: Prepare skill
 
@@ -2423,3 +2431,26 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 - **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log cannot be read or holds a usage event whose timestamp does not parse, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
 - **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
 - **AND** `claude` is `unknown` until an authorized source exists, and `gemini` is always `unknown`
+
+### Requirement: Outstanding review request in pickup
+`ateam review request` SHALL record each request it hands to a host (launch `printed` or `executed`, or a same-session re-review) in the requester's `.ateam/state.json`, one entry per forge and PR, and nothing otherwise. Pickup and session-start SHALL print one `Review requests:` block with the newest request per forge and PR from local worktree caches, with no network call and no local PR worktree needed, until a cached record names its sha or its cached card is done.
+
+#### Scenario: Request outlives its requester
+- **WHEN** a coordinator's checkout recorded a printed launch for GitHub PR 12 at `abc1234` by `codex (gpt-6-astra, medium)` and its session has exited
+- **THEN** pickup from any local checkout prints, under `Review requests:`, `github #12 at abc1234, codex (gpt-6-astra, medium), <age> ago from claude/coordinator, launch printed`
+
+#### Scenario: No local worktree and no cached card
+- **WHEN** the recorded PR has no local worktree and no sync cached its card
+- **THEN** the request is still listed
+
+#### Scenario: Record lands or PR closes
+- **WHEN** the cached card for PR 12 holds a review record at the request's sha, or the card is done
+- **THEN** pickup lists no request for PR 12, and prints no `Review requests:` block when none remain
+
+#### Scenario: Nothing handed to a host
+- **WHEN** `ateam review request` runs with `--dry-run`, under `review_launch: manual`, or its launch command fails
+- **THEN** no request is recorded and pickup is byte-for-byte unchanged
+
+#### Scenario: Cache write fails after a launch
+- **WHEN** the launch command succeeded and the state write fails
+- **THEN** stderr names the failure, the launch spec is printed, and the exit code is 0
