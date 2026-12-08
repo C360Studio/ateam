@@ -14,4 +14,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`; on the coordinator's message merge `main`, ask for the owner's `gate-change-approved` at the live head, and arm auto-merge when told.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`; on the coordinator's message merge `main`, ask for the owner's `gate-change-approved` at the live head, and arm auto-merge when told. Archived after the approving record (codex (gpt-6-astra, medium), APPROVE at 59b5a73), with `main` merged first on the coordinator's release.
