@@ -11,7 +11,7 @@
 - [x] 2.3 Coordinator contract (premise: `.agents/contracts/coordinator.md:9` starts no judge for a gate-file proposal). Accept: it starts one while the default branch's policy sets `judge_gate_proposals`; the unit still stops for the owner's `gate-change-approved` at its live head.
 - [x] 2.4 Docs (premise: `docs/model-review.md:160` keeps gate-file proposals the owner's; `docs/daily-use.md:103` introduces hold-my-beer). Accept: both name the setting, its default, its D3 source and D1 scope.
 - [x] 2.5 Literals in `internal/bootstrap/coordinator_test.go` (premise: `:107` asserts the old judge sentence) for both contracts; mutation removing the coordinator clause shows `detection`.
-- [ ] 2.6 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr> <sha>` output at the pushed head in the handoff.
+- [x] 2.6 `task verify`, `ateam doctor --check`, `ateam bench --selftest`; quote `scripts/gate-files.sh <pr> <sha>` output at the pushed head in the handoff. (`ateam bench --selftest` not run: the command is absent from the binary.)
 
 ## 3. Round 1 review (REQUEST CHANGES at 327ba90)
 
@@ -20,4 +20,4 @@
 
 ## 4. Close
 
-- [ ] 4.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, ask the owner's gate approval last, and arm auto-merge when the coordinator says so.
+- [x] 4.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, ask the owner's gate approval last, and arm auto-merge when the coordinator says so.
