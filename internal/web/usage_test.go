@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +78,44 @@ func TestUsageEndpoint(t *testing.T) {
 				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.want, rec.Body.String())
 			}
 		})
+	}
+}
+
+// spec: harness / Subscription usage readings
+func TestUsageEndpointWithUnreportableSourceTime(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("ATEAM_API_TOKEN", "")
+	// The reviewer's R1 input: a Codex event at a +24:00 zone, which Go parses but cannot write as JSON. Before the
+	// fix the whole response was an empty 200 body; now only Codex is unknown and every host is returned.
+	dir := filepath.Join(home, "sessions", "2026", "12", "08")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"timestamp":"2026-12-08T22:01:35+24:00","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":5,"window_minutes":300,"resets_at":1}}}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "rollout-r.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, testBoardURL+"/api/usage", nil)
+	req.RemoteAddr = "127.0.0.1:5555"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var body struct {
+		Hosts []map[string]any `json:"hosts"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Hosts) != 4 {
+		t.Fatalf("status %d body %q, want 200 with four hosts", rec.Code, rec.Body.String())
+	}
+	codex := body.Hosts[1]
+	if codex["host"] != "codex" || codex["status"] != "unknown" || !strings.Contains(codex["reason"].(string), "cannot be reported") {
+		t.Fatalf("codex = %v, want unknown naming the unreportable time", codex)
+	}
+	if _, ok := codex["windows"]; ok {
+		t.Fatalf("unknown codex carries windows: %v", codex)
 	}
 }

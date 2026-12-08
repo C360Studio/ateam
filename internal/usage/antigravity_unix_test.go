@@ -4,6 +4,7 @@ package usage
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,5 +68,36 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 				t.Fatalf("unknown host carries a reading: %+v", h)
 			}
 		})
+	}
+}
+
+// spec: harness / Subscription usage readings
+func TestReportEncodesWhenOneSourceTimeCannotBe(t *testing.T) {
+	fixture, err := filepath.Abs("testdata/agy-usage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeAgy(t, "exec /bin/cat '"+fixture+"'")
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	// A Codex reset at year 10000 must make only Codex unknown; the report still encodes with Antigravity ok (R1).
+	writeLog(t, filepath.Join(home, "sessions"), "2026/12/08/rollout-r.jsonl",
+		usageLine("2026-12-08T10:00:00Z", `{"primary":{"used_percent":5,"window_minutes":300,"resets_at":253402300800}}`))
+	rep := NewReader().Read(context.Background())
+	if _, err := json.Marshal(rep); err != nil {
+		t.Fatalf("report does not encode: %v", err)
+	}
+	byHost := map[string]Host{}
+	for _, h := range rep.Hosts {
+		byHost[h.Host] = h
+	}
+	if len(rep.Hosts) != 4 {
+		t.Fatalf("hosts = %+v", rep.Hosts)
+	}
+	if c := byHost["codex"]; c.Status != StatusUnknown || !strings.Contains(c.Reason, "resets_at cannot be reported") || c.Windows != nil || c.ReadAt != nil {
+		t.Fatalf("codex = %+v, want unknown with no figure", c)
+	}
+	if a := byHost["antigravity"]; a.Status != StatusOK || len(a.Windows) != 4 {
+		t.Fatalf("antigravity = %+v, want ok with 4 windows", a)
 	}
 }

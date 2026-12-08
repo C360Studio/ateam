@@ -175,6 +175,9 @@ func decodeUsageLine(line []byte, rel string, n int) (*codexEvent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("usage event without a readable timestamp (%s line %d)", rel, n)
 	}
+	if err := encodable(at); err != nil {
+		return nil, fmt.Errorf("usage event timestamp cannot be reported (%s line %d): %w", rel, n, err)
+	}
 	return &codexEvent{at: at, rel: rel, line: n, limits: limits}, nil
 }
 
@@ -219,6 +222,9 @@ func parseCodexLimits(raw json.RawMessage) ([]Window, string, error) {
 		// 0 is the Unix epoch: no reset time, not a reset in 1970.
 		if *w.ResetsAt != 0 {
 			t := time.Unix(*w.ResetsAt, 0).UTC()
+			if err := encodable(t); err != nil {
+				return nil, "", fmt.Errorf("%s resets_at cannot be reported: %w", named.name, err)
+			}
 			out.ResetsAt = &t
 		}
 		windows = append(windows, out)

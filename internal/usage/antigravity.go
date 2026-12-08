@@ -86,6 +86,9 @@ func parseAntigravity(out []byte) ([]Window, error) {
 			w := Window{Group: *g.Name, Window: *b.Window, RemainingFraction: f}
 			// agy sends the Unix epoch for a window that has not been used; it is no reset time.
 			if reset.Unix() != 0 {
+				if err := encodable(reset); err != nil {
+					return nil, fmt.Errorf("group %q bucket %d reset_time cannot be reported: %w", *g.Name, bi, err)
+				}
 				w.ResetsAt = &reset
 			}
 			windows = append(windows, w)

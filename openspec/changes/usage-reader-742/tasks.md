@@ -11,7 +11,11 @@
 - [x] 2.3 `internal/web/server.go`: register `GET /api/usage` beside `/api/shortcuts` (premise `server.go:94-108`, `:186-196`, `:790-803`), outside `s.mu`. Accept: handler test for the four hosts in order, `unknown` carrying no figures, and the loopback/token rule.
 - [x] 2.4 Each new branch mutation-checked with `task mutate:check`; outcomes recorded in the PR. Done: 24 mutants, 24 `detection`s (PR #748 description).
 
-## 3. Close
+## 3. Review round 1
 
-- [x] 3.1 `task verify` and `ateam doctor --check` green.
-- [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 3.0 R1 (REQUEST CHANGES at b21010b, PR #748 comment 7534244086): every parsed source time (Codex event timestamp, Codex `resets_at`, Antigravity `reset_time`) must encode with `time.Time.MarshalJSON`, else that host is `unknown` and the others are returned (premise `internal/usage/codex.go:174-178,220-222`, `antigravity.go:87-89`). Accept: tests for year-10000 resets, +24:00 zones with +23:59 and 9999-12-31T23:59:59Z controls, whole-report encoding and the HTTP body; six mutants detected.
+
+## 4. Close
+
+- [x] 4.1 `task verify` and `ateam doctor --check` green.
+- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.

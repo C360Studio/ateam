@@ -67,6 +67,7 @@ func TestParseAntigravityRejectsMalformed(t *testing.T) {
 		"window missing":     bucket(`{"remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}`),
 		"reset_time missing": bucket(`{"window":"5h","remaining_fraction":0.5}`),
 		"reset_time not RFC": bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"in 18 minutes"}`),
+		"reset_time +24:00":  bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29+24:00"}`),
 		"one bad among good": bucket(`{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-13T11:08:50Z"},{"window":"5h","remaining_fraction":2,"reset_time":"2026-12-08T22:36:29Z"}`),
 	}
 	for name, in := range cases {
@@ -75,6 +76,10 @@ func TestParseAntigravityRejectsMalformed(t *testing.T) {
 				t.Fatalf("parseAntigravity accepted %s: %+v", in, w)
 			}
 		})
+	}
+	// +23:59 is the largest zone a reset time can be written with (review R1 boundary control).
+	if w, err := parseAntigravity([]byte(bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29+23:59"}`))); err != nil || len(w) != 1 || w[0].ResetsAt == nil {
+		t.Fatalf("+23:59 reset_time: windows %+v, err %v", w, err)
 	}
 	// The range ends are valid readings: 0 left and all left.
 	for _, f := range []string{"0", "1"} {

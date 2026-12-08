@@ -87,6 +87,14 @@ func (r *Reader) readAll(ctx context.Context) Report {
 	}}
 }
 
+// encodable reports whether t can be written into the report. time.Parse and time.Unix accept times that
+// time.Time.MarshalJSON refuses (year 10000 and later, a +24:00 zone); one such source time would otherwise fail the
+// whole response's encoding, so every parsed source time is checked before a host is reported ok (review R1).
+func encodable(t time.Time) error {
+	_, err := t.MarshalJSON()
+	return err
+}
+
 func unknown(host, source, stability, reason string) Host {
 	return Host{Host: host, Status: StatusUnknown, Source: source, Stability: stability, Reason: reason}
 }

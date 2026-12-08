@@ -173,6 +173,10 @@ func TestCodexValidation(t *testing.T) {
 		{"resets_at missing", `{"primary":{"used_percent":5,"window_minutes":300}}`, 0, "resets_at missing"},
 		{"bad secondary", `{"primary":{"used_percent":5,"window_minutes":300,"resets_at":1},"secondary":{"used_percent":-3,"window_minutes":10080,"resets_at":1}}`, 0, "secondary used_percent"},
 		{"not an object", `[1,2]`, 0, "unparseable latest Codex usage event"},
+		// 253402300800 is 10000-01-01T00:00:00Z: time.Unix accepts it, but it cannot be written as JSON (review R1).
+		{"primary reset year 10000", `{"primary":{"used_percent":5,"window_minutes":300,"resets_at":253402300800}}`, 0, "primary resets_at cannot be reported"},
+		{"secondary reset year 10000", `{"primary":{"used_percent":5,"window_minutes":300,"resets_at":1},"secondary":{"used_percent":6,"window_minutes":10080,"resets_at":253402300800}}`, 0, "secondary resets_at cannot be reported"},
+		{"reset last second of 9999", `{"primary":{"used_percent":5,"window_minutes":300,"resets_at":253402300799}}`, 5, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,6 +224,16 @@ func TestCodexUnknownNeverFallsBack(t *testing.T) {
 	noTime := writeLog(t, sessions, "2026/12/08/rollout-t.jsonl", usageLine("yesterday", limits("40")))
 	if h := selectCodex(sessions, []string{good, noTime}); h.Status != StatusUnknown || !strings.Contains(h.Reason, "without a readable timestamp") {
 		t.Fatalf("unreadable timestamp: want unknown, got %+v", h)
+	}
+	// A usage time Go parses but cannot write as JSON (+24:00 zone) is unknown, not the older reading (review R1);
+	// +23:59, the largest zone that can be written, is a valid reading.
+	badZone := writeLog(t, sessions, "2026/12/08/rollout-z.jsonl", usageLine("2026-12-08T22:01:35+24:00", limits("40")))
+	if h := selectCodex(sessions, []string{good, badZone}); h.Status != StatusUnknown || !strings.Contains(h.Reason, "timestamp cannot be reported") {
+		t.Fatalf("+24:00 timestamp: want unknown, got %+v", h)
+	}
+	edgeZone := writeLog(t, sessions, "2026/12/08/rollout-e.jsonl", usageLine("2026-12-08T22:01:35+23:59", limits("41")))
+	if got := usedPercent(t, selectCodex(sessions, []string{good, edgeZone})); got != 41 {
+		t.Fatalf("+23:59 timestamp: used_percent %v, want 41", got)
 	}
 	// A complete line naming token_count that is not JSON: unknown.
 	broken := writeLog(t, sessions, "2026/12/08/rollout-b.jsonl", `{"payload":{"type":"token_count"`)
