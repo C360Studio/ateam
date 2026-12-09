@@ -682,3 +682,59 @@ func TestTokensUnrepresentableTotals(t *testing.T) {
 		})
 	}
 }
+
+// The remaining paths of review R1's invariant: a folder or file that cannot be read, and a count past int64, hide
+// evidence that could belong to any worktree, so the host is unknown everywhere rather than a smaller total.
+//
+// spec: harness / Per-run token counts on the board
+func TestTokensUnreadableSourcesAndHugeCount(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads unreadable files")
+	}
+	allUnknown := func(t *testing.T, host, reason string) {
+		t.Helper()
+		rep := readTokens(t)
+		for _, w := range testWorktrees {
+			if h := hostOf(t, rep, w, host); h.Status != StatusUnknown || !strings.Contains(h.Reason, reason) || counts(h) != "nil/nil/nil/nil/nil" {
+				t.Fatalf("%s %s = %+v, want unknown containing %q", w, host, h, reason)
+			}
+		}
+	}
+	good := claudeLine("m1", "s", "/w/.worktrees/ab", "2026-12-09T10:00:00Z", `{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}`)
+	t.Run("projects folder unreadable", func(t *testing.T) {
+		projects, _ := tokenHome(t)
+		writeFile(t, filepath.Join(projects, "-w", "s.jsonl"), good+"\n")
+		if err := os.Chmod(projects, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(projects, 0o755) })
+		allUnknown(t, "claude", "cannot read Claude Code projects folder")
+	})
+	t.Run("codex rollout unreadable", func(t *testing.T) {
+		_, sessions := tokenHome(t)
+		writeFile(t, filepath.Join(sessions, "rollout-ok.jsonl"), codexMeta("/w/.worktrees/ab")+"\n"+codexTotal("2026-12-09T10:00:00Z", `{"input_tokens":1,"cached_input_tokens":0,"output_tokens":0}`)+"\n")
+		bad := filepath.Join(sessions, "rollout-bad.jsonl")
+		writeFile(t, bad, codexMeta("/w")+"\n")
+		if err := os.Chmod(bad, 0); err != nil {
+			t.Fatal(err)
+		}
+		allUnknown(t, "codex", "cannot read Codex log rollout-bad.jsonl")
+	})
+	t.Run("codex sessions folder unreadable", func(t *testing.T) {
+		_, sessions := tokenHome(t)
+		writeFile(t, filepath.Join(sessions, "2026", "rollout-ok.jsonl"), codexMeta("/w")+"\n")
+		if err := os.Chmod(filepath.Join(sessions, "2026"), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(sessions, "2026"), 0o755) })
+		allUnknown(t, "codex", "cannot read Codex session logs")
+	})
+	t.Run("count past int64", func(t *testing.T) {
+		projects, _ := tokenHome(t)
+		writeFile(t, filepath.Join(projects, "-w", "s.jsonl"), good+"\n"+claudeLine("m2", "s", "/w/.worktrees/ab", "2026-12-09T10:00:00Z", `{"input_tokens":9223372036854775808}`)+"\n")
+		rep := readTokens(t)
+		if h := hostOf(t, rep, "/w/.worktrees/ab", "claude"); h.Status != StatusUnknown || !strings.Contains(h.Reason, "input_tokens is not a nonnegative integer: 9223372036854775808") {
+			t.Fatalf("ab claude = %+v", h)
+		}
+	})
+}
