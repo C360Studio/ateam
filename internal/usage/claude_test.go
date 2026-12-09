@@ -598,7 +598,7 @@ func TestRunAppendsWhereItStarted(t *testing.T) {
 	if data, err := os.ReadFile(want); err != nil || !strings.Contains(string(data), `"used_percentage":7`) {
 		t.Errorf("log at the start directory %s: %q, %v", want, data, err)
 	}
-	_ = filepath.WalkDir(second, func(path string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(second, func(path string, _ os.DirEntry, err error) error {
 		if err == nil && path != second {
 			t.Errorf("append wrote under the later HOME: %s", path)
 		}
