@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves proposal.md and design.md at the digest `ateam state spec-queue` prints. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approved proposal.md and design.md at sha256:99d0ab7180bd on 2026-12-09 in the developer session ("yes, approvedd"), after the judge approved the same digest (PR #753 comment 7552081337).
 
 ## 2. Wrapper
 
