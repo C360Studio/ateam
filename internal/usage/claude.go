@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -81,6 +82,52 @@ func payloadWindow(raw json.RawMessage) (cachedWindow, bool) {
 	return cachedWindow{UsedPercentage: u, ResetsAt: r}, true
 }
 
+// storedWindow validates one persisted window with the payload rules plus a present, non-zero, encodable seen_at.
+// The reader trusts nothing the writer validated: the file is a source like any other (review R2 on PR #753).
+func storedWindow(raw json.RawMessage) (cachedWindow, bool) {
+	w, ok := payloadWindow(raw)
+	if !ok {
+		return cachedWindow{}, false
+	}
+	var s struct {
+		SeenAt *time.Time `json:"seen_at"`
+	}
+	if json.Unmarshal(raw, &s) != nil || s.SeenAt == nil || s.SeenAt.IsZero() || encodable(*s.SeenAt) != nil {
+		return cachedWindow{}, false
+	}
+	w.SeenAt = *s.SeenAt
+	return w, true
+}
+
+// parseCache decodes the cache file whole or not at all, keeping each known window that passes storedWindow and
+// naming the ones that do not.
+func parseCache(data []byte) (c claudeCache, invalid []string, err error) {
+	var raw struct {
+		Windows  map[string]json.RawMessage `json:"windows"`
+		Sessions map[string]sessionSnapshot `json:"sessions"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return claudeCache{}, nil, err
+	}
+	c.Sessions = raw.Sessions
+	for _, name := range claudeWindows {
+		r, ok := raw.Windows[name]
+		if !ok {
+			continue
+		}
+		w, ok := storedWindow(r)
+		if !ok {
+			invalid = append(invalid, name)
+			continue
+		}
+		if c.Windows == nil {
+			c.Windows = map[string]cachedWindow{}
+		}
+		c.Windows[name] = w
+	}
+	return c, invalid, nil
+}
+
 // mergePayload joins one payload into c at time now (design D4). Per window the kept figure is the greater by
 // resets_at, then used_percentage; an equal figure keeps the earlier SeenAt. The join does not depend on the order
 // payloads arrive in, so an idle session repeating an old figure changes nothing.
@@ -138,8 +185,9 @@ func cachePayload(payload []byte, now time.Time) error {
 	defer unlock()
 	var c claudeCache
 	if data, err := os.ReadFile(path); err == nil {
-		// A corrupt cache is replaced rather than kept failing: it holds only readings the next payloads restore.
-		_ = json.Unmarshal(data, &c)
+		// A corrupt cache is replaced, never partly merged, and an invalid window in it is dropped: the cache holds
+		// only readings the next payloads restore (review R2 on PR #753).
+		c, _, _ = parseCache(data)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -179,14 +227,17 @@ func readClaude(now time.Time) Host {
 	if err != nil {
 		return unknown("claude", source, stability, "status line cache unreadable: "+err.Error())
 	}
-	var c claudeCache
-	if err := json.Unmarshal(data, &c); err != nil {
+	c, invalid, err := parseCache(data)
+	if err != nil {
 		return unknown("claude", source, stability, "status line cache unparseable: "+err.Error())
+	}
+	if len(invalid) > 0 {
+		return unknown("claude", source, stability, "status line cache holds an invalid window: "+strings.Join(invalid, ", "))
 	}
 	h := Host{Host: "claude", Status: StatusOK, Source: source, Stability: stability}
 	for _, name := range claudeWindows {
 		w, ok := c.Windows[name]
-		if !ok || !now.Before(time.Unix(w.ResetsAt, 0)) || encodable(w.SeenAt) != nil {
+		if !ok || !now.Before(time.Unix(w.ResetsAt, 0)) {
 			continue
 		}
 		used, resets, seen := w.UsedPercentage, time.Unix(w.ResetsAt, 0).UTC(), w.SeenAt.UTC()

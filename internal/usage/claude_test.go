@@ -339,3 +339,76 @@ func TestRunWithoutUserCommandPrintsNothing(t *testing.T) {
 }
 
 func execSh(command string) *exec.Cmd { return exec.Command("/bin/sh", "-c", command) }
+
+// Persisted cache records are validated on read like payload windows (review R2 on PR #753): any invalid window
+// makes claude unknown as a whole, never a fabricated 0, a negative share or an unencodable time.
+//
+// spec: harness / Subscription usage readings
+func TestReadClaudeRejectsInvalidCacheRecords(t *testing.T) {
+	isolateHome(t)
+	if err := os.MkdirAll(filepath.Dir(claudeCachePath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(5000, 0)
+	const seen = `"seen_at":"2026-12-09T10:00:00Z"`
+	const good = `"seven_day":{"used_percentage":10,"resets_at":6000,` + seen + `}`
+	bad := map[string]string{
+		"missing figure":     `{"windows":{"five_hour":{"resets_at":6000,` + seen + `}}}`,
+		"null figure":        `{"windows":{"five_hour":{"used_percentage":null,"resets_at":6000,` + seen + `}}}`,
+		"negative figure":    `{"windows":{"five_hour":{"used_percentage":-5,"resets_at":6000,` + seen + `}}}`,
+		"string figure":      `{"windows":{"five_hour":{"used_percentage":"5","resets_at":6000,` + seen + `}}}`,
+		"unencodable reset":  `{"windows":{"five_hour":{"used_percentage":5,"resets_at":999999999999,` + seen + `}}}`,
+		"missing reset":      `{"windows":{"five_hour":{"used_percentage":5,` + seen + `}}}`,
+		"missing seen_at":    `{"windows":{"five_hour":{"used_percentage":5,"resets_at":6000}}}`,
+		"zero seen_at":       `{"windows":{"five_hour":{"used_percentage":5,"resets_at":6000,"seen_at":"0001-01-01T00:00:00Z"}}}`,
+		"mixed valid/broken": `{"windows":{` + good + `,"five_hour":{"used_percentage":-1,"resets_at":6000,` + seen + `}}}`,
+		"window not object":  `{"windows":{"five_hour":3}}`,
+	}
+	for name, cache := range bad {
+		if err := os.WriteFile(claudeCachePath(), []byte(cache), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := readClaude(now)
+		if h.Status != StatusUnknown || h.Windows != nil || h.ReadAt != nil {
+			t.Errorf("%s: %+v, want unknown with no figure", name, h)
+		}
+		if _, err := json.Marshal(Report{Hosts: []Host{h}}); err != nil {
+			t.Errorf("%s: report does not encode: %v", name, err)
+		}
+	}
+	// Valid edge figures stay ok: 0 and above 100.
+	ok := `{"windows":{"five_hour":{"used_percentage":0,"resets_at":6000,` + seen + `},"seven_day":{"used_percentage":120,"resets_at":6000,` + seen + `}}}`
+	if err := os.WriteFile(claudeCachePath(), []byte(ok), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if h := readClaude(now); h.Status != StatusOK || *h.Windows[0].UsedPercent != 0 || *h.Windows[1].UsedPercent != 120 {
+		t.Fatalf("valid edges: %+v", h)
+	}
+}
+
+// A corrupt cache is replaced, never partly merged: a record decoded before the parse error does not survive, and an
+// invalid window in an otherwise readable cache is dropped (review R2 on PR #753).
+//
+// spec: harness / Claude Code status line wrapper
+func TestCachePayloadDiscardsCorruptState(t *testing.T) {
+	isolateHome(t)
+	if err := os.MkdirAll(filepath.Dir(claudeCachePath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const seen = `"seen_at":"2026-12-09T10:00:00Z"`
+	for name, cache := range map[string]string{
+		"parse error after a window": `{"windows":{"five_hour":{"used_percentage":50,"resets_at":4000000000,` + seen + `}},"sessions":"bad"}`,
+		"invalid window":             `{"windows":{"five_hour":{"used_percentage":-50,"resets_at":4000000000,` + seen + `}}}`,
+	} {
+		if err := os.WriteFile(claudeCachePath(), []byte(cache), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := cachePayload(payload(t, "s", map[string][2]float64{"seven_day": {20, 4e9}}), t0); err != nil {
+			t.Fatal(err)
+		}
+		c := readCache(t)
+		if _, ok := c.Windows["five_hour"]; ok || c.Windows["seven_day"].UsedPercentage != 20 {
+			t.Fatalf("%s: windows = %+v, want only the new seven_day", name, c.Windows)
+		}
+	}
+}

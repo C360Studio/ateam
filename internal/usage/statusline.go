@@ -375,10 +375,8 @@ func editSettings(path string, edit func(data []byte, exists bool) (out []byte, 
 	}
 	defer unlock()
 
-	target := path
-	if t, err := filepath.EvalSymlinks(path); err == nil {
-		target = t
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	target, err := settingsTarget(path)
+	if err != nil {
 		return false, err
 	}
 	data, err := os.ReadFile(target)
@@ -402,7 +400,13 @@ func editSettings(path string, edit func(data []byte, exists bool) (out []byte, 
 	dir := filepath.Dir(target)
 	var tmp string
 	if out != nil {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		// Only the settings path itself gets its directory created (~/.claude on a fresh machine); a link's target
+		// directory is the user's to make, so writing through a link into a missing directory is refused.
+		if target != path {
+			if _, err := os.Stat(dir); err != nil {
+				return false, fmt.Errorf("%s links to %s, whose directory is missing: %w", path, target, err)
+			}
+		} else if err := os.MkdirAll(dir, 0o700); err != nil {
 			return false, err
 		}
 		f, err := os.CreateTemp(dir, ".settings-*.json")
@@ -442,6 +446,33 @@ func editSettings(path string, edit func(data []byte, exists bool) (out []byte, 
 		return false, err
 	}
 	return true, nil
+}
+
+// settingsTarget follows path's symlink chain to the final entry, which may not exist (a dangling link), so edits
+// write through the link instead of replacing it (review R1 on PR #753). Relative link targets resolve against the
+// link's own directory. A chain longer than 40 links, as a loop is, is refused.
+func settingsTarget(path string) (string, error) {
+	target := path
+	for hops := 0; ; hops++ {
+		info, err := os.Lstat(target)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && info.Mode()&fs.ModeSymlink == 0 {
+			return target, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if hops == 40 {
+			return "", fmt.Errorf("%s: too many levels of symbolic links", path)
+		}
+		dest, err := os.Readlink(target)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(target), dest)
+		}
+		target = dest
+	}
 }
 
 // cacheDir is ateam's per-user cache directory, holding the status line cache and both locks.
