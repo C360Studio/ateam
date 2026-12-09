@@ -3,6 +3,7 @@
 ## 1. Approval
 
 - [x] 1.1 Owner approved proposal.md and design.md at sha256:99d0ab7180bd on 2026-12-09 in the developer session ("yes, approvedd"), after the judge approved the same digest (PR #753 comment 7552081337).
+- [ ] 1.2 Re-approve after the owner's R3 ruling ("#743 R3: (a)", PR #753 comment 7556692531) changed D5, the proposal and the spec delta. Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Wrapper
 
@@ -13,6 +14,8 @@
 - [x] 2.4 `internal/usage/usage.go:83`: read `claude` from the cache inside the 60 s cache. Accept: no file, corrupt file, all windows expired → `unknown`; ok with `read_at` the oldest `seen_at`; `/api/usage` handler test.
 - [x] 2.5 `docs/adoption.md`: install, uninstall, project-scope override and moved-binary notes.
 - [x] 2.6 Each new branch mutation-checked with `task mutate:check`; outcomes recorded in the PR. Done: 32 `detection`s (31 by `ateam mutate`, the signal re-raise by a hand-built mutant binary since it runs out of process); first-round survivors closed by new test cases, and two redundant canonical-form guards removed because the full command comparison already covers them.
+
+- [ ] 2.7 Review R3 per D5: `run` hands caching to a detached no-command `run` and never waits for it. Accept: with the save blocked through a seam, the wrapper's exit status, output and exit time are observed before the save is released, and the save lands afterwards (fails first against `a8d8fbf`'s `<-cached` wait); the detached process holds neither stdout nor stderr; mutation-checked.
 
 ## 3. Close
 
