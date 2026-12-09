@@ -473,7 +473,7 @@ func settingsTarget(path string) (string, error) {
 	}
 }
 
-// cacheDir is ateam's per-user cache directory, holding the status line cache and both locks.
+// cacheDir is ateam's per-user cache directory, holding the status line log and the settings lock.
 func cacheDir() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {

@@ -20,50 +20,31 @@ import (
 var claudeWindows = []string{"five_hour", "seven_day", "spend_limit"}
 
 const (
-	payloadCap    = 1 << 20            // bytes of stdin buffered for the cache; a larger payload is passed through only
-	sessionMaxAge = 7 * 24 * time.Hour // a session snapshot older than this is pruned on write
+	payloadCap = 1 << 20 // bytes of stdin decoded for the log; a larger payload is passed through only
+	logDays    = 8       // the reader joins today's log file and the seven before it, and deletes older ones
 )
 
-// cacheLockWait bounds the wait for the cache lock; past it the update is skipped (design D4). A var so a test can
-// lengthen it to prove serialization.
-var cacheLockWait = 100 * time.Millisecond
+// appendWait bounds how long run waits, once the user's command has exited, for the reading to be appended; past it
+// the reading is dropped (design D5). A var so a test can widen it on a slow machine.
+var appendWait = 20 * time.Millisecond
 
-// betweenCacheReadAndWrite is a test seam, nil in production: called under the lock after the cache is read and
-// before it is written, so a test can force writers to interleave.
-var betweenCacheReadAndWrite func()
+// beforeAppend is a test seam, nil in production: called after the payload is decoded and before it is appended.
+var beforeAppend func()
 
 // cachedWindow is one kept rate_limits window. SeenAt is when this exact figure was first seen.
 type cachedWindow struct {
-	UsedPercentage float64   `json:"used_percentage"`
-	ResetsAt       int64     `json:"resets_at"`
-	SeenAt         time.Time `json:"seen_at"`
+	UsedPercentage float64
+	ResetsAt       int64
+	SeenAt         time.Time
 }
 
-// sessionSnapshot is a session's latest current-context snapshot as Claude Code reported it (design D6): the
-// context_window object verbatim, nulls included, never cumulative session consumption.
-type sessionSnapshot struct {
-	CWD           string          `json:"cwd,omitempty"`
-	ContextWindow json.RawMessage `json:"context_window,omitempty"`
-	SeenAt        time.Time       `json:"seen_at"`
-}
-
-type claudeCache struct {
-	Windows  map[string]cachedWindow    `json:"windows,omitempty"`
-	Sessions map[string]sessionSnapshot `json:"sessions,omitempty"`
-}
-
-func claudeCachePath() string { return filepath.Join(cacheDir(), "claude-statusline.json") }
-
-// statusPayload is the part of Claude Code's status line stdin ateam reads.
-type statusPayload struct {
-	SessionID     string                     `json:"session_id"`
-	CWD           string                     `json:"cwd"`
-	RateLimits    map[string]json.RawMessage `json:"rate_limits"`
-	ContextWindow json.RawMessage            `json:"context_window"`
+// logPath is the day's status line log (design D4): one file per UTC date.
+func logPath(day time.Time) string {
+	return filepath.Join(cacheDir(), "claude-statusline-"+day.UTC().Format(time.DateOnly)+".jsonl")
 }
 
 // payloadWindow validates one rate_limits window: used_percentage finite and >= 0 (above 100 kept, as for Codex),
-// resets_at a positive integer whose time encodes. A malformed window is skipped; others still count.
+// resets_at a positive integer whose time encodes.
 func payloadWindow(raw json.RawMessage) (cachedWindow, bool) {
 	var w struct {
 		UsedPercentage *float64     `json:"used_percentage"`
@@ -82,161 +63,141 @@ func payloadWindow(raw json.RawMessage) (cachedWindow, bool) {
 	return cachedWindow{UsedPercentage: u, ResetsAt: r}, true
 }
 
-// storedWindow validates one persisted window with the payload rules plus a present, non-zero, encodable seen_at.
-// The reader trusts nothing the writer validated: the file is a source like any other (review R2 on PR #753).
-func storedWindow(raw json.RawMessage) (cachedWindow, bool) {
-	w, ok := payloadWindow(raw)
-	if !ok {
-		return cachedWindow{}, false
+// logLine is the line one payload appends (design D4): seen_at plus the payload's session_id, cwd, rate_limits and
+// context_window as given, absent members left out and nulls kept. ok is false when the payload is not a JSON object.
+func logLine(payload map[string]json.RawMessage, now time.Time) (line []byte, ok bool) {
+	if payload == nil {
+		return nil, false
 	}
-	var s struct {
-		SeenAt *time.Time `json:"seen_at"`
+	rec := map[string]json.RawMessage{}
+	for _, k := range []string{"session_id", "cwd", "rate_limits", "context_window"} {
+		if v, has := payload[k]; has {
+			rec[k] = v
+		}
 	}
-	if json.Unmarshal(raw, &s) != nil || s.SeenAt == nil || s.SeenAt.IsZero() || encodable(*s.SeenAt) != nil {
-		return cachedWindow{}, false
+	seen, err := json.Marshal(now.UTC())
+	if err != nil {
+		return nil, false
 	}
-	w.SeenAt = *s.SeenAt
-	return w, true
+	rec["seen_at"] = seen
+	line, err = json.Marshal(rec) // compacts each member, so the line holds no newline
+	if err != nil {
+		return nil, false
+	}
+	return append(line, '\n'), true
 }
 
-// parseCache decodes the cache file whole or not at all, keeping each known window that passes storedWindow and
-// naming the ones that do not.
-func parseCache(data []byte) (c claudeCache, invalid []string, err error) {
-	var raw struct {
-		Windows  map[string]json.RawMessage `json:"windows"`
-		Sessions map[string]sessionSnapshot `json:"sessions"`
+// appendLine adds line to the day's log with one O_APPEND write. There is no read, lock or temporary file, so the
+// writer never waits on another session; an interrupted write leaves at most a partial line, which the reader skips.
+func appendLine(line []byte, now time.Time) error {
+	if err := os.MkdirAll(cacheDir(), 0o700); err != nil {
+		return err
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return claudeCache{}, nil, err
-	}
-	c.Sessions = raw.Sessions
-	for _, name := range claudeWindows {
-		r, ok := raw.Windows[name]
-		if !ok {
-			continue
-		}
-		w, ok := storedWindow(r)
-		if !ok {
-			invalid = append(invalid, name)
-			continue
-		}
-		if c.Windows == nil {
-			c.Windows = map[string]cachedWindow{}
-		}
-		c.Windows[name] = w
-	}
-	return c, invalid, nil
-}
-
-// mergePayload joins one payload into c at time now (design D4). Per window the kept figure is the greater by
-// resets_at, then used_percentage; an equal figure keeps the earlier SeenAt. The join does not depend on the order
-// payloads arrive in, so an idle session repeating an old figure changes nothing.
-func mergePayload(c *claudeCache, p statusPayload, now time.Time) {
-	for _, name := range claudeWindows {
-		raw, ok := p.RateLimits[name]
-		if !ok {
-			continue
-		}
-		w, ok := payloadWindow(raw)
-		if !ok {
-			continue
-		}
-		w.SeenAt = now
-		if c.Windows == nil {
-			c.Windows = map[string]cachedWindow{}
-		}
-		kept, had := c.Windows[name]
-		switch {
-		case !had, w.ResetsAt > kept.ResetsAt, w.ResetsAt == kept.ResetsAt && w.UsedPercentage > kept.UsedPercentage:
-			c.Windows[name] = w
-		case w.ResetsAt == kept.ResetsAt && w.UsedPercentage == kept.UsedPercentage && now.Before(kept.SeenAt):
-			kept.SeenAt = now
-			c.Windows[name] = kept
-		}
-	}
-	if p.SessionID != "" {
-		if c.Sessions == nil {
-			c.Sessions = map[string]sessionSnapshot{}
-		}
-		if kept, had := c.Sessions[p.SessionID]; !had || !now.Before(kept.SeenAt) {
-			c.Sessions[p.SessionID] = sessionSnapshot{CWD: p.CWD, ContextWindow: p.ContextWindow, SeenAt: now}
-		}
-	}
-	for id, s := range c.Sessions {
-		if now.Sub(s.SeenAt) > sessionMaxAge {
-			delete(c.Sessions, id)
-		}
-	}
-}
-
-// cachePayload merges one status line payload into the cache file under the cache lock, replacing the file
-// atomically. It returns an error, and changes nothing, when the payload is not JSON or the lock is not obtained
-// within cacheLockWait.
-func cachePayload(payload []byte, now time.Time) error {
-	var p statusPayload
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return fmt.Errorf("status line payload: %w", err)
-	}
-	path := claudeCachePath()
-	unlock, err := lockFile(path+".lock", cacheLockWait)
+	f, err := os.OpenFile(logPath(now), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	var c claudeCache
-	if data, err := os.ReadFile(path); err == nil {
-		// A corrupt cache is replaced, never partly merged, and an invalid window in it is dropped: the cache holds
-		// only readings the next payloads restore (review R2 on PR #753).
-		c, _, _ = parseCache(data)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if betweenCacheReadAndWrite != nil {
-		betweenCacheReadAndWrite()
-	}
-	mergePayload(&c, p, now)
-	out, err := json.Marshal(c)
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".claude-statusline-*.json")
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(out)
+	_, werr := f.Write(line)
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(f.Name(), path)
-	}
-	if werr != nil {
-		_ = os.Remove(f.Name())
 	}
 	return werr
 }
 
-// readClaude reports the cached status line reading at now: unknown without a cache, with an unreadable one, or
-// with no unexpired window; otherwise ok with read_at the oldest first-seen time among the windows shown.
+// lineWindows validates one log line: a JSON object with a present, non-zero, encodable seen_at, and every known
+// window it carries valid. The reader trusts nothing a writer validated (review R2 on PR #753): an invalid line is
+// skipped whole, never read as 0.
+func lineWindows(line []byte) (map[string]cachedWindow, bool) {
+	var rec struct {
+		SeenAt     *time.Time                 `json:"seen_at"`
+		RateLimits map[string]json.RawMessage `json:"rate_limits"`
+	}
+	if json.Unmarshal(line, &rec) != nil || rec.SeenAt == nil || rec.SeenAt.IsZero() || encodable(*rec.SeenAt) != nil {
+		return nil, false
+	}
+	ws := map[string]cachedWindow{}
+	for _, name := range claudeWindows {
+		raw, has := rec.RateLimits[name]
+		if !has {
+			continue
+		}
+		w, ok := payloadWindow(raw)
+		if !ok {
+			return nil, false
+		}
+		w.SeenAt = *rec.SeenAt
+		ws[name] = w
+	}
+	return ws, true
+}
+
+// join folds w into kept (design D4): the greater by resets_at, then used_percentage, wins; an equal figure keeps
+// the earlier SeenAt. The result does not depend on the order lines are read in.
+func join(kept map[string]cachedWindow, name string, w cachedWindow) {
+	k, had := kept[name]
+	switch {
+	case !had, w.ResetsAt > k.ResetsAt, w.ResetsAt == k.ResetsAt && w.UsedPercentage > k.UsedPercentage:
+		kept[name] = w
+	case w.ResetsAt == k.ResetsAt && w.UsedPercentage == k.UsedPercentage && w.SeenAt.Before(k.SeenAt):
+		kept[name] = w
+	}
+}
+
+// readLog joins the valid lines of the logDays most recent daily files at now and deletes files dated before them.
+// lines counts the valid lines read.
+func readLog(now time.Time) (kept map[string]cachedWindow, lines int, err error) {
+	entries, err := os.ReadDir(cacheDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	oldest := now.UTC().AddDate(0, 0, -(logDays - 1)).Format(time.DateOnly)
+	kept = map[string]cachedWindow{}
+	for _, e := range entries {
+		date, isLog := strings.CutPrefix(e.Name(), "claude-statusline-")
+		date, isLog2 := strings.CutSuffix(date, ".jsonl")
+		if _, perr := time.Parse(time.DateOnly, date); !isLog || !isLog2 || perr != nil {
+			continue
+		}
+		path := filepath.Join(cacheDir(), e.Name())
+		if date < oldest {
+			_ = os.Remove(path)
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, line := range bytes.Split(data, []byte("\n")) {
+			ws, ok := lineWindows(line)
+			if !ok {
+				continue
+			}
+			lines++
+			for name, w := range ws {
+				join(kept, name, w)
+			}
+		}
+	}
+	return kept, lines, nil
+}
+
+// readClaude reports the logged status line reading at now: unknown with no valid line, an unreadable log, or no
+// unexpired window; otherwise ok with read_at the oldest first-seen time among the windows shown.
 func readClaude(now time.Time) Host {
 	const source, stability = "Claude Code status line", "documented"
-	data, err := os.ReadFile(claudeCachePath())
-	if errors.Is(err, fs.ErrNotExist) {
+	kept, lines, err := readLog(now)
+	if err != nil {
+		return unknown("claude", source, stability, "status line log unreadable: "+err.Error())
+	}
+	if lines == 0 {
 		return unknown("claude", source, stability, "no reading yet; run ateam statusline install (API-key sessions send none)")
-	}
-	if err != nil {
-		return unknown("claude", source, stability, "status line cache unreadable: "+err.Error())
-	}
-	c, invalid, err := parseCache(data)
-	if err != nil {
-		return unknown("claude", source, stability, "status line cache unparseable: "+err.Error())
-	}
-	if len(invalid) > 0 {
-		return unknown("claude", source, stability, "status line cache holds an invalid window: "+strings.Join(invalid, ", "))
 	}
 	h := Host{Host: "claude", Status: StatusOK, Source: source, Stability: stability}
 	for _, name := range claudeWindows {
-		w, ok := c.Windows[name]
+		w, ok := kept[name]
 		if !ok || !now.Before(time.Unix(w.ResetsAt, 0)) {
 			continue
 		}
@@ -247,36 +208,46 @@ func readClaude(now time.Time) Host {
 		}
 	}
 	if len(h.Windows) == 0 {
-		return unknown("claude", source, stability, "no current window in the status line cache")
+		return unknown("claude", source, stability, "no current window in the status line log")
 	}
 	return h
 }
 
-// capWriter keeps the first payloadCap bytes written to it and notes whether more arrived.
-type capWriter struct {
-	buf  bytes.Buffer
-	over bool
+// feed passes the stdin bytes run tees to the decoder until the decoder closes its end; it never fails, so the copy
+// to the user's command is never cut short by logging.
+type feed struct{ pw *io.PipeWriter }
+
+func (f feed) Write(p []byte) (int, error) {
+	_, _ = f.pw.Write(p) // after the decoder is done this fails at once with io.ErrClosedPipe
+	return len(p), nil
 }
 
-func (w *capWriter) Write(p []byte) (int, error) {
-	if room := payloadCap - w.buf.Len(); room > 0 {
-		if len(p) <= room {
-			w.buf.Write(p)
-		} else {
-			w.buf.Write(p[:room])
-			w.over = true
-		}
-	} else if len(p) > 0 {
-		w.over = true
+// logPayload decodes one JSON value from r, complete at its closing brace so it never waits for stdin to close, and
+// appends its line; it reads at most payloadCap bytes, so a larger payload is not logged. Failures are silent.
+func logPayload(r *io.PipeReader, now func() time.Time) {
+	var p map[string]json.RawMessage
+	err := json.NewDecoder(io.LimitReader(r, payloadCap)).Decode(&p)
+	_ = r.Close() // the feed stops here: later stdin bytes go only to the command
+	if err != nil {
+		return
 	}
-	return len(p), nil
+	t := now()
+	line, ok := logLine(p, t)
+	if !ok {
+		return
+	}
+	if beforeAppend != nil {
+		beforeAppend()
+	}
+	_ = appendLine(line, t)
 }
 
 // RunStatusLine is `ateam statusline run --state <enc>` (design D5). It runs the user's command exactly as Claude Code
 // does, `/bin/sh -c <command>` in this process's group (so Claude Code's SIGTERM to the group reaches it), with the
 // exact stdin bytes and inherited stdout and stderr, and returns its exit status. When the command dies by a signal,
-// kill is called with that signal so the caller can re-raise it. Caching runs alongside, bounded by the cache lock
-// wait, and never changes output or status. With no user command it prints nothing and returns 0.
+// that signal is returned so the caller can re-raise it. The reading is logged while the command runs; once the
+// command has exited, run waits at most appendWait for it and then drops it. With no user command it prints nothing
+// and returns 0, waiting at most appendWait from its start.
 func RunStatusLine(enc string, stdin io.Reader, stdout, stderr io.Writer, now func() time.Time) (code int, signal syscall.Signal) {
 	s, err := decodeState(enc)
 	cmdText := ""
@@ -288,10 +259,19 @@ func RunStatusLine(enc string, stdin io.Reader, stdout, stderr io.Writer, now fu
 		fmt.Fprintf(stderr, "ateam statusline run: %v\n", err)
 		return 1, 0
 	}
-	captured := &capWriter{}
+	pr, pw := io.Pipe()
+	tee := feed{pw: pw}
+	logged := make(chan struct{})
+	go func() {
+		defer close(logged)
+		logPayload(pr, now)
+	}()
 	if cmdText == "" {
-		_, _ = io.Copy(captured, stdin)
-		cacheIfComplete(captured, now)
+		go func() {
+			_, _ = io.Copy(tee, stdin)
+			_ = pw.Close()
+		}()
+		waitLogged(logged)
 		return 0, 0
 	}
 
@@ -306,19 +286,17 @@ func RunStatusLine(enc string, stdin io.Reader, stdout, stderr io.Writer, now fu
 		fmt.Fprintf(stderr, "ateam statusline run: %v\n", err)
 		return 127, 0
 	}
-	cached := make(chan struct{})
 	go func() {
-		defer close(cached)
 		// A command that exits without reading makes the pipe write fail with EPIPE (an error, not a signal, on a
-		// descriptor other than 1 or 2); the rest of stdin is still read so the reading is cached.
-		if _, err := io.Copy(pipe, io.TeeReader(stdin, captured)); err != nil {
-			_, _ = io.Copy(captured, stdin)
+		// descriptor other than 1 or 2); the rest of stdin still feeds the decoder.
+		if _, err := io.Copy(pipe, io.TeeReader(stdin, tee)); err != nil {
+			_, _ = io.Copy(tee, stdin)
 		}
 		_ = pipe.Close()
-		cacheIfComplete(captured, now)
+		_ = pw.Close()
 	}()
 	werr := cmd.Wait()
-	<-cached
+	waitLogged(logged)
 	if werr == nil {
 		return 0, 0
 	}
@@ -333,10 +311,12 @@ func RunStatusLine(enc string, stdin io.Reader, stdout, stderr io.Writer, now fu
 	return 1, 0
 }
 
-// cacheIfComplete caches the captured payload unless it exceeded the cap; every failure is silent (design D5).
-func cacheIfComplete(c *capWriter, now func() time.Time) {
-	if c.over {
-		return
+// waitLogged waits for the reading to be logged, at most appendWait (design D5); past it the reading is dropped.
+func waitLogged(logged <-chan struct{}) {
+	t := time.NewTimer(appendWait)
+	defer t.Stop()
+	select {
+	case <-logged:
+	case <-t.C:
 	}
-	_ = cachePayload(c.buf.Bytes(), now())
 }

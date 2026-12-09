@@ -3,9 +3,13 @@ package usage
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,24 +33,45 @@ func payload(t *testing.T, session string, windows map[string][2]float64) []byte
 	return b
 }
 
-func readCache(t *testing.T) claudeCache {
+// line builds a log line by hand, in the D4 form, independently of logLine.
+func line(seen time.Time, rateLimits string) string {
+	return fmt.Sprintf(`{"rate_limits":%s,"seen_at":%q}`, rateLimits, seen.UTC().Format(time.RFC3339Nano))
+}
+
+func writeClaudeLog(t *testing.T, day time.Time, lines ...string) {
 	t.Helper()
-	var c claudeCache
-	data, err := os.ReadFile(claudeCachePath())
+	if err := os.MkdirAll(cacheDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(logPath(day), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(data, &c); err != nil {
+	defer f.Close()
+	for _, l := range lines {
+		if _, err := f.WriteString(l + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func logLines(t *testing.T, day time.Time) []string {
+	t.Helper()
+	data, err := os.ReadFile(logPath(day))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
 // History table, expected values written from the D4 rule: per window the later resets_at wins, then the higher
 // share; an equal figure keeps its first-seen time; a lower or older figure from an idle session changes nothing.
 //
 // spec: harness / Claude Code status line wrapper
-func TestMergeKeepsNewestFigure(t *testing.T) {
+func TestJoinKeepsNewestFigure(t *testing.T) {
 	steps := []struct {
 		at   time.Duration
 		used float64
@@ -60,132 +85,218 @@ func TestMergeKeepsNewestFigure(t *testing.T) {
 		{4 * time.Minute, 5, 2000, cachedWindow{5, 2000, t0.Add(4 * time.Minute)}},     // a new window resets the share
 		{5 * time.Minute, 90, 1000, cachedWindow{5, 2000, t0.Add(4 * time.Minute)}},    // the old window never returns
 		{6 * time.Minute, 120, 2000, cachedWindow{120, 2000, t0.Add(6 * time.Minute)}}, // above 100 kept as given
+		{5 * time.Minute, 120, 2000, cachedWindow{120, 2000, t0.Add(5 * time.Minute)}}, // an earlier sighting, read late
 	}
-	var c claudeCache
+	kept := map[string]cachedWindow{}
 	for i, s := range steps {
-		raw, _ := json.Marshal(map[string]any{"used_percentage": s.used, "resets_at": s.r})
-		mergePayload(&c, statusPayload{RateLimits: map[string]json.RawMessage{"five_hour": raw}}, t0.Add(s.at))
-		got := c.Windows["five_hour"]
+		join(kept, "five_hour", cachedWindow{s.used, s.r, t0.Add(s.at)})
+		got := kept["five_hour"]
 		if got.UsedPercentage != s.want.UsedPercentage || got.ResetsAt != s.want.ResetsAt || !got.SeenAt.Equal(s.want.SeenAt) {
 			t.Fatalf("step %d: kept %+v, want %+v", i, got, s.want)
 		}
 	}
-	// An equal figure seen earlier (arriving late) moves first-seen back: the join's result does not depend on order.
-	raw, _ := json.Marshal(map[string]any{"used_percentage": 120, "resets_at": 2000})
-	mergePayload(&c, statusPayload{RateLimits: map[string]json.RawMessage{"five_hour": raw}}, t0.Add(5*time.Minute))
-	if got := c.Windows["five_hour"].SeenAt; !got.Equal(t0.Add(5 * time.Minute)) {
-		t.Fatalf("seen_at = %v, want the earlier sighting", got)
-	}
 }
 
-// spec: harness / Claude Code status line wrapper
-func TestMergeSkipsMalformedWindowsOnly(t *testing.T) {
-	var c claudeCache
-	p := statusPayload{RateLimits: map[string]json.RawMessage{
-		"five_hour":   json.RawMessage(`{"used_percentage": -1, "resets_at": 1000}`),
-		"seven_day":   json.RawMessage(`{"used_percentage": 40, "resets_at": 2000}`),
-		"spend_limit": json.RawMessage(`{"used_percentage": "40", "resets_at": 2000}`),
-		"other":       json.RawMessage(`{"used_percentage": 1, "resets_at": 2000}`),
-	}}
-	mergePayload(&c, p, t0)
-	for _, bad := range []string{`{"used_percentage": 1, "resets_at": 0}`, `{"used_percentage": 1, "resets_at": 1.5}`,
-		`{"used_percentage": 1}`, `{"resets_at": 5}`, `null`, `{"used_percentage": 1, "resets_at": 999999999999}`} {
-		mergePayload(&c, statusPayload{RateLimits: map[string]json.RawMessage{"five_hour": json.RawMessage(bad)}}, t0)
-	}
-	if len(c.Windows) != 1 || c.Windows["seven_day"].UsedPercentage != 40 {
-		t.Fatalf("windows = %+v, want only seven_day 40", c.Windows)
-	}
-}
-
-// spec: harness / Claude Code status line wrapper
-func TestMergeKeepsSessionSnapshotsAndPrunes(t *testing.T) {
-	var c claudeCache
-	mergePayload(&c, statusPayload{SessionID: "old", ContextWindow: json.RawMessage(`{"a":1}`)}, t0)
-	mergePayload(&c, statusPayload{SessionID: "s", CWD: "/w", ContextWindow: json.RawMessage(`{"total_input_tokens":5,"current_usage":null}`)}, t0.Add(time.Hour))
-	mergePayload(&c, statusPayload{SessionID: "s", ContextWindow: json.RawMessage(`{"total_input_tokens":1}`)}, t0.Add(30*time.Minute)) // older, ignored
-	if got := string(c.Sessions["s"].ContextWindow); got != `{"total_input_tokens":5,"current_usage":null}` {
-		t.Fatalf("snapshot = %s", got)
-	}
-	mergePayload(&c, statusPayload{SessionID: "new"}, t0.Add(7*24*time.Hour+time.Second))
-	if _, ok := c.Sessions["old"]; ok {
-		t.Fatal("a session older than 7 days was kept")
-	}
-	if _, ok := c.Sessions["s"]; !ok {
-		t.Fatal("a session younger than 7 days was pruned")
-	}
-	b, _ := json.Marshal(c)
-	if !bytes.Contains(b, []byte(`"current_usage":null`)) {
-		t.Fatalf("null not kept: %s", b)
-	}
-}
-
-// Two writers forced to overlap: A has read the cache and pauses; B starts. With the lock, B waits and merges after
-// A, so both readings and both sessions survive. Without it, B writes first and A's stale-based write loses B's.
-// Reference: the join of both payloads, written from the rule.
+// Lines in every order, split across two daily files, join to the same reading; the reference is written by hand from
+// the D4 rule, not computed by join.
 //
 // spec: harness / Claude Code status line wrapper
-func TestCacheSerializesConcurrentWriters(t *testing.T) {
-	isolateHome(t)
-	cacheLockWait = 5 * time.Second
-	t.Cleanup(func() { cacheLockWait = 100 * time.Millisecond; betweenCacheReadAndWrite = nil })
-	if err := cachePayload(payload(t, "z", map[string][2]float64{"five_hour": {10, 4e9}}), t0); err != nil {
-		t.Fatal(err)
+func TestReadLogIsOrderIndependent(t *testing.T) {
+	now := t0
+	lines := []string{
+		line(t0.Add(-3*time.Hour), `{"five_hour":{"used_percentage":10,"resets_at":4000000000}}`),
+		line(t0.Add(-2*time.Hour), `{"five_hour":{"used_percentage":30,"resets_at":4000000000},"seven_day":{"used_percentage":5,"resets_at":4100000000}}`),
+		line(t0.Add(-1*time.Hour), `{"five_hour":{"used_percentage":20,"resets_at":4000000000}}`),                                                             // idle repeat of an older figure
+		line(t0.Add(-90*time.Minute), `{"five_hour":{"used_percentage":30,"resets_at":4000000000}}`),                                                          // equal figure, later
+		line(t0.Add(-26*time.Hour), `{"seven_day":{"used_percentage":40,"resets_at":4000000000},"spend_limit":{"used_percentage":1,"resets_at":4200000000}}`), // older window
+		line(t0.Add(-25*time.Hour), `{"seven_day":{"used_percentage":2,"resets_at":4100000000}}`),
+		line(t0.Add(-30*time.Minute), `null`),
 	}
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	betweenCacheReadAndWrite = func() {
-		first := false
-		once.Do(func() { first = true })
-		if first {
-			close(entered)
-			<-release
-		}
+	want := map[string]cachedWindow{
+		"five_hour":   {30, 4000000000, t0.Add(-2 * time.Hour)},
+		"seven_day":   {5, 4100000000, t0.Add(-2 * time.Hour)},
+		"spend_limit": {1, 4200000000, t0.Add(-26 * time.Hour)},
 	}
-	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		errs[0] = cachePayload(payload(t, "a", map[string][2]float64{"five_hour": {40, 4e9}}), t0.Add(time.Minute))
-	}()
-	<-entered
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		errs[1] = cachePayload(payload(t, "b", map[string][2]float64{"seven_day": {20, 4e9}}), t0.Add(2*time.Minute))
-	}()
-	time.Sleep(100 * time.Millisecond) // B is now blocked on the lock, or (without one) has written
-	close(release)
-	wg.Wait()
-	if errs[0] != nil || errs[1] != nil {
-		t.Fatal(errs)
+	rng := rand.New(rand.NewSource(1))
+	for trial := 0; trial < 50; trial++ {
+		t.Run(strconv.Itoa(trial), func(t *testing.T) {
+			isolateHome(t)
+			for _, i := range rng.Perm(len(lines)) {
+				day := now
+				if rng.Intn(2) == 0 {
+					day = now.AddDate(0, 0, -1)
+				}
+				writeClaudeLog(t, day, lines[i])
+			}
+			kept, n, err := readLog(now)
+			if err != nil || n != len(lines) {
+				t.Fatalf("readLog = %d lines, %v", n, err)
+			}
+			for name, w := range want {
+				g := kept[name]
+				if g.UsedPercentage != w.UsedPercentage || g.ResetsAt != w.ResetsAt || !g.SeenAt.Equal(w.SeenAt) {
+					t.Fatalf("%s = %+v, want %+v", name, g, w)
+				}
+			}
+		})
 	}
-	c := readCache(t)
-	if c.Windows["five_hour"].UsedPercentage != 40 || c.Windows["seven_day"].UsedPercentage != 20 {
-		t.Fatalf("windows = %+v, want five_hour 40 and seven_day 20", c.Windows)
+}
+
+// TestAppendHelperProcess is not a test: run by TestConcurrentAppendsFromSeparateProcesses as a separate writer.
+//
+// spec: harness / Claude Code status line wrapper
+func TestAppendHelperProcess(t *testing.T) {
+	id := os.Getenv("ATEAM_TEST_APPEND_WRITER")
+	if id == "" {
+		t.Skip("helper process")
 	}
-	for _, id := range []string{"z", "a", "b"} {
-		if _, ok := c.Sessions[id]; !ok {
-			t.Fatalf("session %s lost: %+v", id, c.Sessions)
+	for i := 0; i < 200; i++ {
+		var p map[string]json.RawMessage
+		_ = json.Unmarshal(payload(t, id, map[string][2]float64{"five_hour": {float64(i), 4e9}}), &p)
+		l, _ := logLine(p, t0.Add(time.Duration(i)*time.Second))
+		if err := appendLine(l, t0); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
 
+// Four processes append 200 lines each at once, with no lock: every line is read back whole, each session is present,
+// and the join holds the greatest figure any of them wrote (199, first seen at t0+199s).
+//
 // spec: harness / Claude Code status line wrapper
-func TestCacheSkipsWhenLockNotObtainedInTime(t *testing.T) {
-	isolateHome(t)
-	unlock, err := lockFile(claudeCachePath()+".lock", time.Second)
-	if err != nil {
+func TestConcurrentAppendsFromSeparateProcesses(t *testing.T) {
+	home := isolateHome(t)
+	var wg sync.WaitGroup
+	errs := make([]error, 4)
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			cmd := exec.Command(os.Args[0], "-test.run=^TestAppendHelperProcess$")
+			cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CACHE_HOME="+filepath.Join(home, ".cache"), "ATEAM_TEST_APPEND_WRITER=s"+strconv.Itoa(w))
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				errs[w] = fmt.Errorf("%v: %s", err, out)
+			}
+		}(w)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, n, err := readLog(t0)
+	if err != nil || n != 800 {
+		t.Fatalf("readLog = %d valid lines, %v; want 800", n, err)
+	}
+	if w := kept["five_hour"]; w.UsedPercentage != 199 || !w.SeenAt.Equal(t0.Add(199*time.Second)) {
+		t.Fatalf("five_hour = %+v", w)
+	}
+	all := strings.Join(logLines(t, t0), "\n")
+	for w := 0; w < 4; w++ {
+		if !strings.Contains(all, `"session_id":"s`+strconv.Itoa(w)+`"`) {
+			t.Fatalf("session s%d lost", w)
+		}
+	}
+}
+
+// Each line keeps seen_at and the payload's session_id, cwd, rate_limits and context_window as given: nulls kept,
+// absent members left out, other members dropped, one line with no newline inside. A non-object payload is not logged.
+//
+// spec: harness / Claude Code status line wrapper
+func TestLogLineKeepsSnapshotAsGiven(t *testing.T) {
+	var p map[string]json.RawMessage
+	in := `{"session_id":"s","cwd":"/w",
+	  "context_window":{"total_input_tokens":5,"current_usage":null},"transcript_path":"/secret","model":{"id":"x"}}`
+	if err := json.Unmarshal([]byte(in), &p); err != nil {
 		t.Fatal(err)
 	}
-	defer unlock()
-	start := time.Now()
-	err = cachePayload(payload(t, "a", map[string][2]float64{"five_hour": {1, 4e9}}), t0)
-	if err == nil || time.Since(start) > time.Second {
-		t.Fatalf("cachePayload = %v after %v, want a skip within the 100 ms wait", err, time.Since(start))
+	l, ok := logLine(p, t0)
+	want := `{"context_window":{"total_input_tokens":5,"current_usage":null},"cwd":"/w","seen_at":"2026-12-09T10:00:00Z","session_id":"s"}` + "\n"
+	if !ok || string(l) != want {
+		t.Fatalf("line = %q, want %q", l, want)
 	}
-	if _, err := os.Stat(claudeCachePath()); !os.IsNotExist(err) {
-		t.Fatalf("cache written despite the held lock: %v", err)
+	for _, bad := range []string{`null`, `[1]`, `3`} {
+		var q map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(bad), &q)
+		if _, ok := logLine(q, t0); ok {
+			t.Fatalf("%s logged", bad)
+		}
+	}
+}
+
+// Invalid lines are skipped whole and never read as 0 (review R2 on PR #753, now per line): alone they leave claude
+// unknown with no figure; beside a valid line they do not replace its figure.
+//
+// spec: harness / Subscription usage readings
+func TestReadClaudeSkipsInvalidLines(t *testing.T) {
+	now := time.Unix(5000, 0)
+	seen := `"seen_at":"2026-12-09T10:00:00Z"`
+	bad := map[string]string{
+		"torn":               `{"rate_limits":{"five_hour":{"used_percentage":90,"resets_at":6000}},"seen_at":"2026-12-09T1`,
+		"not an object":      `[1,2]`,
+		"null":               `null`,
+		"missing seen_at":    `{"rate_limits":{"five_hour":{"used_percentage":90,"resets_at":6000}}}`,
+		"zero seen_at":       `{"rate_limits":{"five_hour":{"used_percentage":90,"resets_at":6000}},"seen_at":"0001-01-01T00:00:00Z"}`,
+		"missing figure":     `{"rate_limits":{"five_hour":{"resets_at":6000}},` + seen + `}`,
+		"null figure":        `{"rate_limits":{"five_hour":{"used_percentage":null,"resets_at":6000}},` + seen + `}`,
+		"negative figure":    `{"rate_limits":{"five_hour":{"used_percentage":-5,"resets_at":6000}},` + seen + `}`,
+		"string figure":      `{"rate_limits":{"five_hour":{"used_percentage":"95","resets_at":6000}},` + seen + `}`,
+		"unencodable reset":  `{"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":999999999999}},` + seen + `}`,
+		"fractional reset":   `{"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":6000.5}},` + seen + `}`,
+		"zero reset":         `{"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":0}},` + seen + `}`,
+		"missing reset":      `{"rate_limits":{"five_hour":{"used_percentage":95}},` + seen + `}`,
+		"window not object":  `{"rate_limits":{"five_hour":3},` + seen + `}`,
+		"rate_limits string": `{"rate_limits":"x",` + seen + `}`,
+		"one bad of two":     `{"rate_limits":{"seven_day":{"used_percentage":99,"resets_at":7000},"five_hour":{"used_percentage":-1,"resets_at":6000}},` + seen + `}`,
+	}
+	for name, l := range bad {
+		t.Run(name, func(t *testing.T) {
+			isolateHome(t)
+			writeClaudeLog(t, now, l)
+			h := readClaude(now)
+			if h.Status != StatusUnknown || h.Windows != nil || h.ReadAt != nil || !strings.Contains(h.Reason, "no reading yet") {
+				t.Fatalf("%+v, want unknown with no figure", h)
+			}
+			if _, err := json.Marshal(Report{Hosts: []Host{h}}); err != nil {
+				t.Fatalf("report does not encode: %v", err)
+			}
+			writeClaudeLog(t, now, line(time.Unix(4000, 0), `{"five_hour":{"used_percentage":0,"resets_at":6000},"seven_day":{"used_percentage":120,"resets_at":7000}}`))
+			h = readClaude(now)
+			if h.Status != StatusOK || len(h.Windows) != 2 || *h.Windows[0].UsedPercent != 0 || *h.Windows[1].UsedPercent != 120 {
+				t.Fatalf("valid line beside it: %+v", h)
+			}
+		})
+	}
+}
+
+// The reader keeps today's file and the seven before it, deletes older log files, and leaves other files alone.
+//
+// spec: harness / Claude Code status line wrapper
+func TestReadLogPrunesFilesOlderThanEightDays(t *testing.T) {
+	isolateHome(t)
+	l := line(t0, `{"five_hour":{"used_percentage":1,"resets_at":4000000000}}`)
+	for d := 0; d <= 9; d++ {
+		writeClaudeLog(t, t0.AddDate(0, 0, -d), l)
+	}
+	writeClaudeLog(t, t0.AddDate(0, 0, 1), l) // a later date (clock skew) is read, not deleted
+	other := filepath.Join(cacheDir(), "claude-statusline-notes.jsonl")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, n, err := readLog(t0)
+	if err != nil || n != 9 {
+		t.Fatalf("readLog = %d lines, %v; want 9 (8 days and tomorrow)", n, err)
+	}
+	for d := -1; d <= 9; d++ {
+		_, err := os.Stat(logPath(t0.AddDate(0, 0, -d)))
+		if kept := err == nil; kept != (d <= 7) {
+			t.Fatalf("day -%d kept = %v", d, kept)
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal("a file that is not a dated log was deleted")
 	}
 }
 
@@ -194,28 +305,16 @@ func TestReadClaude(t *testing.T) {
 	isolateHome(t)
 	now := time.Unix(5000, 0)
 	if h := readClaude(now); h.Status != StatusUnknown || !strings.Contains(h.Reason, "no reading yet") || h.ReadAt != nil {
-		t.Fatalf("no cache: %+v", h)
+		t.Fatalf("no log: %+v", h)
 	}
-	if err := os.MkdirAll(filepath.Dir(claudeCachePath()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(s string) {
-		if err := os.WriteFile(claudeCachePath(), []byte(s), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(`{"windows":`)
-	if h := readClaude(now); h.Status != StatusUnknown || !strings.Contains(h.Reason, "unparseable") {
-		t.Fatalf("corrupt cache: %+v", h)
-	}
-	write(`{"windows":{"five_hour":{"used_percentage":50,"resets_at":5000,"seen_at":"2026-12-09T10:00:00Z"}}}`)
+	writeClaudeLog(t, now, line(t0, `{"five_hour":{"used_percentage":50,"resets_at":5000}}`))
 	if h := readClaude(now); h.Status != StatusUnknown || !strings.Contains(h.Reason, "no current window") {
 		t.Fatalf("expired at exactly resets_at: %+v", h)
 	}
-	write(`{"windows":{
-		"spend_limit":{"used_percentage":0,"resets_at":9000,"seen_at":"2026-12-09T10:05:00Z"},
-		"seven_day":{"used_percentage":41.5,"resets_at":6000,"seen_at":"2026-12-09T09:00:00Z"},
-		"five_hour":{"used_percentage":50,"resets_at":4999,"seen_at":"2026-12-09T08:00:00Z"}}}`)
+	writeClaudeLog(t, now,
+		line(time.Date(2026, 12, 9, 10, 5, 0, 0, time.UTC), `{"spend_limit":{"used_percentage":0,"resets_at":9000}}`),
+		line(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), `{"seven_day":{"used_percentage":41.5,"resets_at":6000}}`),
+		line(time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC), `{"five_hour":{"used_percentage":50,"resets_at":4999}}`))
 	h := readClaude(now)
 	if h.Status != StatusOK || h.Stability != "documented" || len(h.Windows) != 2 {
 		t.Fatalf("ok reading: %+v", h)
@@ -227,6 +326,12 @@ func TestReadClaude(t *testing.T) {
 	}
 	if !h.ReadAt.Equal(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)) {
 		t.Fatalf("read_at = %v", h.ReadAt)
+	}
+	if err := os.Chmod(logPath(now), 0); err != nil {
+		t.Fatal(err)
+	}
+	if h := readClaude(now); h.Status != StatusUnknown || !strings.Contains(h.Reason, "unreadable") {
+		t.Fatalf("unreadable log: %+v", h)
 	}
 }
 
@@ -259,43 +364,44 @@ func shDirect(t *testing.T, command string, stdin []byte) (stdout, stderr string
 }
 
 // The wrapper's stdout, stderr and exit status equal the command's own run by /bin/sh -c on the same stdin, and
-// caching (valid, invalid, oversized, unwritable) never changes them.
+// logging (valid, invalid, oversized) never changes them.
 //
 // spec: harness / Claude Code status line wrapper
 func TestRunMatchesDirectInvocation(t *testing.T) {
 	valid := payload(t, "s", map[string][2]float64{"seven_day": {45, 4e9}})
 	big := bytes.Repeat([]byte("x"), 2<<20)
-	// Valid JSON padded with spaces. Over the 1 MiB cap it is passed through but not cached, though its first MiB
-	// alone would still parse (trailing padding). At 900 KiB with leading padding, so any truncation fails to parse,
-	// it is still cached when the command never reads stdin and the pipe fills.
+	// Valid JSON followed by 2 MiB of padding: the value is complete at its closing brace, so it is logged. A value
+	// itself larger than the 1 MiB cap is passed through but not logged.
 	bigValid := append(append([]byte{}, valid...), bytes.Repeat([]byte(" "), 2<<20)...)
-	midValid := append(bytes.Repeat([]byte(" "), 900<<10), valid...)
+	hugeValue := []byte(`{"session_id":"` + strings.Repeat("x", 2<<20) + `"}`)
 	cases := []struct {
 		name, command string
 		stdin         []byte
-		cached        bool
+		logged        bool
 	}{
 		{"stdin, stderr and exit 3", `printf '[%s]' "$(cat)"; echo err >&2; exit 3`, valid, true},
 		{"inline syntax", `a=1; [ "$a" = 1 ] && echo yes | tr y Y; echo "$0"`, valid, true},
 		{"invalid payload", `cat; echo`, []byte("not json"), false},
 		{"oversized payload", `cat`, big, false},
-		{"oversized valid payload", `cat | wc -c`, bigValid, false},
+		{"valid payload with oversized padding", `cat | wc -c`, bigValid, true},
+		{"value over the cap", `cat | wc -c`, hugeValue, false},
 		{"never reads stdin", `echo done`, big, false},
-		{"never reads a valid payload", `echo done`, midValid, true},
-		{"killed by a signal", `echo before; kill -9 $$`, valid, true},
+		{"never reads a valid payload larger than a pipe", `echo done`, append(bytes.Repeat([]byte(" "), 200<<10), valid...), true},
+		{"killed by a signal", `cat >/dev/null; echo before; kill -9 $$`, valid, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateHome(t)
+			appendWait = 5 * time.Second // generous here: the bound itself is tested below
+			t.Cleanup(func() { appendWait = 20 * time.Millisecond })
 			wo, we, wc, ws := shDirect(t, tc.command, tc.stdin)
 			var o, e bytes.Buffer
 			code, sig := RunStatusLine(runState(t, tc.command), bytes.NewReader(tc.stdin), &o, &e, func() time.Time { return t0 })
 			if o.String() != wo || e.String() != we || code != wc || sig != ws {
 				t.Fatalf("run = (%d, %v, %q, %q), direct = (%d, %v, %q, %q)", code, sig, trim(o.String()), e.String(), wc, ws, trim(wo), we)
 			}
-			_, err := os.Stat(claudeCachePath())
-			if cached := err == nil; cached != tc.cached {
-				t.Fatalf("cached = %v for %s", cached, tc.name)
+			if logged := len(logLines(t, t0)) == 1; logged != tc.logged {
+				t.Fatalf("logged = %v for %s", logged, tc.name)
 			}
 		})
 	}
@@ -309,13 +415,13 @@ func trim(s string) string {
 }
 
 // spec: harness / Claude Code status line wrapper
-func TestRunUnwritableCacheChangesNothing(t *testing.T) {
+func TestRunUnwritableLogChangesNothing(t *testing.T) {
 	home := isolateHome(t)
 	blocker := filepath.Join(home, "file")
 	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", blocker) // the cache directory would sit under a regular file
+	t.Setenv("HOME", blocker) // the log directory would sit under a regular file
 	t.Setenv("XDG_CACHE_HOME", blocker)
 	var o, e bytes.Buffer
 	cmd := `cat; exit 4`
@@ -333,82 +439,92 @@ func TestRunWithoutUserCommandPrintsNothing(t *testing.T) {
 	if code != 0 || sig != 0 || o.Len() != 0 || e.Len() != 0 {
 		t.Fatalf("run = %d %v %q %q", code, sig, o.String(), e.String())
 	}
-	if c := readCache(t); c.Windows["five_hour"].UsedPercentage != 7 {
-		t.Fatalf("not cached: %+v", c)
+	if kept, _, _ := readLog(t0); kept["five_hour"].UsedPercentage != 7 {
+		t.Fatalf("not logged: %+v", kept)
 	}
 }
 
 func execSh(command string) *exec.Cmd { return exec.Command("/bin/sh", "-c", command) }
 
-// Persisted cache records are validated on read like payload windows (review R2 on PR #753): any invalid window
-// makes claude unknown as a whole, never a fabricated 0, a negative share or an unencodable time.
+// Review R3 on PR #753: with the append blocked, run still finishes within the 20 ms bound after the command exits
+// (or after its start, with no command), with output and status unchanged, and the reading is dropped. Before the
+// fix, run waited for logging to finish and this blocked until the watchdog.
 //
-// spec: harness / Subscription usage readings
-func TestReadClaudeRejectsInvalidCacheRecords(t *testing.T) {
-	isolateHome(t)
-	if err := os.MkdirAll(filepath.Dir(claudeCachePath()), 0o700); err != nil {
-		t.Fatal(err)
+// spec: harness / Claude Code status line wrapper
+func TestRunDoesNotWaitPastTheBound(t *testing.T) {
+	cases := []struct {
+		name, command, out string
+		code               int
+	}{
+		{"exits at once without reading stdin", `exit 0`, "", 0},
+		{"reads stdin", `cat >/dev/null; echo hi; exit 5`, "hi\n", 5},
+		{"no user command", "", "", 0},
 	}
-	now := time.Unix(5000, 0)
-	const seen = `"seen_at":"2026-12-09T10:00:00Z"`
-	const good = `"seven_day":{"used_percentage":10,"resets_at":6000,` + seen + `}`
-	bad := map[string]string{
-		"missing figure":     `{"windows":{"five_hour":{"resets_at":6000,` + seen + `}}}`,
-		"null figure":        `{"windows":{"five_hour":{"used_percentage":null,"resets_at":6000,` + seen + `}}}`,
-		"negative figure":    `{"windows":{"five_hour":{"used_percentage":-5,"resets_at":6000,` + seen + `}}}`,
-		"string figure":      `{"windows":{"five_hour":{"used_percentage":"5","resets_at":6000,` + seen + `}}}`,
-		"unencodable reset":  `{"windows":{"five_hour":{"used_percentage":5,"resets_at":999999999999,` + seen + `}}}`,
-		"missing reset":      `{"windows":{"five_hour":{"used_percentage":5,` + seen + `}}}`,
-		"missing seen_at":    `{"windows":{"five_hour":{"used_percentage":5,"resets_at":6000}}}`,
-		"zero seen_at":       `{"windows":{"five_hour":{"used_percentage":5,"resets_at":6000,"seen_at":"0001-01-01T00:00:00Z"}}}`,
-		"mixed valid/broken": `{"windows":{` + good + `,"five_hour":{"used_percentage":-1,"resets_at":6000,` + seen + `}}}`,
-		"window not object":  `{"windows":{"five_hour":3}}`,
-	}
-	for name, cache := range bad {
-		if err := os.WriteFile(claudeCachePath(), []byte(cache), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		h := readClaude(now)
-		if h.Status != StatusUnknown || h.Windows != nil || h.ReadAt != nil {
-			t.Errorf("%s: %+v, want unknown with no figure", name, h)
-		}
-		if _, err := json.Marshal(Report{Hosts: []Host{h}}); err != nil {
-			t.Errorf("%s: report does not encode: %v", name, err)
-		}
-	}
-	// Valid edge figures stay ok: 0 and above 100.
-	ok := `{"windows":{"five_hour":{"used_percentage":0,"resets_at":6000,` + seen + `},"seven_day":{"used_percentage":120,"resets_at":6000,` + seen + `}}}`
-	if err := os.WriteFile(claudeCachePath(), []byte(ok), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if h := readClaude(now); h.Status != StatusOK || *h.Windows[0].UsedPercent != 0 || *h.Windows[1].UsedPercent != 120 {
-		t.Fatalf("valid edges: %+v", h)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateHome(t)
+			release := make(chan struct{})
+			entered := make(chan struct{}, 1)
+			beforeAppend = func() { entered <- struct{}{}; <-release }
+			t.Cleanup(func() { beforeAppend = nil })
+			type result struct {
+				code    int
+				out     string
+				elapsed time.Duration
+			}
+			done := make(chan result, 1)
+			go func() {
+				var o, e bytes.Buffer
+				stdin := payload(t, "s", map[string][2]float64{"five_hour": {7, 4e9}})
+				start := time.Now()
+				code, _ := RunStatusLine(runState(t, tc.command), bytes.NewReader(stdin), &o, &e, func() time.Time { return t0 })
+				done <- result{code, o.String(), time.Since(start)}
+			}()
+			select {
+			case r := <-done:
+				if r.code != tc.code || r.out != tc.out {
+					t.Errorf("run = %d %q, want %d %q", r.code, r.out, tc.code, tc.out)
+				}
+			case <-time.After(3 * time.Second):
+				t.Error("run waited on the blocked append")
+			}
+			if lines := logLines(t, t0); lines != nil {
+				t.Errorf("logged while the append was blocked: %v", lines)
+			}
+			<-entered
+			close(release)
+			// Let the abandoned append land before the temporary home is removed.
+			for deadline := time.Now().Add(3 * time.Second); logLines(t, t0) == nil && time.Now().Before(deadline); {
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
 	}
 }
 
-// A corrupt cache is replaced, never partly merged: a record decoded before the parse error does not survive, and an
-// invalid window in an otherwise readable cache is dropped (review R2 on PR #753).
+// The payload is logged at its closing brace, while the command runs, even though the host has not closed stdin.
+// Before the fix, run read stdin to EOF before logging and so waited on the host.
 //
 // spec: harness / Claude Code status line wrapper
-func TestCachePayloadDiscardsCorruptState(t *testing.T) {
+func TestRunLogsBeforeStdinCloses(t *testing.T) {
 	isolateHome(t)
-	if err := os.MkdirAll(filepath.Dir(claudeCachePath()), 0o700); err != nil {
-		t.Fatal(err)
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	go func() { _, _ = pw.Write(payload(t, "s", map[string][2]float64{"five_hour": {7, 4e9}})) }()
+	done := make(chan int, 1)
+	go func() {
+		var o, e bytes.Buffer
+		code, _ := RunStatusLine(runState(t, `sleep 0.3`), pr, &o, &e, func() time.Time { return t0 })
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("code = %d", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("run waited for stdin to close")
 	}
-	const seen = `"seen_at":"2026-12-09T10:00:00Z"`
-	for name, cache := range map[string]string{
-		"parse error after a window": `{"windows":{"five_hour":{"used_percentage":50,"resets_at":4000000000,` + seen + `}},"sessions":"bad"}`,
-		"invalid window":             `{"windows":{"five_hour":{"used_percentage":-50,"resets_at":4000000000,` + seen + `}}}`,
-	} {
-		if err := os.WriteFile(claudeCachePath(), []byte(cache), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := cachePayload(payload(t, "s", map[string][2]float64{"seven_day": {20, 4e9}}), t0); err != nil {
-			t.Fatal(err)
-		}
-		c := readCache(t)
-		if _, ok := c.Windows["five_hour"]; ok || c.Windows["seven_day"].UsedPercentage != 20 {
-			t.Fatalf("%s: windows = %+v, want only the new seven_day", name, c.Windows)
-		}
+	if kept, _, _ := readLog(t0); kept["five_hour"].UsedPercentage != 7 {
+		t.Fatalf("not logged before stdin closed: %+v", kept)
 	}
 }

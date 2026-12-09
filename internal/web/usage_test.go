@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // spec: harness / Subscription usage readings
@@ -123,11 +124,11 @@ func TestUsageEndpointWithUnreportableSourceTime(t *testing.T) {
 	}
 }
 
-// An invalid status line cache record (here a reset time no JSON encoder accepts) leaves /api/usage a valid JSON
-// body with claude unknown, rather than a 200 with a broken body (review R2 on PR #753).
+// An invalid status line log line (here a reset time no JSON encoder accepts) is skipped, leaving /api/usage a valid
+// JSON body with claude unknown, rather than a 200 with a broken body (review R2 on PR #753).
 //
 // spec: harness / Subscription usage readings
-func TestUsageEndpointSurvivesInvalidClaudeCache(t *testing.T) {
+func TestUsageEndpointSurvivesInvalidClaudeLog(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	home := t.TempDir()
@@ -138,11 +139,11 @@ func TestUsageEndpointSurvivesInvalidClaudeCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := filepath.Join(cacheDir, "ateam", "claude-statusline.json")
+	cache := filepath.Join(cacheDir, "ateam", "claude-statusline-"+time.Now().UTC().Format(time.DateOnly)+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(cache), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	bad := `{"windows":{"five_hour":{"used_percentage":5,"resets_at":999999999999,"seen_at":"2026-12-09T10:00:00Z"}}}`
+	bad := `{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":999999999999}},"seen_at":"2026-12-09T10:00:00Z"}` + "\n"
 	if err := os.WriteFile(cache, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)
 	}
