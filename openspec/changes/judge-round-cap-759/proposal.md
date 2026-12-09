@@ -1,5 +1,6 @@
 # Proposal: judge-round-cap-759
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:018c0639f4d1
 
 ## Track
 
