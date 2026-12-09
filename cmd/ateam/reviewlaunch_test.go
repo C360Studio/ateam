@@ -502,7 +502,7 @@ func TestReviewNotify(t *testing.T) {
 		return reviewNotify(context.Background(), root, []string{"--record", record, "--return-to", "conv-9", "42"}, envOf(nil), &out, rec.run)
 	})
 	if code != 1 || len(rec.calls) != 0 || out.String() != fmt.Sprintf("notify: host cli has no notify; send %q to %q\n", want, "conv-9") ||
-		!strings.Contains(stderr, "nothing was sent to conv-9; rerun with ATEAM_HOST set to your host (one of: cmdhost, mcphost)") {
+		!strings.Contains(stderr, "nothing was sent to conv-9; rerun with --host (or ATEAM_HOST) set to your host (one of: cmdhost, mcphost)") {
 		t.Fatalf("cli host with a target: exit %d, calls %q, stdout %q, stderr %q; want 1, none, the send line and ATEAM_HOST named", code, rec.calls, out.String(), stderr)
 	}
 
@@ -635,7 +635,7 @@ func TestReviewRequestRereview(t *testing.T) {
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	reviewer := review.RecordComment{SHA: older[:7], Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-	tail := " (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ATEAM_HOST=fake ateam review notify --record <record file> --from conv-7 --return-to impl-1 42; if your context is past your handoff threshold, run ATEAM_HOST=fake ateam review notify --decline --return-to impl-1 42 instead"
+	tail := " (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ateam review notify --host fake --record <record file> --from conv-7 --return-to impl-1 42; if your context is past your handoff threshold, run ateam review notify --host fake --decline --return-to impl-1 42 instead"
 	msg := "PR #42 moved to " + prHead + " after your REQUEST CHANGES at 0123456; check out " + prHead + " detached, confirm each finding of your record is closed, review 0123456.." + prHead + tail
 	// After APPROVE there is no blocking finding to confirm closed (#452).
 	approveMsg := "PR #42 moved to " + prHead + " after your APPROVE at 0123456; check out " + prHead + " detached, review 0123456.." + prHead + tail
@@ -756,13 +756,13 @@ func TestReviewerNotifyCommand(t *testing.T) {
 
 	t.Run("configured command under herdr", func(t *testing.T) {
 		spec, _ := request(t, "herdr", wrapper, toolManifest)
-		if want := "finish with ATEAM_HOST=herdr scripts/ateam review notify --record <record file> --return-to impl-1 42"; !strings.HasSuffix(spec.Tool, want) {
+		if want := "finish with scripts/ateam review notify --host herdr --record <record file> --return-to impl-1 42"; !strings.HasSuffix(spec.Tool, want) {
 			t.Fatalf("tool %q; want it to end %q", spec.Tool, want)
 		}
 	})
 	t.Run("no settings file", func(t *testing.T) {
 		spec, _ := request(t, "enjoy", "", toolManifest)
-		if want := "finish with ATEAM_HOST=enjoy ateam review notify --record"; !strings.Contains(spec.Tool, want) {
+		if want := "finish with ateam review notify --host enjoy --record"; !strings.Contains(spec.Tool, want) {
 			t.Fatalf("tool %q; want %q", spec.Tool, want)
 		}
 	})
@@ -774,8 +774,8 @@ func TestReviewerNotifyCommand(t *testing.T) {
 		}
 		msg := rec.calls[0][len(rec.calls[0])-1]
 		for _, want := range []string{
-			"then run ATEAM_HOST=herdr scripts/ateam review notify --record <record file> --from w1:p3 --return-to impl-1 42;",
-			"run ATEAM_HOST=herdr scripts/ateam review notify --decline --return-to impl-1 42 instead",
+			"then run scripts/ateam review notify --host herdr --record <record file> --from w1:p3 --return-to impl-1 42;",
+			"run scripts/ateam review notify --host herdr --decline --return-to impl-1 42 instead",
 		} {
 			if !strings.Contains(msg, want) {
 				t.Fatalf("re-review text %q; want %q", msg, want)
@@ -802,7 +802,7 @@ func TestReviewerNotifyCommand(t *testing.T) {
 				t.Fatalf("shipped %s manifest = %+v, %v", host, shipped, err)
 			}
 			expanded := expandArgs([]string{shipped.Launch.Tool}, map[string]string{"pr": "42", "agent": "codex", "sha": "abc1234", "return_to": "impl-1", "notify": notifyCommand(host, "scripts/ateam")})[0]
-			want := "ATEAM_HOST=" + host + " scripts/ateam review notify --record <record file> "
+			want := "scripts/ateam review notify --host " + host + " --record <record file> "
 			if !strings.Contains(expanded, want) || strings.Count(expanded, "review notify") != 1 {
 				t.Fatalf("shipped %s launch tool has no %q, or names review notify elsewhere:\n%s", host, want, expanded)
 			}
@@ -1423,4 +1423,52 @@ func TestReviewRequestRecordsRequest(t *testing.T) {
 			t.Fatalf("exit %d, calls %q, stderr %q, out %q; want 0, one launch, the warning and the spec", code, rec.calls, stderr, out.String())
 		}
 	})
+}
+
+// --host stands in for ATEAM_HOST and wins over it, and a name that is not a
+// host is refused before any manifest is read (#721).
+// spec: openspec/specs/model-review/spec.md#Requirement: Reviewer notify commands name the host
+func TestReviewNotifyHostFlag(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	want := "review record for PR #42 landed at " + sha + "; run ateam state sync, then ateam state pickup"
+	root := t.TempDir()
+	writeLaunchFile(t, root, "record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at "+sha+"\nVerdict: APPROVE\n")
+	writeLaunchFile(t, root, ".agents/hosts/cmdhost.toml", "[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n")
+	writeLaunchFile(t, root, ".agents/hosts/mcphost.toml", "[notify]\ntool = \"call send_message to {return_to}\"\n")
+	record := filepath.Join(root, "record.md")
+	sent := [][]string{{"hostctl", "send", "impl-1", want}}
+	for _, tc := range []struct {
+		name    string
+		flag    []string
+		env     map[string]string
+		code    int
+		calls   [][]string
+		printed string
+	}{
+		{"flag-only", []string{"--host", "cmdhost"}, nil, 0, sent, ""},
+		{"flag-over-env", []string{"--host", "cmdhost"}, map[string]string{"ATEAM_HOST": "mcphost"}, 0, sent, ""},
+		{"flag-over-detection", []string{"--host=cmdhost"}, map[string]string{"HC_TERMINAL_ID": "t2"}, 0, sent, ""},
+		{"env-only", nil, map[string]string{"ATEAM_HOST": "mcphost"}, 0, nil, "notify: call send_message to impl-1; message: " + want + "\n"},
+		{"flag-path", []string{"--host", "../cmdhost"}, nil, 2, nil, ""},
+		{"flag-upper", []string{"--host", "CmdHost"}, map[string]string{"ATEAM_HOST": "cmdhost"}, 2, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recorder{}
+			var out bytes.Buffer
+			args := append(append([]string{}, tc.flag...), "--record", record, "--return-to", "impl-1", "42")
+			code := reviewNotify(context.Background(), root, args, envOf(tc.env), &out, rec.run)
+			if code != tc.code || !reflect.DeepEqual(rec.calls, tc.calls) || out.String() != tc.printed {
+				t.Fatalf("exit %d, calls %q, printed %q; want %d, %q, %q", code, rec.calls, out.String(), tc.code, tc.calls, tc.printed)
+			}
+		})
+	}
+	// The session id follows the flag's host as it follows ATEAM_HOST's: herdr's is the hc terminal.
+	var out bytes.Buffer
+	rec := &recorder{}
+	writeLaunchFile(t, root, ".agents/hosts/herdr.toml", "[notify]\ncommand = [\"hc\", \"send\", \"{return_to}\"]\n")
+	if code := reviewNotify(context.Background(), root, []string{"--host", "herdr", "--record", record, "--return-to", "impl-1", "42"},
+		envOf(map[string]string{"HERDR_ENV": "1", "HERDR_PANE_ID": "p-9", "HC_TERMINAL_ID": "t2"}), &out, rec.run); code != 0 ||
+		len(rec.calls) != 1 || !strings.Contains(rec.calls[0][len(rec.calls[0])-1], "--reviewer-session t2 ") {
+		t.Fatalf("--host herdr in a herdr pane: exit %d, calls %q; want the hc terminal t2 as the reviewer session", code, rec.calls)
+	}
 }
