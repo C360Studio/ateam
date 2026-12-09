@@ -24,38 +24,65 @@ import (
 )
 
 // Usage is the merge check's argument summary.
-const Usage = "usage: ateam review gate [--awaiting] [PR]"
+const Usage = "usage: ateam review gate [--awaiting] [--required-checks LIST] [PR]"
 
 // errHelp is parseArgs's answer to a help request.
 var errHelp = errors.New("help requested")
 
+// gateArgs is what parseArgs reads. checks is nil when --required-checks was
+// not given, so ATEAM_REQUIRED_CHECKS still decides.
+type gateArgs struct {
+	awaiting bool
+	pr       string
+	checks   []string
+}
+
 // parseArgs reads the merge check's arguments in any order: --awaiting, which
 // is merge-check.yml's probe (#262) deciding whether the merge check is skipped
-// while a code pull request awaits its review, and at most one pull request.
-// An unknown flag or a second positional is an error, so a mistyped
-// `task merge:check -- 12 13` is refused instead of checking #12 (#468 D3).
-func parseArgs(args []string) (awaiting bool, pr string, err error) {
-	for _, a := range args {
+// while a code pull request awaits its review; --required-checks LIST (or
+// --required-checks=LIST), the checks main's rules must require, so a
+// repository whose check is not named Required needs no leading
+// ATEAM_REQUIRED_CHECKS= that breaks prefix auto-approval (#721); and at most
+// one pull request. An unknown flag or a second positional is an error, so a
+// mistyped `task merge:check -- 12 13` is refused instead of checking #12 (#468
+// D3). A --required-checks naming no check is an error too: falling back to the
+// forge default could require fewer checks than the caller asked for.
+func parseArgs(args []string) (gateArgs, error) {
+	var g gateArgs
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch {
 		case a == "-h" || a == "--help" || a == "help":
-			return false, "", errHelp
+			return gateArgs{}, errHelp
 		case a == "--awaiting":
-			awaiting = true
+			g.awaiting = true
+		case a == "--required-checks" || strings.HasPrefix(a, "--required-checks="):
+			v, ok := strings.CutPrefix(a, "--required-checks=")
+			if !ok {
+				if i+1 == len(args) {
+					return gateArgs{}, errors.New("--required-checks needs a comma-separated list of checks")
+				}
+				i++
+				v = args[i]
+			}
+			if g.checks = requiredChecks(v); len(g.checks) == 0 {
+				return gateArgs{}, fmt.Errorf("--required-checks %q names no check", v)
+			}
 		case strings.HasPrefix(a, "-"):
-			return false, "", fmt.Errorf("unknown flag %q", a)
-		case pr == "":
-			pr = a
+			return gateArgs{}, fmt.Errorf("unknown flag %q", a)
+		case g.pr == "":
+			g.pr = a
 		default:
-			return false, "", fmt.Errorf("unexpected argument %q after pull request %s", a, pr)
+			return gateArgs{}, fmt.Errorf("unexpected argument %q after pull request %s", a, g.pr)
 		}
 	}
-	return awaiting, pr, nil
+	return g, nil
 }
 
 // Run is the merge check, `ateam review gate` (scripts/merge-check.sh runs it): exit 0 pass,
 // 1 fail, 2 unavailable or a usage error. Arguments are read before any forge call.
 func Run(root string, args []string) int {
-	awaiting, pr, err := parseArgs(args)
+	g, err := parseArgs(args)
 	if errors.Is(err, errHelp) {
 		fmt.Println(Usage)
 		return 0
@@ -99,8 +126,8 @@ func Run(root string, args []string) int {
 		}
 		cfg.Token = token
 	}
-	opts := review.GateOptions{PR: pr, Actions: actions, Event: event, PolicyPath: filepath.Join(root, ".agents", "review-policy.json"),
-		Checks: requiredChecks(os.Getenv("ATEAM_REQUIRED_CHECKS")), Awaiting: awaiting, Head: head}
+	opts := review.GateOptions{PR: g.pr, Actions: actions, Event: event, PolicyPath: filepath.Join(root, ".agents", "review-policy.json"),
+		Checks: pickChecks(g.checks, os.Getenv("ATEAM_REQUIRED_CHECKS")), Awaiting: g.awaiting, Head: head}
 	return review.Gate(ctx, os.Stdout, cfg, opts)
 }
 
@@ -131,6 +158,14 @@ func eventHead(path string) (string, error) {
 		return "", fmt.Errorf("the event payload has no pull_request.head.sha")
 	}
 	return ev.PullRequest.Head.SHA, nil
+}
+
+// pickChecks is --required-checks when given, else ATEAM_REQUIRED_CHECKS (#721).
+func pickChecks(flag []string, env string) []string {
+	if flag != nil {
+		return flag
+	}
+	return requiredChecks(env)
 }
 
 // requiredChecks splits ATEAM_REQUIRED_CHECKS on commas; unset or blank leaves

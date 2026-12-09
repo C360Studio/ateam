@@ -190,11 +190,13 @@ func TestRunEventHead(t *testing.T) {
 // alone (#468 D3).
 //
 // spec: harness / Command-line help and doctor exit status
+// spec: harness / Merge check required-checks option
 func TestParseArgs(t *testing.T) {
 	for _, tc := range []struct {
 		args     []string
 		awaiting bool
 		pr       string
+		checks   []string
 		err      string
 	}{
 		{args: nil},
@@ -207,14 +209,45 @@ func TestParseArgs(t *testing.T) {
 		{args: []string{"-awaiting", "7"}, err: `unknown flag "-awaiting"`},
 		{args: []string{"7", "--help"}, err: "help requested"},
 		{args: []string{"help"}, err: "help requested"},
+		// #721: --required-checks in both forms, before or after the pull request.
+		{args: []string{"--required-checks", "CI Status Check", "12"}, pr: "12", checks: []string{"CI Status Check"}},
+		{args: []string{"12", "--required-checks=Required, Gate files"}, pr: "12", checks: []string{"Required", "Gate files"}},
+		{args: []string{"--awaiting", "--required-checks", "A,B", "12"}, awaiting: true, pr: "12", checks: []string{"A", "B"}},
+		// The value is taken whole, so a check name that looks like a pull request is not one.
+		{args: []string{"--required-checks", "12"}, checks: []string{"12"}},
+		{args: []string{"--required-checks", "", "12"}, err: `--required-checks "" names no check`},
+		{args: []string{"--required-checks= , ", "12"}, err: `--required-checks " , " names no check`},
+		{args: []string{"12", "--required-checks"}, err: "--required-checks needs a comma-separated list of checks"},
+		{args: []string{"--required-check", "A", "12"}, err: `unknown flag "--required-check"`},
 	} {
-		awaiting, pr, err := parseArgs(tc.args)
+		g, err := parseArgs(tc.args)
 		got := ""
 		if err != nil {
 			got = err.Error()
 		}
-		if got != tc.err || (tc.err == "" && (awaiting != tc.awaiting || pr != tc.pr)) {
-			t.Errorf("parseArgs(%q) = %v, %q, %q; want %v, %q, %q", tc.args, awaiting, pr, got, tc.awaiting, tc.pr, tc.err)
+		if got != tc.err || (tc.err == "" && (g.awaiting != tc.awaiting || g.pr != tc.pr || !slices.Equal(g.checks, tc.checks))) {
+			t.Errorf("parseArgs(%q) = %+v, %q; want %v, %q, %q, %q", tc.args, g, got, tc.awaiting, tc.pr, tc.checks, tc.err)
+		}
+	}
+}
+
+// --required-checks wins over ATEAM_REQUIRED_CHECKS, which still decides
+// without it (#721).
+//
+// spec: harness / Merge check required-checks option
+func TestPickChecks(t *testing.T) {
+	for _, tc := range []struct {
+		flag []string
+		env  string
+		want []string
+	}{
+		{nil, "", nil},
+		{nil, "Required,Merge check", []string{"Required", "Merge check"}},
+		{[]string{"CI Status Check"}, "", []string{"CI Status Check"}},
+		{[]string{"Required", "Gate files"}, "Required", []string{"Required", "Gate files"}},
+	} {
+		if got := pickChecks(tc.flag, tc.env); !slices.Equal(got, tc.want) {
+			t.Errorf("pickChecks(%q, %q) = %q, want %q", tc.flag, tc.env, got, tc.want)
 		}
 	}
 }
@@ -223,6 +256,7 @@ func TestParseArgs(t *testing.T) {
 // the merge-check: forge line.
 //
 // spec: harness / Command-line help and doctor exit status
+// spec: harness / Merge check required-checks option
 func TestRunArgumentsBeforeForge(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -230,6 +264,8 @@ func TestRunArgumentsBeforeForge(t *testing.T) {
 	}{
 		{[]string{"7", "8"}, 2},
 		{[]string{"--bogus", "7"}, 2},
+		{[]string{"--required-checks", "", "7"}, 2},
+		{[]string{"7", "--required-checks"}, 2},
 		{[]string{"--help"}, 0},
 	} {
 		r, w, err := os.Pipe()
