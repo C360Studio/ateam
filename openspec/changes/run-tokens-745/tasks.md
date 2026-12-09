@@ -22,3 +22,8 @@
 
 - [ ] 4.1 `task verify`, `task ui:e2e`, `ateam doctor --check` green; evidence in the PR.
 - [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+
+## 5. Review round 1 (REQUEST CHANGES at 64d19d9, PR #762 comment 7559882321)
+
+- [x] 5.1 R1: judge every complete line in both scanners, whatever its spacing; a line that is not a JSON object with a string `type` is damage, placed by its readable folder (Claude) or the session's (Codex); unterminated tail still exempt; the Codex usage reading unchanged (premise `internal/usage/transcripts.go:142`, `internal/usage/codex.go:181` at 64d19d9). Accept: `TestTokensJudgeEveryCompleteLine` failed first, then passes; mutation evidence in the PR.
+- [x] 5.2 R2: every total bounded at 2^53-1 before addition, reported unknown with the count's name past it; the board shows only safe integers (premise `internal/usage/tokens.go:258`, `ui/src/lib/tokens.ts` `formatCount` at 64d19d9). Accept: `TestTokensUnrepresentableTotals` (both hosts, every count) and the `formatCount` test failed first, then pass; mutation evidence in the PR.

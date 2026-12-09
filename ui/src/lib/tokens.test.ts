@@ -64,6 +64,10 @@ describe('per-run token counts', () => {
 		expect(formatCount(null)).toBe('unknown');
 		expect(formatCount(-1)).toBe('unknown');
 		expect(formatCount(1.5)).toBe('unknown');
+		// Review R2 on PR #762: past 2^53-1 a JavaScript number is no longer exact, so it is not shown as a count.
+		expect(formatCount(9007199254740991)).toBe('9,007,199,254,740,991');
+		expect(formatCount(JSON.parse('9007199254740993'))).toBe('unknown');
+		expect(formatCount(2 ** 63)).toBe('unknown');
 	});
 
 	// spec: harness / Per-run token counts on the board

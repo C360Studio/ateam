@@ -66,7 +66,7 @@ const hostFigures: Record<string, [keyof TokenHost, string][]> = {
 export const retainedNote = 'totals of the transcripts Claude Code still keeps, not lifetime spending';
 
 export function formatCount(v: unknown): string {
-	return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v.toLocaleString('en-US') : 'unknown';
+	return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v.toLocaleString('en-US') : 'unknown';
 }
 
 function unknownRows(reason: string): TokenRow[] {

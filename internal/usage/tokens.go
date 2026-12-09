@@ -231,14 +231,22 @@ func owner(worktrees []string, dir string) int {
 	return best
 }
 
-// tally adds one host's records for one worktree. Each count stays known only while every record recorded it.
+// tally adds one host's records for one worktree. Each count stays known only while every record recorded it and
+// its total stays exact.
 type tally struct {
 	sessions map[string]bool
 	newest   time.Time
 	sums     [5]int64 // input, cache write, cache read, cached input, output
 	missing  [5]bool
+	tooLarge [5]bool
 	damage   []string
 }
+
+// maxExact is the largest total reported, 2^53-1: the board reads counts as JavaScript numbers, which hold no larger
+// integer exactly, and checking before each addition also keeps int64 from wrapping (review R2 on PR #762).
+const maxExact = 1<<53 - 1
+
+var countNames = [5]string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "cached_input_tokens", "output_tokens"}
 
 func (t *tally) add(session string, at time.Time, counts [5]*int64, used [5]bool) {
 	if t.sessions == nil {
@@ -252,9 +260,12 @@ func (t *tally) add(session string, at time.Time, counts [5]*int64, used [5]bool
 		if !used[i] {
 			continue
 		}
-		if c == nil {
+		switch {
+		case c == nil:
 			t.missing[i] = true
-		} else {
+		case *c > maxExact-t.sums[i]:
+			t.tooLarge[i] = true
+		default:
 			t.sums[i] += *c
 		}
 	}
@@ -345,15 +356,21 @@ func (t tally) host(name, source, stability, none string) TokenHost {
 		h.Reason = none
 		return h
 	}
+	used := claudeFields
+	if name == "codex" {
+		used = codexFields
+	}
+	for i, big := range t.tooLarge {
+		if used[i] && big {
+			h.Reason = fmt.Sprintf("%s total is larger than %d, the largest count the board can show exactly", countNames[i], maxExact)
+			return h
+		}
+	}
 	h.Status = StatusOK
 	h.Sessions = len(t.sessions)
 	at := t.newest
 	h.ReadAt = &at
 	fields := [5]**int64{&h.InputTokens, &h.CacheCreationInputTokens, &h.CacheReadInputTokens, &h.CachedInputTokens, &h.OutputTokens}
-	used := claudeFields
-	if name == "codex" {
-		used = codexFields
-	}
 	for i, dst := range fields {
 		if used[i] && !t.missing[i] {
 			v := t.sums[i]

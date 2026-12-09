@@ -572,3 +572,113 @@ func FuzzTokenHistories(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, seed int64) { runHistory(t, seed) })
 }
+
+// Review R1 on PR #762: every complete line is judged, whatever its spacing, so a total is never known while a
+// line that could hold a count was skipped or unreadable.
+//
+// spec: harness / Per-run token counts on the board
+func TestTokensJudgeEveryCompleteLine(t *testing.T) {
+	compact := claudeLine("m1", "s", "/w", "2026-12-09T10:00:00Z", `{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}`)
+	spaced := `{"type": "assistant", "cwd": "/w", "sessionId": "s", "timestamp": "2026-12-09T10:01:00Z", "message": {"id": "m2", "usage": {"input_tokens": 2, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}}}`
+	spacedBad := `{"type": "assistant", "cwd": "/w", "sessionId": "s", "timestamp": "2026-12-09T10:01:00Z", "message": {"id": "m3", "usage": {"input_tokens": -2}}}`
+	user := `{"type":"user","cwd":"/w","sessionId":"s","message":{"role":"user","content":"input_tokens"}}`
+	header := codexMeta("/w")
+	total := codexTotal("2026-12-09T10:00:00Z", `{"input_tokens":1,"cached_input_tokens":0,"output_tokens":0}`)
+	spacedTotal := `{"timestamp": "2026-12-09T10:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 5, "cached_input_tokens": 0, "output_tokens": 0}}, "rate_limits": null}}`
+	other := `{"timestamp":"2026-12-09T10:00:30Z","type":"response_item","payload":{"type":"message","content":"hi"}}`
+	cases := []struct {
+		name          string
+		claude, codex []string
+		host          string
+		want          string // counts, or "unknown: <reason part>"
+	}{
+		{"compact and spaced responses both count", []string{compact, user, spaced}, nil, "claude", "3/0/0/nil/0"},
+		{"spaced negative count is damage", []string{compact, spacedBad}, nil, "claude", "unknown: input_tokens is not a nonnegative integer"},
+		{"complete line that lost its type", []string{compact, `{"cwd":"/w","message":`}, nil, "claude", "unknown: unparseable Claude Code transcript line"},
+		{"object without a type", []string{compact, `{"cwd":"/w","message":{"id":"m9","usage":{"input_tokens":9}}}`}, nil, "claude", "unknown: Claude Code transcript line without a type"},
+		{"null type", []string{compact, `{"type":null,"cwd":"/w","message":{"id":"m9","usage":{"input_tokens":9}}}`}, nil, "claude", "unknown: Claude Code transcript line without a type"},
+		{"codex null type", nil, []string{header, total, `{"type":null,"payload":{"type":"message"}}`}, "codex", "unknown: Codex log line without a type"},
+		{"codex spaced total counts", nil, []string{header, total, other, spacedTotal}, "codex", "5/nil/nil/0/0"},
+		{"codex complete line that lost its type", nil, []string{header, total, `{"timestamp":"2026-12-09T10:01:00Z","payload":`}, "codex", "unknown: unparseable Codex log line"},
+		{"codex object without a type", nil, []string{header, total, `{"timestamp":"2026-12-09T10:01:00Z","payload":{"type":"token_count"}}`}, "codex", "unknown: Codex log line without a type"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			projects, sessions := tokenHome(t)
+			if tc.claude != nil {
+				// The unterminated tail is still being written and stays exempt.
+				writeFile(t, filepath.Join(projects, "-w", "s.jsonl"), strings.Join(tc.claude, "\n")+"\n"+`{"type":"assis`)
+			}
+			if tc.codex != nil {
+				writeFile(t, filepath.Join(sessions, "rollout-s.jsonl"), strings.Join(tc.codex, "\n")+"\n"+`{"timestamp":`)
+			}
+			h := hostOf(t, readTokens(t), "/w", tc.host)
+			if reason, unknownWant := strings.CutPrefix(tc.want, "unknown: "); unknownWant {
+				if h.Status != StatusUnknown || !strings.Contains(h.Reason, reason) || counts(h) != "nil/nil/nil/nil/nil" {
+					t.Fatalf("%s = %+v (%s), want unknown containing %q", tc.host, h, counts(h), reason)
+				}
+			} else if h.Status != StatusOK || counts(h) != tc.want {
+				t.Fatalf("%s = %+v (%s), want ok %s", tc.host, h, counts(h), tc.want)
+			}
+		})
+	}
+}
+
+// Review R2 on PR #762: a total the board cannot show exactly (past int64, or past JavaScript's largest exact
+// integer, 2^53-1 = 9007199254740991) is unknown with a reason, never a wrapped or rounded number.
+//
+// spec: harness / Per-run token counts on the board
+func TestTokensUnrepresentableTotals(t *testing.T) {
+	const maxSafe = "9007199254740991"
+	claudeUsage := func(slot, v string) string {
+		u := map[string]string{"input_tokens": "0", "cache_creation_input_tokens": "0", "cache_read_input_tokens": "0", "output_tokens": "0"}
+		u[slot] = v
+		return fmt.Sprintf(`{"input_tokens":%s,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":%s}`, u["input_tokens"], u["cache_creation_input_tokens"], u["cache_read_input_tokens"], u["output_tokens"])
+	}
+	codexUsage := func(slot, v string) string {
+		u := map[string]string{"input_tokens": "0", "cached_input_tokens": "0", "output_tokens": "0"}
+		u[slot] = v
+		return fmt.Sprintf(`{"input_tokens":%s,"cached_input_tokens":%s,"output_tokens":%s}`, u["input_tokens"], u["cached_input_tokens"], u["output_tokens"])
+	}
+	type tc struct {
+		host, slot string
+		values     []string
+		ok         bool
+	}
+	var cases []tc
+	for _, slot := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"} {
+		cases = append(cases,
+			tc{"claude", slot, []string{"9223372036854775807", "9223372036854775807", "3"}, false}, // wraps to 1 in int64
+			tc{"claude", slot, []string{"9007199254740990", "1"}, true},                            // exactly 2^53-1
+			tc{"claude", slot, []string{"9007199254740990", "2"}, false},
+			tc{"claude", slot, []string{"9007199254740993"}, false}) // one count JSON.parse would round
+	}
+	for _, slot := range []string{"input_tokens", "cached_input_tokens", "output_tokens"} {
+		cases = append(cases,
+			tc{"codex", slot, []string{"9223372036854775807", "9223372036854775807", "3"}, false},
+			tc{"codex", slot, []string{"9007199254740990", "1"}, true},
+			tc{"codex", slot, []string{"9007199254740990", "2"}, false})
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%s %s %v", c.host, c.slot, c.values), func(t *testing.T) {
+			projects, sessions := tokenHome(t)
+			for i, v := range c.values {
+				if c.host == "claude" {
+					writeFile(t, filepath.Join(projects, "-w", fmt.Sprintf("s%d.jsonl", i)), claudeLine(fmt.Sprintf("m%d", i), "s", "/w", "2026-12-09T10:00:00Z", claudeUsage(c.slot, v))+"\n")
+				} else {
+					writeFile(t, filepath.Join(sessions, fmt.Sprintf("rollout-%d.jsonl", i)), codexMeta("/w")+"\n"+codexTotal("2026-12-09T10:00:00Z", codexUsage(c.slot, v))+"\n")
+				}
+			}
+			h := hostOf(t, readTokens(t), "/w", c.host)
+			if c.ok {
+				if h.Status != StatusOK || !strings.Contains(counts(h), maxSafe) {
+					t.Fatalf("%+v (%s), want ok with %s", h, counts(h), maxSafe)
+				}
+				return
+			}
+			if h.Status != StatusUnknown || !strings.Contains(h.Reason, c.slot) || !strings.Contains(h.Reason, "larger than "+maxSafe) || counts(h) != "nil/nil/nil/nil/nil" {
+				t.Fatalf("%+v (%s), want unknown naming %s as larger than %s", h, counts(h), c.slot, maxSafe)
+			}
+		})
+	}
+}

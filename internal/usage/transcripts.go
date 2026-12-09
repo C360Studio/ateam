@@ -2,7 +2,6 @@ package usage
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,8 +46,6 @@ type claudeFile struct {
 	records []claudeRecord
 	damage  []tokenDamage
 }
-
-var assistantMarker = []byte(`"type":"assistant"`)
 
 // claudeProjectsDir is where Claude Code keeps transcripts: $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects.
 func claudeProjectsDir() (string, error) {
@@ -121,9 +118,11 @@ func hasSlugPrefix(name string, worktrees []string) bool {
 	return false
 }
 
-// scanTranscript reads one transcript once, decoding only lines naming an assistant message; a final line without
-// its newline is still being written and is not judged. A damaged line whose folder is readable is damage for that
-// folder; one whose folder is lost, or a file that cannot be read, could belong to any worktree (D6).
+// scanTranscript reads one transcript once and judges every complete line, whatever its spacing (review R1 on PR
+// #762): every line Claude Code writes is a JSON object with a string type, so anything else is damage, never a line
+// to skip. A final line without its newline is still being written and is not judged. A damaged line whose folder is
+// readable is damage for that folder; one whose folder is lost, or a file that cannot be read, could belong to any
+// worktree (D6).
 func scanTranscript(projects, rel string) claudeFile {
 	var out claudeFile
 	f, err := os.Open(filepath.Join(projects, filepath.FromSlash(rel)))
@@ -139,7 +138,7 @@ func scanTranscript(projects, rel string) claudeFile {
 			out.damage = append(out.damage, tokenDamage{reason: fmt.Sprintf("cannot read Claude Code transcript %s: %v", rel, readErr)})
 			return out
 		}
-		if readErr == nil && bytes.Contains(line, assistantMarker) {
+		if readErr == nil {
 			rec, ok, dmg := parseTranscriptLine(line, rel, n)
 			switch {
 			case dmg != nil:
@@ -168,9 +167,18 @@ func parseTranscriptLine(line []byte, rel string, n int) (rec claudeRecord, ok b
 	if err := json.Unmarshal(line, &l); err != nil {
 		return rec, false, &tokenDamage{reason: fmt.Sprintf("unparseable Claude Code transcript line (%s): %v", where, err)}
 	}
+	var cwd string
+	if json.Unmarshal(l.Cwd, &cwd) != nil || !filepath.IsAbs(cwd) {
+		cwd = "" // unplaceable unless the line proves to be no token record
+	} else {
+		cwd = filepath.Clean(cwd)
+	}
 	var typ string
-	if json.Unmarshal(l.Type, &typ) != nil || typ != "assistant" {
-		return rec, false, nil // a line that only mentions an assistant message
+	if json.Unmarshal(l.Type, &typ) != nil || typ == "" {
+		return rec, false, &tokenDamage{cwd: cwd, reason: fmt.Sprintf("Claude Code transcript line without a type (%s)", where)}
+	}
+	if typ != "assistant" {
+		return rec, false, nil
 	}
 	var msg struct {
 		ID    json.RawMessage `json:"id"`
@@ -185,11 +193,9 @@ func parseTranscriptLine(line []byte, rel string, n int) (rec claudeRecord, ok b
 	if msgErr == nil && msg.Usage == nil {
 		return rec, false, nil // no usage recorded: not a token record
 	}
-	var cwd string
-	if json.Unmarshal(l.Cwd, &cwd) != nil || !filepath.IsAbs(cwd) {
+	if cwd == "" {
 		return rec, false, &tokenDamage{reason: fmt.Sprintf("Claude Code response without a readable folder (%s)", where)}
 	}
-	cwd = filepath.Clean(cwd)
 	bad := func(what string) (claudeRecord, bool, *tokenDamage) {
 		return claudeRecord{}, false, &tokenDamage{cwd: cwd, reason: fmt.Sprintf("Claude Code response with %s (%s)", what, where)}
 	}

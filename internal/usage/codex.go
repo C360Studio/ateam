@@ -126,7 +126,8 @@ func selectCodexFiles(rels []string, scan func(rel string) codexFile) Host {
 }
 
 type codexLine struct {
-	Timestamp string `json:"timestamp"`
+	Type      json.RawMessage `json:"type"` // judged for tokens only, so the usage reading decodes as before
+	Timestamp string          `json:"timestamp"`
 	Payload   struct {
 		Type       string          `json:"type"`
 		RateLimits json.RawMessage `json:"rate_limits"`
@@ -180,11 +181,30 @@ func scanCodexFile(sessions, rel string) codexFile {
 			}
 			if bytes.Contains(line, tokenCountMarker) {
 				out.readTokenCount(line, rel, n)
+			} else {
+				out.judgeOther(line, rel, n)
 			}
 		}
 		if readErr == io.EOF {
 			return out
 		}
+	}
+}
+
+// judgeOther checks a complete line that names no token_count (review R1 on PR #762): every line Codex writes is a
+// JSON object with a string type, so anything else could be a token total that lost its marker and is damage for the
+// session's tokens. The usage reading never judged these lines and still does not.
+func (out *codexFile) judgeOther(line []byte, rel string, n int) {
+	var l struct {
+		Type json.RawMessage `json:"type"`
+	}
+	if err := json.Unmarshal(line, &l); err != nil {
+		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("unparseable Codex log line (%s line %d): %v", rel, n, err)})
+		return
+	}
+	var typ string
+	if json.Unmarshal(l.Type, &typ) != nil || typ == "" {
+		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("Codex log line without a type (%s line %d)", rel, n)})
 	}
 }
 
@@ -212,6 +232,10 @@ func (out *codexFile) readTokenCount(line []byte, rel string, n int) {
 		}
 		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: err.Error()})
 		return
+	}
+	var typ string
+	if json.Unmarshal(l.Type, &typ) != nil || typ == "" {
+		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("Codex log line without a type (%s line %d)", rel, n)})
 	}
 	if l.Payload.Type != "token_count" {
 		return
