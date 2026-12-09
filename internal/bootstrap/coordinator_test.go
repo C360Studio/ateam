@@ -199,7 +199,7 @@ func TestInitShipsJudgeRoundLimit(t *testing.T) {
 			"a third judge ruling of No on one change, any question of milestone scope",
 			"At the third, start no further judge and offer three options, the first listed first: an outside design read",
 			"one more judge round, which allows exactly one judge, whose No stops the unit again",
-			"a third judge ruling of No on one change and a release still stop for the owner, never a judge",
+			"A third judge ruling of No on one change stops for the owner, never a judge.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"count that change's judge rulings of No on them",
