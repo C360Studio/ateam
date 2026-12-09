@@ -1,5 +1,5 @@
 # Proposal: codex-gpt-6-2-astra-774
-Approved-by:
+Approved-by: cglusky (2026-12-09) sha256:4186dd27fd3c
 
 ## Track
 

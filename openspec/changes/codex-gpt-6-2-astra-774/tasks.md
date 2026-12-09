@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves proposal.md and design.md together. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approved proposal.md and design.md at sha256:4186dd27fd3c on 2026-12-09 ("approve #774 at sha256:4186dd27fd3c", passed on unchanged by the coordinator); D2 takes the recommended option (keep `codex:gpt-6-astra`).
 
 ## 2. Implementation
 
