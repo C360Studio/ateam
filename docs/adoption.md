@@ -174,6 +174,16 @@ ATeam does not govern what data leaves the machine, who can see the result, whic
 | Effectful tools | Hooks run `ateam hook` and never block or grant a tool. The reviewer contract asks for a read-only review, but nothing in ateam enforces it. | The host's permission and sandbox settings, for example `permissions` in `.claude/settings.json` and `sandbox_mode` and `approval_policy` in `.codex/config.toml`, for both the implementing and the reviewing session |
 | Spend | No bound. ateam records no usage or cost and sets no budget. | The model provider's spend limits, or the host's own limit if it has one |
 
+## Claude Code plan usage on the board (opt-in, macOS)
+
+Claude Code sends plan usage (`rate_limits`) only to its status line command, so the board's `/api/usage` shows Claude Code as `unknown` until you opt in. `ateam statusline install` replaces only the `command` of the `statusLine` setting in `~/.claude/settings.json` with a wrapper that carries your original command; `ateam init`, `ateam doctor` and upgrades never install it. The wrapper runs your command as Claude Code does (`/bin/sh -c`, same folder, environment and input), prints exactly what it prints and exits as it exits; with no status line of your own it prints nothing. Each time it runs it saves the reading under your user cache directory (`ateam/claude-statusline.json`), keeping per window the newest figure any session reported, plus each session's latest context snapshot for a week. API-key sessions send no usage, so they stay `unknown`.
+
+- **Remove it** with `ateam statusline uninstall`: the file comes back byte for byte, keeping settings you changed elsewhere. It refuses, writing nothing, if the status line was edited since install.
+- **Concurrent edits:** ateam re-reads the file just before replacing it and writes nothing if it changed, but a change Claude Code writes after that check and before the replacement is overwritten. Avoid changing settings in an open session while installing or uninstalling.
+- **A project's own `statusLine`** overrides yours, so in that project the wrapper does not run and Claude Code shows an older reading or `unknown`.
+- **Moving the binary** blanks your status line until you run `ateam statusline install` again (it updates the path) or uninstall.
+- **macOS only:** install refuses elsewhere, because Claude Code's status line invocation was observed on macOS only ([#756](https://github.com/C360Studio/ateam/issues/756)). Uninstall works everywhere.
+
 ## Hooks outside the project settings
 
 A project that pins its client settings file (for example a review manifest that hashes `.claude/settings.json`) can register ateam's hooks elsewhere and set `ATEAM_HOOK_SCOPE=user` in the environment that runs `ateam doctor`. `ateam hook` itself reads no settings file. With the knob set, a client whose project hook file lacks the hooks passes when one of its local or user-scope files carries them all (`.claude/settings.local.json` is project-local and untracked, not user scope):

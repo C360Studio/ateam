@@ -14,6 +14,9 @@ import (
 func TestUsageEndpoint(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())       // no agy: the test never runs the user's CLI
 	t.Setenv("CODEX_HOME", t.TempDir()) // no Codex logs
+	home := t.TempDir()                 // no Claude Code status line cache
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("ATEAM_API_TOKEN", "")
 	srv, err := NewServer(t.TempDir())
 	if err != nil {

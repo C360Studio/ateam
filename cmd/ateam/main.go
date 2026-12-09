@@ -88,6 +88,8 @@ func run(args []string) int {
 		return runMutate(cwd, subArgs)
 	case "serve":
 		return runServe(cwd, subArgs)
+	case "statusline":
+		return runStatusline(subArgs)
 	case "version", "--version", "-v":
 		if len(subArgs) > 0 && isHelp(subArgs[0]) {
 			fmt.Println("Usage: ateam version [--json]\n  Print the release and build commit; --json prints them as JSON.")
@@ -127,6 +129,8 @@ Commands:
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
   serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)
+  statusline <install | uninstall>
+                      Opt-in Claude Code status line wrapper that saves plan usage for the board (macOS)
   version [--json]    Print the release and build commit (also --version, -v)
 
 Run ateam <command> --help for a command's flags.`)
