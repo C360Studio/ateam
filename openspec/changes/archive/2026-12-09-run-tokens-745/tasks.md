@@ -20,8 +20,8 @@
 
 ## 4. Close
 
-- [ ] 4.1 `task verify`, `task ui:e2e`, `ateam doctor --check` green; evidence in the PR.
-- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 4.1 `task verify`, `task ui:e2e`, `ateam doctor --check` green; evidence in the PR. Done: green at 5dc9920 (ui:e2e at 3c6718c, the last code-visible change); evidence in PR #762.
+- [x] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`. Done: archived after the approving record (codex (gpt-6-astra, medium), APPROVE at 5dc9920, PR #762 comment 7560645785); the coordinator released the PR to arm directly.
 
 ## 5. Review round 1 (REQUEST CHANGES at 64d19d9, PR #762 comment 7559882321)
 
