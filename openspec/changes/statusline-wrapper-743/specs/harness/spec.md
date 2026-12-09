@@ -32,7 +32,7 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 #### Scenario: Readings from several sessions
 
 - **WHEN** sessions report `rate_limits` windows in any order, including concurrently
-- **THEN** each report is appended as one line carrying `"host": "claude"` to a daily log that no writer reads, rewrites or locks, and the reader keeps, for each window, the figure with the later `resets_at`, or with equal `resets_at` the higher `used_percentage`, with the time it was first seen, whatever the order of the lines
+- **THEN** each update appends one compact JSON line containing `seen_at` and the payload's `session_id`, `cwd`, `rate_limits` and `context_window` to `claude-statusline-<UTC YYYY-MM-DD>.jsonl` in ateam's user cache directory, which no writer reads, rewrites or locks, and the Claude reader joins valid lines from those files, keeping, for each window, the figure with the later `resets_at`, or with equal `resets_at` the higher `used_percentage`, with the time it was first seen, whatever the order of the lines
 - **AND** a session repeating an older figure changes neither the kept figure nor its time, and a damaged or invalid line is skipped, never read as `0`
 - **AND** each session's latest `context_window` snapshot is kept as reported, nulls included, and log files older than eight days are deleted; the snapshot is not presented as cumulative usage
 
