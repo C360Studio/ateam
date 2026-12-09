@@ -1,6 +1,6 @@
 # Proposal: statusline-wrapper-743
-Approved-by:
-Judged-by:
+Approved-by: cglusky (2026-12-09) sha256:55f3f4747056
+Judged-by: codex (gpt-6-astra, medium) sha256:55f3f4747056
 
 ## Track
 

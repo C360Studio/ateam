@@ -3,7 +3,7 @@
 ## 1. Approval
 
 - [x] 1.1 Owner approved proposal.md and design.md at sha256:99d0ab7180bd on 2026-12-09 in the developer session ("yes, approvedd"), after the judge approved the same digest (PR #753 comment 7552081337).
-- [ ] 1.2 Re-approve after the owner's ruling on review R3 ("yes a simple file based system is fine", PR #753 comment 7557408854) changed D4, D5, D6, the proposal and the spec delta. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.2 Re-approve after the owner's ruling on review R3 ("yes a simple file based system is fine", PR #753 comment 7557408854) changed D4, D5, D6, the proposal and the spec delta. Owner approved sha256:55f3f4747056 on 2026-12-09 ("743: yes", PR #753 comment 7557651256), after the judge approved the same digest (comment 7557624576).
 
 ## 2. Wrapper
 
