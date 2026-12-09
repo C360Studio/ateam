@@ -2,7 +2,7 @@
 
 ### Requirement: Claude Code status line wrapper
 
-Only `ateam statusline install` SHALL install the wrapper, replacing only the `statusLine` command in `~/.claude/settings.json` with one carrying the user's command. `ateam statusline run` SHALL leave that command's output and exit status unchanged while caching the reading. `ateam statusline uninstall` SHALL restore the file byte for byte, or refuse without writing.
+Only `ateam statusline install` SHALL install the wrapper, replacing only the `statusLine` command in `~/.claude/settings.json` with one carrying the user's command. `ateam statusline run` SHALL leave that command's output and exit status unchanged while logging the reading. `ateam statusline uninstall` SHALL restore the file byte for byte, or refuse without writing.
 
 #### Scenario: Install and uninstall round trip
 
@@ -26,15 +26,15 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 #### Scenario: Wrapper passes the user's status line through
 
 - **WHEN** Claude Code runs the wrapper with a session payload on stdin
-- **THEN** the user's command runs with the host's own shell invocation, working directory, environment and exact stdin bytes, and the wrapper's stdout, stderr, exit status and signal termination equal the command's, also when the payload is invalid or oversized or the cache cannot be written
-- **AND** a cancellation of the wrapper reaches the command's process group, caching never delays completion because every wrapper invocation, with or without a user command, hands the complete payload to a separate internal saver that holds none of its output and whose caching and exit it never waits for, an ordinary command exit never truncates that payload, and with no user command the wrapper prints nothing and exits 0
+- **THEN** the user's command runs with the host's own shell invocation, working directory, environment and exact stdin bytes, and the wrapper's stdout, stderr, exit status and signal termination equal the command's, also when the payload is invalid or oversized or the log cannot be written
+- **AND** a cancellation of the wrapper reaches the command's process group, logging the reading delays completion by at most 20 ms after the command exits (or after the wrapper starts, with no user command) and never waits on another session, a reading not logged within that bound is dropped, and with no user command the wrapper prints nothing and exits 0
 
 #### Scenario: Readings from several sessions
 
 - **WHEN** sessions report `rate_limits` windows in any order, including concurrently
-- **THEN** the cache's read, merge and write are serialized by a platform lock and replaced atomically, and for each window the cache keeps the figure with the later `resets_at`, or with equal `resets_at` the higher `used_percentage`, with the time it was first seen
-- **AND** a session repeating an older figure changes neither the kept figure nor its time, and a cache lock not obtained within 100 ms skips caching
-- **AND** each session's latest `context_window` snapshot is kept as reported, nulls included, for seven days, and is not presented as cumulative usage
+- **THEN** each report is appended as one line carrying `"host": "claude"` to a daily log that no writer reads, rewrites or locks, and the reader keeps, for each window, the figure with the later `resets_at`, or with equal `resets_at` the higher `used_percentage`, with the time it was first seen, whatever the order of the lines
+- **AND** a session repeating an older figure changes neither the kept figure nor its time, and a damaged or invalid line is skipped, never read as `0`
+- **AND** each session's latest `context_window` snapshot is kept as reported, nulls included, and log files older than eight days are deleted; the snapshot is not presented as cumulative usage
 
 ## MODIFIED Requirements
 
@@ -60,9 +60,9 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 
 - **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log cannot be read or holds a usage event whose timestamp does not parse, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
 - **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
-- **AND** `claude` is `unknown` when no unexpired status line reading is cached, and `gemini` is always `unknown`
+- **AND** `claude` is `unknown` when no unexpired status line reading is logged, and `gemini` is always `unknown`
 
-#### Scenario: Claude Code reading from the status line cache
+#### Scenario: Claude Code reading from the status line log
 
-- **WHEN** the status line wrapper has cached at least one `rate_limits` window whose `resets_at` has not passed
+- **WHEN** the status line wrapper has logged at least one `rate_limits` window whose `resets_at` has not passed
 - **THEN** `claude` is `ok`, labelled `documented`, with each unexpired window named as Claude Code names it, carrying `used_percent` and reset time, and `read_at` the oldest time a shown figure was first seen
