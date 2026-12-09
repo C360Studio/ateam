@@ -27,7 +27,7 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 
 - **WHEN** Claude Code runs the wrapper with a session payload on stdin
 - **THEN** the user's command runs with the host's own shell invocation, working directory, environment and exact stdin bytes, and the wrapper's stdout, stderr, exit status and signal termination equal the command's, also when the payload is invalid or oversized or the cache cannot be written
-- **AND** a cancellation of the wrapper reaches the command's process group, caching never delays completion because the wrapper hands the payload to a separate process that holds none of its output and that it never waits for, and with no user command the wrapper prints nothing, caches, and exits 0
+- **AND** a cancellation of the wrapper reaches the command's process group, caching never delays completion because every wrapper invocation, with or without a user command, hands the complete payload to a separate internal saver that holds none of its output and whose caching and exit it never waits for, an ordinary command exit never truncates that payload, and with no user command the wrapper prints nothing and exits 0
 
 #### Scenario: Readings from several sessions
 

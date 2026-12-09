@@ -15,7 +15,7 @@
 - [x] 2.5 `docs/adoption.md`: install, uninstall, project-scope override and moved-binary notes.
 - [x] 2.6 Each new branch mutation-checked with `task mutate:check`; outcomes recorded in the PR. Done: 32 `detection`s (31 by `ateam mutate`, the signal re-raise by a hand-built mutant binary since it runs out of process); first-round survivors closed by new test cases, and two redundant canonical-form guards removed because the full command comparison already covers them.
 
-- [ ] 2.7 Review R3 per D5: `run` hands caching to a detached no-command `run` and never waits for it. Accept: with the save blocked through a seam, the wrapper's exit status, output and exit time are observed before the save is released, and the save lands afterwards (fails first against `a8d8fbf`'s `<-cached` wait); the detached process holds neither stdout nor stderr; mutation-checked.
+- [ ] 2.7 Review R3 per D5: every host-facing `run` hands the complete payload to the internal saver (`run` without `--state`) and never waits for its caching or exit. Accept, each with the save blocked through a seam and the wrapper's exit status, output and exit observed before the save is released, then the save landing afterwards (fails first against `a8d8fbf`'s `<-cached` wait): a command that reads stdin; a command that exits at once without reading stdin, with a complete valid payload larger than a pipe buffers; a host-facing invocation with no `raw`. The saver holds neither output pipe, starts no saver, and is reached by a group SIGTERM; mutation-checked.
 
 ## 3. Close
 
