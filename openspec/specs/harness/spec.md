@@ -2095,7 +2095,7 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 - **THEN** it writes the writer lease as before
 
 ### Requirement: BLOCKED caveat comes only from a Hold line
-`ateam state spec-queue` SHALL report an open task as `BLOCKED` only through a `Hold:` line whose leading token is not `HALT`, `RED`, or `OPEN-Q`. The words `blocked`, `blocking`, or `hold` in a task's own text SHALL add no caveat. The `HALT`, `RED`, `WONTDO`, and `OPEN-Q` word rules SHALL stay unchanged.
+`ateam state spec-queue` SHALL report an open task as `BLOCKED` only through a `Hold:` line whose leading token is not `HALT`, `RED`, or `OPEN-Q`. The words `blocked`, `blocking`, or `hold` in a task's own text SHALL add no caveat. A task's own text SHALL raise `RED` only through the case-sensitive word `RED`; the words `red`, `failed`, or `failing` SHALL add no caveat. The `HALT`, `WONTDO`, and `OPEN-Q` word rules SHALL stay unchanged.
 
 #### Scenario: Prose mention of blocked
 - **WHEN** an open task's first line reads `- [ ] 2.1 Unblock the queue when #12 is no longer blocked`
@@ -2104,6 +2104,14 @@ When `HERDR_ENV` is `1` and `HERDR_PANE_ID` is non-empty, the writer lease SHALL
 #### Scenario: Hold line still blocks
 - **WHEN** an open task carries `Hold: waiting on #12`
 - **THEN** spec-queue reports one `BLOCKED` caveat for that task
+
+#### Scenario: Prose describing failure handling
+- **WHEN** an open task's first line reads `- [ ] 2.1 A missing head object or failed read sets GateFilesUnknown`
+- **THEN** spec-queue reports no caveat for that task
+
+#### Scenario: RED marker still flags
+- **WHEN** an open task's first line reads `- [ ] 1.5 RED — integration suite is failing on port check`, or an open task carries `Hold: RED: main CI is failing`
+- **THEN** spec-queue reports one `RED` caveat for that task
 
 ### Requirement: Prepare skill
 
@@ -2423,3 +2431,77 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 - **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log cannot be read or holds a usage event whose timestamp does not parse, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
 - **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
 - **AND** `claude` is `unknown` until an authorized source exists, and `gemini` is always `unknown`
+
+### Requirement: Outstanding review request in pickup
+`ateam review request` SHALL record each request it hands to a host (launch `printed` or `executed`, or a same-session re-review) in the requester's `.ateam/state.json`, one entry per forge and PR, and nothing otherwise. Pickup and session-start SHALL print one `Review requests:` block with the newest request per forge and PR from local worktree caches, with no network call and no local PR worktree needed, until a cached record names its sha or its cached card is done.
+
+#### Scenario: Request outlives its requester
+- **WHEN** a coordinator's checkout recorded a printed launch for GitHub PR 12 at `abc1234` by `codex (gpt-6-astra, medium)` and its session has exited
+- **THEN** pickup from any local checkout prints, under `Review requests:`, `github #12 at abc1234, codex (gpt-6-astra, medium), <age> ago from claude/coordinator, launch printed`
+
+#### Scenario: No local worktree and no cached card
+- **WHEN** the recorded PR has no local worktree and no sync cached its card
+- **THEN** the request is still listed
+
+#### Scenario: Record lands or PR closes
+- **WHEN** the cached card for PR 12 holds a review record at the request's sha, or the card is done
+- **THEN** pickup lists no request for PR 12, and prints no `Review requests:` block when none remain
+
+#### Scenario: Nothing handed to a host
+- **WHEN** `ateam review request` runs with `--dry-run`, under `review_launch: manual`, or its launch command fails
+- **THEN** no request is recorded and pickup is byte-for-byte unchanged
+
+#### Scenario: Cache write fails after a launch
+- **WHEN** the launch command succeeded and the state write fails
+- **THEN** stderr names the failure, the launch spec is printed, and the exit code is 0
+
+### Requirement: Read-only owner gates and judge rulings on the board
+
+The board SHALL show, below Current Ops, each owner gate it can derive from the forge cache and each worktree's sessions and OpenSpec changes, with a link: a proposal awaiting approval with its digest, a developer question, a gate-file approval owed at a pull request's live head, an issue labelled `status:needs-decision` or `status:blocked`, and a pull request at its review-round limit. It SHALL list the newest judge rulings the last sync read, and SHALL change no state.
+
+#### Scenario: Each gate kind is listed
+
+- **WHEN** one worktree holds a change with `Hold: OPEN-Q proposal awaits owner approval`, another a handoff whose goal opens with `question`, an open pull request's branch changes `Taskfile.yml` with its newest approval naming an older head, an issue carries `status:needs-decision`, and a pull request has three REQUEST CHANGES records and no continue line
+- **THEN** the panel lists five gates, the proposal with its digest, each linking its pull request or issue
+- **AND** a pull request with the label on whose newest comment begins `gate-change-approved:` and an abbreviated or uppercase prefix of its live head, or one with two rejections, or three and `review-rounds-continue: 3`, is not listed
+- **AND** an approval written on a later line of an ordinary comment, or a missing label, leaves the gate-file pull request listed
+
+#### Scenario: Gate files follow the forge head
+
+- **WHEN** a pull request renames `Taskfile.yml` to a path outside the gate list, and another's local worktree holds an unpushed commit changing `Taskfile.yml` that its forge head lacks
+- **THEN** the first is listed as changing a gate file, and the second is not
+- **AND** when the forge head is missing locally, the merge base cannot be found or the gate-files script cannot be read, its row says gate files were not checked
+- **AND** handoff text appears only inside a region labelled agent-written
+
+#### Scenario: Rulings and the empty state
+
+- **WHEN** a synced comment opens with `Question:` and carries a `Ruling:` line, and another carries a `Ruling:` line alone
+- **THEN** the rulings list shows the first with its item and link, and not the second
+- **AND** with no gate the panel reads `Nothing is waiting on you.`, and it holds no button or form
+- **AND** in a repository without `scripts/gate-files.sh` the panel says gate files were not checked
+
+### Requirement: Subscription usage panel on the board
+
+The board SHALL show a read-only Subscription usage panel from `GET /api/usage`, loaded apart from the board state and refreshed every 60 seconds while the page is visible. Per host it SHALL show the source, stability label, reading age, and per window its label, its figure as the host gave it ("left" or "used", unclamped) and its reset time. Wherever `/api/usage` gives no reading, figure, reset or reading time, it SHALL show "unknown", never 0.
+
+#### Scenario: Readings with source, stability and age
+
+- **WHEN** `/api/usage` reports Antigravity `ok` with a window of remaining fraction 0.62 and a reset time, and Codex `ok` with a window of used percent 120 and stability `observed format`
+- **THEN** the Antigravity window reads `62% left` with its reset time, the Codex window reads `120% used` labelled `observed format`, and each host shows its source and the age of its `read_at`
+
+#### Scenario: Unknown, never zero
+
+- **WHEN** a host is `unknown`, or an `ok` host's window has no figure or no reset time, or the host has no `read_at`
+- **THEN** the panel shows `unknown` with the host's reason, `unknown` for the figure, `reset unknown`, or `unknown age` respectively, and no `0%` appears for any missing value
+
+#### Scenario: Usage request fails
+
+- **WHEN** any `/api/usage` request fails or returns no host list
+- **THEN** all four hosts show `unknown` with the request error and no figure from an earlier report remains
+- **AND** the next successful request displays its report
+
+#### Scenario: Refresh follows page visibility
+
+- **WHEN** the panel is mounted and the page stays visible for 60 seconds
+- **THEN** it requests `/api/usage` again
+- **AND** while the page is hidden it makes no request, on becoming visible it requests at once, and after the panel is destroyed it makes none

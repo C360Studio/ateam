@@ -22,7 +22,9 @@
 	let movingCards = $state<string[]>([]);
 	const cardMover = createCardMover((ids) => (movingCards = ids));
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
+	import UsagePanel from '$lib/UsagePanel.svelte';
 	import SessionFacts from '$lib/SessionFacts.svelte';
+	import GatesPanel from '$lib/GatesPanel.svelte';
 	import { openModal } from '$lib/modal';
 	import {
 		BOARD_COLUMNS,
@@ -30,6 +32,8 @@
 		filterCards,
 		formatUserBadge,
 		groupCardsByColumn,
+		ownerGates,
+		recentRulings,
 		resolveCardRelations,
 		resolveConfiguredForges,
 		resolveRequirementCards,
@@ -96,6 +100,8 @@
 	const allRequirements = $derived<OpenSpecRequirement[]>(
 		openspecSpecs.flatMap((sp) => sp.requirements ?? [])
 	);
+	const gates = $derived(ownerGates(payload?.state?.cards ?? [], payload?.sessions ?? [], spec.changes));
+	const rulings = $derived(recentRulings(payload?.state?.cards ?? []));
 	const opsItems = $derived(buildOpsItems(payload?.state, payload?.active_repo, payload?.sessions));
 	const selectedOps = $derived(
 		opsItems.find((item) => item.id === selectedOpsId) ?? opsItems[0] ?? null
@@ -176,6 +182,8 @@
 			return false;
 		}
 		payload = result.payload;
+		// The Gates panel lists proposals from every worktree's changes, which /api/openspec reads (#741 D1).
+		loadSpecPanel();
 		return true;
 	}
 
@@ -456,6 +464,7 @@
 
 	{#if payload}
 		<ModelRoutingPanel routing={payload.model_routing} />
+		<UsagePanel headers={() => authHeaders()} />
 		<section class="strip" aria-label="Current Ops: Active worktrees, claims, and session context">
 			<div class="strip-card">
 				<div class="strip-header">
@@ -573,6 +582,8 @@
 				{/if}
 			</div>
 		</section>
+
+		<GatesPanel {gates} {rulings} proposalsError={spec.error} skipped={spec.skipped} />
 
 		<nav class="tabs-bar" aria-label="Project views">
 			<div class="tab-buttons">
