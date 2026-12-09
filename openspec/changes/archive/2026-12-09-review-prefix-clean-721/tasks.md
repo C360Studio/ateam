@@ -13,4 +13,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: apply the spec deltas to `openspec/specs/`, archive this change in a document-only commit, then ask the owner for `gate-change-approved` at the live head, and arm auto-merge when the coordinator says so.
+- [x] 3.1 After the approving review record: apply the spec deltas to `openspec/specs/`, archive this change in a document-only commit, then ask the owner for `gate-change-approved` at the live head, and arm auto-merge when the coordinator says so.
