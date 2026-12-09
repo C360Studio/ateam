@@ -265,16 +265,24 @@ func shDirect(t *testing.T, command string, stdin []byte) (stdout, stderr string
 func TestRunMatchesDirectInvocation(t *testing.T) {
 	valid := payload(t, "s", map[string][2]float64{"seven_day": {45, 4e9}})
 	big := bytes.Repeat([]byte("x"), 2<<20)
+	// Valid JSON padded with spaces. Over the 1 MiB cap it is passed through but not cached, though its first MiB
+	// alone would still parse (trailing padding). At 900 KiB with leading padding, so any truncation fails to parse,
+	// it is still cached when the command never reads stdin and the pipe fills.
+	bigValid := append(append([]byte{}, valid...), bytes.Repeat([]byte(" "), 2<<20)...)
+	midValid := append(bytes.Repeat([]byte(" "), 900<<10), valid...)
 	cases := []struct {
 		name, command string
 		stdin         []byte
+		cached        bool
 	}{
-		{"stdin, stderr and exit 3", `printf '[%s]' "$(cat)"; echo err >&2; exit 3`, valid},
-		{"inline syntax", `a=1; [ "$a" = 1 ] && echo yes | tr y Y; echo "$0"`, valid},
-		{"invalid payload", `cat; echo`, []byte("not json")},
-		{"oversized payload", `cat`, big},
-		{"never reads stdin", `echo done`, big},
-		{"killed by a signal", `echo before; kill -9 $$`, valid},
+		{"stdin, stderr and exit 3", `printf '[%s]' "$(cat)"; echo err >&2; exit 3`, valid, true},
+		{"inline syntax", `a=1; [ "$a" = 1 ] && echo yes | tr y Y; echo "$0"`, valid, true},
+		{"invalid payload", `cat; echo`, []byte("not json"), false},
+		{"oversized payload", `cat`, big, false},
+		{"oversized valid payload", `cat | wc -c`, bigValid, false},
+		{"never reads stdin", `echo done`, big, false},
+		{"never reads a valid payload", `echo done`, midValid, true},
+		{"killed by a signal", `echo before; kill -9 $$`, valid, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -286,7 +294,7 @@ func TestRunMatchesDirectInvocation(t *testing.T) {
 				t.Fatalf("run = (%d, %v, %q, %q), direct = (%d, %v, %q, %q)", code, sig, trim(o.String()), e.String(), wc, ws, trim(wo), we)
 			}
 			_, err := os.Stat(claudeCachePath())
-			if cached := err == nil; cached != bytes.Equal(tc.stdin, valid) {
+			if cached := err == nil; cached != tc.cached {
 				t.Fatalf("cached = %v for %s", cached, tc.name)
 			}
 		})

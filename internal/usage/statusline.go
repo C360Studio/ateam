@@ -51,9 +51,6 @@ func decodeState(enc string) (wrapState, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return s, fmt.Errorf("wrapper state is not JSON: %w", err)
 	}
-	if s.encode() != enc {
-		return s, errors.New("wrapper state is not in the form ateam writes")
-	}
 	okFlag := func(v string) bool { return v == statePresent || v == stateAbsent }
 	switch {
 	case s.V != 1:
@@ -87,14 +84,13 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// shellUnquote reverses shellQuote, and only shellQuote's own output: anything else is refused, so a hand-edited
-// command never passes as a wrapper.
+// shellUnquote reverses shellQuote. It accepts more than shellQuote writes; parseWrapper re-renders the whole command
+// and compares, which refuses anything ateam did not write.
 func shellUnquote(q string) (string, bool) {
 	if len(q) < 2 || q[0] != '\'' || q[len(q)-1] != '\'' {
 		return "", false
 	}
-	s := strings.ReplaceAll(q[1:len(q)-1], `'\''`, "'")
-	return s, shellQuote(s) == q
+	return strings.ReplaceAll(q[1:len(q)-1], `'\''`, "'"), true
 }
 
 func wrapperCommand(exe string, s wrapState) string {

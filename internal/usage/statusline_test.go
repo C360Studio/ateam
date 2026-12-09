@@ -37,6 +37,11 @@ func TestInstallWritesTheDocumentedForm(t *testing.T) {
 	if string(out) != want {
 		t.Fatalf("install wrote\n%s\nwant\n%s", out, want)
 	}
+	// No HTML escaping: Claude Code's JSON.stringify writes & < > as they are, so a rewrite keeps the wrapper's bytes.
+	amp, _, _ := installEdit([]byte(`{}`), true, "/a&b<c>")
+	if !bytes.Contains(amp, []byte(`"'/a&b<c>' statusline run`)) {
+		t.Fatalf("HTML-escaped executable: %s", amp)
+	}
 	created, _, err := installEdit(nil, false, "/a")
 	wantCreated := "{\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": " +
 		`"'/a' statusline run --state eyJ2IjoxLCJmaWxlIjoiYWJzZW50Iiwic3RhdHVzbGluZSI6ImFic2VudCJ9"` + "\n  }\n}\n"
@@ -264,12 +269,20 @@ func TestInstallThroughSymlinkKeepsLink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []func() error{
-		func() error { _, err := InstallStatusLine(link, testExe); return err },
-		func() error { return UninstallStatusLine(link) },
-	} {
-		if err := step(); err != nil {
+	steps := []struct {
+		run       func() error
+		installed bool // the target holds the wrapper after this step, else exactly the original bytes
+	}{
+		{func() error { _, err := InstallStatusLine(link, testExe); return err }, true},
+		{func() error { return UninstallStatusLine(link) }, false},
+	}
+	for i, step := range steps {
+		if err := step.run(); err != nil {
 			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(target)
+		if step.installed != bytes.Contains(got, []byte("statusline run")) || step.installed == bytes.Equal(got, before) {
+			t.Fatalf("step %d target: %s", i, got)
 		}
 		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 			t.Fatalf("settings link replaced by a file: %v %v", info, err)
