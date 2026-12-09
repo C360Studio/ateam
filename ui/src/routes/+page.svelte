@@ -24,6 +24,7 @@
 	import ModelRoutingPanel from '$lib/ModelRoutingPanel.svelte';
 	import UsagePanel from '$lib/UsagePanel.svelte';
 	import SessionFacts from '$lib/SessionFacts.svelte';
+	import RunTokens from '$lib/RunTokens.svelte';
 	import GatesPanel from '$lib/GatesPanel.svelte';
 	import { openModal } from '$lib/modal';
 	import {
@@ -577,6 +578,9 @@
 						</div>
 					</dl>
 					<SessionFacts session={selectedOps.session} handoffs={selectedOps.handoffs} />
+					{#if selectedOps.session}
+						<RunTokens path={selectedOps.session.path} headers={() => authHeaders()} />
+					{/if}
 				{:else}
 					<div class="muted">Select a worktree or claim on the left to inspect its context.</div>
 				{/if}

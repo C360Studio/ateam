@@ -115,27 +115,40 @@ export function hostRows(state: UsageState | undefined, now: number): HostRow[] 
 	});
 }
 
-// createUsageLoader fetches /api/usage and publishes the result as the whole panel state: the report, or the request
+// createJsonLoader fetches url and publishes the result as the whole panel state: the checked body, or the request
 // error alone, so no earlier report survives a failure (design D4(b)). Like the dashboard loader, only the latest
-// request may publish, since a visibility-return load can overlap a scheduled one.
-export function createUsageLoader(publish: (state: UsageState) => void, fetcher: typeof fetch = fetch) {
+// request may publish, since a visibility-return load can overlap a scheduled one. check returns an error message
+// for a body that is not a report.
+export function createJsonLoader<T>(
+	url: string,
+	check: (body: unknown) => string | undefined,
+	publish: (state: { report: T } | { error: string }) => void,
+	fetcher: typeof fetch = fetch
+) {
 	let generation = 0;
 	return {
 		async load(headers: Record<string, string>): Promise<void> {
 			const request = ++generation;
-			let state: UsageState;
+			let state: { report: T } | { error: string };
 			try {
-				const response = await fetcher('/api/usage', { headers });
+				const response = await fetcher(url, { headers });
 				if (!response.ok) throw new Error(await responseError(response));
 				const body = await response.json();
-				if (!body || !Array.isArray(body.hosts)) throw new Error('usage response has no host list');
-				state = { report: body as UsageReport };
+				const problem = check(body);
+				if (problem) throw new Error(problem);
+				state = { report: body as T };
 			} catch (error) {
-				state = { error: error instanceof Error ? error.message : 'Failed to load usage' };
+				state = { error: error instanceof Error ? error.message : `Failed to load ${url}` };
 			}
 			if (request === generation) publish(state);
 		}
 	};
+}
+
+export function createUsageLoader(publish: (state: UsageState) => void, fetcher: typeof fetch = fetch) {
+	const check = (body: unknown) =>
+		body && Array.isArray((body as UsageReport).hosts) ? undefined : 'usage response has no host list';
+	return createJsonLoader<UsageReport>('/api/usage', check, publish, fetcher);
 }
 
 export const usageRefreshMs = 60_000;

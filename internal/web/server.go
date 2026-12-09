@@ -109,6 +109,7 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("/api/openspec/approve", s.handleOpenSpecApprove)
 	s.mux.HandleFunc("/api/shortcuts", s.handleShortcuts)
 	s.mux.HandleFunc("/api/usage", s.handleUsage)
+	s.mux.HandleFunc("/api/tokens", s.handleTokens)
 	s.mux.HandleFunc("/api/sync", s.handleSyncForge)
 	s.mux.HandleFunc("/api/webhooks/gitea", s.handleWebhook("gitea"))
 	s.mux.HandleFunc("/api/webhooks/github", s.handleWebhook("github"))
@@ -821,6 +822,23 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.usage.Read(r.Context()))
+}
+
+// handleTokens reports per-run token counts for every worktree of the selected repository (#745), read apart from
+// the board state so the first scan never slows the board (D5).
+func (s *Server) handleTokens(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.validateReadRequest(w, r) {
+		return
+	}
+	s.mu.Lock()
+	root := s.currentRepo()
+	s.mu.Unlock()
+	var paths []string
+	for _, wt := range state.ListWorktrees(r.Context(), root) {
+		paths = append(paths, wt.Path)
+	}
+	writeJSON(w, http.StatusOK, s.usage.Tokens(r.Context(), paths))
 }
 
 type approveRequest struct {
