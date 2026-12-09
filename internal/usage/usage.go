@@ -55,6 +55,17 @@ type Reader struct {
 	cached   Report
 	cachedAt time.Time
 	have     bool
+
+	// Per-run tokens (#745) keep their own lock, so a token read never waits on agy.
+	tokMu     sync.Mutex
+	tokCached TokenReport
+	tokKey    string
+	tokAt     time.Time
+	tokHave   bool
+
+	// The memos are shared by the usage and token reads, so Codex logs are scanned once for both (#745 D2).
+	claudeMemo fileMemo[claudeFile]
+	codexMemo  fileMemo[codexFile]
 }
 
 // NewReader returns a Reader using the real clock, agy on PATH and Codex logs under $CODEX_HOME or ~/.codex.
@@ -81,7 +92,7 @@ func (r *Reader) Read(ctx context.Context) Report {
 func (r *Reader) readAll(ctx context.Context) Report {
 	return Report{Hosts: []Host{
 		readClaude(r.now()),
-		readCodex(),
+		readCodexWith(r.scanCodex),
 		r.readAntigravity(ctx),
 		{Host: "gemini", Status: StatusUnknown, Source: "Gemini CLI", Reason: "Gemini CLI exposes no readable usage"},
 	}}

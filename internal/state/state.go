@@ -3151,6 +3151,11 @@ func resolveGitUser(gitName, gitEmail, osUser string) (name, email string) {
 	return name, email
 }
 
+// ListWorktrees lists root's git worktrees as git reports them, without refreshing any other state.
+func ListWorktrees(ctx context.Context, root string) []Worktree {
+	return parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
+}
+
 func parseWorktrees(porcelain string) []Worktree {
 	var out []Worktree
 	var cur Worktree

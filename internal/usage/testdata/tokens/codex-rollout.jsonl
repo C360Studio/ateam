@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-09T16:07:30.570Z","type":"session_meta","payload":{"id":"01a25b8f-5798-7000-adc3-942142f75c81","cwd":"/w/.worktrees/a"}}
+{"timestamp":"2026-12-09T16:07:34.529Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":23773,"cached_input_tokens":13184,"cache_write_input_tokens":0,"output_tokens":67,"reasoning_output_tokens":0,"total_tokens":23840}},"rate_limits":null}}
+{"timestamp":"2026-12-09T16:07:43.002Z","type":"turn_context","payload":{"cwd":"/w"}}
+{"timestamp":"2026-12-09T16:07:43.002Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":49370,"cached_input_tokens":36864,"cache_write_input_tokens":0,"output_tokens":230,"reasoning_output_tokens":0,"total_tokens":49600}},"rate_limits":null}}
