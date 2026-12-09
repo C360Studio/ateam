@@ -761,6 +761,7 @@ func TestTokensCodexPayloadType(t *testing.T) {
 		{"escaped token_count is a total", event(`"type":"token\u005fcount",`), "5/nil/nil/0/0"},
 		{"ordinary non-token event", `{"timestamp":"2026-12-09T10:01:00Z","type":"event_msg","payload":{"type":"agent_message","message":"input_tokens 5"}}`, "1/nil/nil/0/0"},
 		{"other record type", `{"timestamp":"2026-12-09T10:01:00Z","type":"response_item","payload":{"type":"message"}}`, "1/nil/nil/0/0"},
+		{"token_count without a total", `{"timestamp":"2026-12-09T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}`, "1/nil/nil/0/0"},
 		{"record whose payload has no type", `{"timestamp":"2026-12-09T10:01:00Z","type":"turn_context","payload":{"cwd":"/w"}}`, "1/nil/nil/0/0"},
 	}
 	for _, tc := range cases {
