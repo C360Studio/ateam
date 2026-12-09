@@ -13,4 +13,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record, archive this change in a document-only commit.
+- [x] 3.1 After the approving review record (codex (gpt-6-astra, medium), APPROVE at f0f15a2, PR #768 comment 7565362076), archive this change in a document-only commit.
