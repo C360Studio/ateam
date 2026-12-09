@@ -1,5 +1,6 @@
 # Proposal: judge-write-detect-761
 Approved-by:
+Judged-by: codex (gpt-6-astra, medium) sha256:9d3185219ac7
 
 ## Track
 
