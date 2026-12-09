@@ -431,7 +431,85 @@ func TestInstallKeepsDanglingAndChainedSymlinks(t *testing.T) {
 	}
 }
 
-// A link whose target directory does not exist, or a link loop, is refused without writing.
+// A link through a directory symlink followed by '..' (review round 2, R1 on PR #753) names the file the operating
+// system reaches, not the lexically cleaned path: settings.json -> alias/../target.json with alias -> real/child is
+// real/target.json. The expected target is written by hand; the unrelated ./target.json and every link stay unchanged.
+//
+// spec: harness / Claude Code status line wrapper
+func TestInstallFollowsDirectorySymlinkBeforeDotDot(t *testing.T) {
+	cases := []struct {
+		name     string
+		existing bool // real/target.json exists before install
+		hop      bool // settings.json -> hop.json -> alias/../target.json
+	}{
+		{"existing target", true, false},
+		{"absent target", false, false},
+		{"existing target through a chain", true, true},
+		{"absent target through a chain", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateHome(t)
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, "real", "child"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			before := []byte("{\n  \"theme\": \"original\"\n}\n")
+			unrelated := filepath.Join(dir, "target.json")
+			actual := filepath.Join(dir, "real", "target.json")
+			for _, f := range []string{unrelated, actual} {
+				if f == actual && !tc.existing {
+					continue
+				}
+				if err := os.WriteFile(f, before, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			links := map[string]string{filepath.Join(dir, "alias"): "real/child"}
+			link := filepath.Join(dir, "settings.json")
+			if tc.hop {
+				links[filepath.Join(dir, "hop.json")] = "alias/../target.json"
+				links[link] = "hop.json"
+			} else {
+				links[link] = "alias/../target.json"
+			}
+			for l, to := range links {
+				if err := os.Symlink(to, l); err != nil {
+					t.Fatal(err)
+				}
+			}
+			unchanged := func(when string) {
+				t.Helper()
+				if got, _ := os.ReadFile(unrelated); !bytes.Equal(got, before) {
+					t.Fatalf("%s: unrelated ./target.json changed: %q", when, got)
+				}
+				for l, to := range links {
+					if got, err := os.Readlink(l); err != nil || got != to {
+						t.Fatalf("%s: link %s = %q %v, want %q", when, l, got, err, to)
+					}
+				}
+			}
+			if _, err := InstallStatusLine(link, testExe); err != nil {
+				t.Fatal(err)
+			}
+			unchanged("install")
+			if got, err := os.ReadFile(actual); err != nil || !bytes.Contains(got, []byte("statusline run")) {
+				t.Fatalf("real/target.json after install: %q %v", got, err)
+			}
+			if err := UninstallStatusLine(link); err != nil {
+				t.Fatal(err)
+			}
+			unchanged("uninstall")
+			got, err := os.ReadFile(actual)
+			if tc.existing && !bytes.Equal(got, before) || !tc.existing && !os.IsNotExist(err) {
+				t.Fatalf("real/target.json after uninstall: %q %v", got, err)
+			}
+		})
+	}
+}
+
+// A link whose target directory does not exist, a link loop, or a dangling link naming no file is refused without
+// writing.
 //
 // spec: harness / Claude Code status line wrapper
 func TestInstallRefusesUnresolvableSymlink(t *testing.T) {
@@ -445,7 +523,16 @@ func TestInstallRefusesUnresolvableSymlink(t *testing.T) {
 	if err := os.Symlink("loop.json", loop); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{missingDir, loop} {
+	// Dangling links whose last component names no file: refused rather than guessed.
+	dotdot := filepath.Join(dir, "dotdot.json")
+	if err := os.Symlink("gone/..", dotdot); err != nil {
+		t.Fatal(err)
+	}
+	slash := filepath.Join(dir, "slash.json")
+	if err := os.Symlink("gone/", slash); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{missingDir, loop, dotdot, slash} {
 		if _, err := InstallStatusLine(p, testExe); err == nil {
 			t.Errorf("install through %s succeeded", filepath.Base(p))
 		}

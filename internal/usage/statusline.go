@@ -446,9 +446,11 @@ func editSettings(path string, edit func(data []byte, exists bool) (out []byte, 
 	return true, nil
 }
 
-// settingsTarget follows path's symlink chain to the final entry, which may not exist (a dangling link), so edits
-// write through the link instead of replacing it (review R1 on PR #753). Relative link targets resolve against the
-// link's own directory. A chain longer than 40 links, as a loop is, is refused.
+// settingsTarget follows path's symlink chain to the file edits write through, so a symlinked settings file stays a
+// link (review R1 on PR #753). Each link's text is taken relative to the link's directory without lexical cleaning,
+// and its directory part is resolved by the filesystem, so a symlinked directory followed by '..' (round 2) lands
+// where the operating system lands; only the final name may be missing. A missing directory or a chain over 40 links
+// (a loop) is refused; a link naming a directory is refused when the edit reads it.
 func settingsTarget(path string) (string, error) {
 	target := path
 	for hops := 0; ; hops++ {
@@ -467,9 +469,17 @@ func settingsTarget(path string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(dest) {
-			dest = filepath.Join(filepath.Dir(target), dest)
+			dest = filepath.Dir(target) + string(filepath.Separator) + dest // not Join: Join would clean '..' lexically
 		}
-		target = dest
+		cut := strings.LastIndexByte(dest, filepath.Separator)
+		dir := dest[:cut]
+		if dir == "" {
+			dir = string(filepath.Separator)
+		}
+		if dir, err = filepath.EvalSymlinks(dir); err != nil {
+			return "", err
+		}
+		target = filepath.Join(dir, dest[cut+1:])
 	}
 }
 

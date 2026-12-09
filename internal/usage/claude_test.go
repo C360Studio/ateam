@@ -446,18 +446,43 @@ func TestRunWithoutUserCommandPrintsNothing(t *testing.T) {
 
 func execSh(command string) *exec.Cmd { return exec.Command("/bin/sh", "-c", command) }
 
-// Review R3 on PR #753: with the append blocked, run still finishes within the 20 ms bound after the command exits
-// (or after its start, with no command), with output and status unchanged, and the reading is dropped. Before the
-// fix, run waited for logging to finish and this blocked until the watchdog.
+// stampWriter records when its first byte arrived: the command's last act is to print one byte, so this is an
+// observation of the command's exit independent of run's own timing.
+type stampWriter struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	when time.Time
+}
+
+func (w *stampWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.when.IsZero() {
+		w.when = time.Now()
+	}
+	return w.buf.Write(p)
+}
+
+// boundSlack is the scheduling tolerance on top of the 20 ms bound: wide enough for a loaded CI runner under -race,
+// and below the 180 ms extra a tenfold bound (200 ms) would add, so an excessive finite wait fails as well as an
+// infinite one.
+const boundSlack = 100 * time.Millisecond
+
+// Review R3 on PR #753: with the append blocked, run returns at least appendWait (20 ms) and at most appendWait plus
+// boundSlack after the command's observed exit (after run's start, with no command), with output and status
+// unchanged, and the reading is dropped. Round 2: the bound is asserted, not only a hang.
 //
 // spec: harness / Claude Code status line wrapper
 func TestRunDoesNotWaitPastTheBound(t *testing.T) {
+	if appendWait != 20*time.Millisecond {
+		t.Fatalf("appendWait = %v, want the approved 20 ms", appendWait)
+	}
 	cases := []struct {
 		name, command, out string
 		code               int
 	}{
-		{"exits at once without reading stdin", `exit 0`, "", 0},
-		{"reads stdin", `cat >/dev/null; echo hi; exit 5`, "hi\n", 5},
+		{"exits at once without reading stdin", `printf x; exit 0`, "x", 0},
+		{"reads stdin", `cat >/dev/null; printf x; exit 5`, "x", 5},
 		{"no user command", "", "", 0},
 	}
 	for _, tc := range cases {
@@ -468,22 +493,31 @@ func TestRunDoesNotWaitPastTheBound(t *testing.T) {
 			beforeAppend = func() { entered <- struct{}{}; <-release }
 			t.Cleanup(func() { beforeAppend = nil })
 			type result struct {
-				code    int
-				out     string
-				elapsed time.Duration
+				code          int
+				out           string
+				exited, ended time.Time
 			}
 			done := make(chan result, 1)
 			go func() {
-				var o, e bytes.Buffer
+				var o stampWriter
+				var e bytes.Buffer
 				stdin := payload(t, "s", map[string][2]float64{"five_hour": {7, 4e9}})
 				start := time.Now()
 				code, _ := RunStatusLine(runState(t, tc.command), bytes.NewReader(stdin), &o, &e, func() time.Time { return t0 })
-				done <- result{code, o.String(), time.Since(start)}
+				ended := time.Now()
+				exited := o.when
+				if tc.command == "" {
+					exited = start
+				}
+				done <- result{code, o.buf.String(), exited, ended}
 			}()
 			select {
 			case r := <-done:
 				if r.code != tc.code || r.out != tc.out {
 					t.Errorf("run = %d %q, want %d %q", r.code, r.out, tc.code, tc.out)
+				}
+				if wait := r.ended.Sub(r.exited); wait < appendWait || wait > appendWait+boundSlack {
+					t.Errorf("run returned %v after the command's exit, want between %v and %v", wait, appendWait, appendWait+boundSlack)
 				}
 			case <-time.After(3 * time.Second):
 				t.Error("run waited on the blocked append")
