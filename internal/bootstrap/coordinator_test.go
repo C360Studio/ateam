@@ -115,6 +115,8 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"Start no judge for a proposal whose developer handoff names a gate file the change will touch, or does not say whether it will, unless the default branch's `.agents/review-policy.json`, read from `origin/<default>` and never a checkout's copy, sets both `\"hold_my_beer\": true` and `\"judge_gate_proposals\": true`; that opt-in never covers the `gate-change-approved` at the live head, which stays the owner's.",
 			"run `ateam review compare --implementer <agent:model:effort>` for each run it rules on with `--reviewer <the judge run>`",
 			"End the run and hand back to the owner when a judge answers \"cannot decide\", `main` CI goes red, or the milestone you started on is finished.",
+			// judge-write-detect-761.
+			"A judge's write outside the edits `.agents/contracts/judge.md` permits for its question and its ruling quotes voids that ruling",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"the developer run fixes the findings it rules blocking and files the rest as follow-up issues, then request a fresh review",
@@ -123,12 +125,18 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			// judge-commit-585 D1-D2.
 			"Post your comment with the forge CLI, never a connector tool.",
 			"On a ruling on a proposal, message the developer run to commit the judge's `Judged-by:` and hold edits as its contract says, then resume",
+			// judge-write-detect-761.
+			"Before you start a judge, record what its question could touch, and read it again before you act on its ruling",
+			"Compare content, not only which files changed",
+			"Any other difference voids the ruling: restore nothing, tell the developer run and the owner what changed",
 		},
 		".agents/contracts/developer.md": {
 			// judge-commit-585 D1.
 			"On the coordinator's message, commit them yourself: first confirm that `git diff` changes only those two lines, that the line matches the comment, and that `ateam state spec-check` passes",
 			"commit exactly those edits in one commit whose message names the judge run as their author and links its comment, and push without force",
 			"when anything else differs, commit nothing and hand off as `blocked` naming the difference.",
+			// judge-write-detect-761.
+			"When you find uncommitted edits in your worktree that you did not make and no coordinator message has named them, never fold them into a commit of yours",
 			// judge-gate-proposal-608 D1.
 			"At proposal approval that line covers only the proposal's documents, so the handoff also names each gate file the change's `tasks.md` says it will change, or says it will touch none.",
 		},
