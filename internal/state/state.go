@@ -673,7 +673,7 @@ type State struct {
 	ForgeSyncedAt      map[ForgeProvider]time.Time `json:"forge_synced_at,omitempty"`
 	ForgeSyncTarget    map[ForgeProvider]string    `json:"forge_sync_target,omitempty"`
 	BoardSyncError     string                      `json:"board_sync_error,omitempty"`
-	// ForgeMilestones is each forge's last open-milestones read, for the queue checks (#416).
+	// ForgeMilestones is each forge's last milestones read, for the queue checks (#416, #740).
 	ForgeMilestones map[ForgeProvider]*MilestoneSnapshot `json:"forge_milestones,omitempty"`
 	// ReviewRequests are the review requests this checkout handed to a host, one per forge and PR (#327).
 	ReviewRequests []ReviewRequest `json:"review_requests,omitempty"`
