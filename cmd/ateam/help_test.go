@@ -27,7 +27,7 @@ func captureBoth(t *testing.T, run func() int) (code int, stdout, stderr string)
 // spec: harness / Command-line help and doctor exit status
 func TestHelpExitsZeroWithNoEffect(t *testing.T) {
 	commands := [][]string{
-		{"hook"}, {"mcp"}, {"task"}, {"task", "list"}, {"task", "run"}, {"init"}, {"doctor"}, {"test-spec"}, {"mutate"}, {"serve"}, {"version"},
+		{"hook"}, {"mcp"}, {"task"}, {"task", "list"}, {"task", "run"}, {"init"}, {"doctor"}, {"test-spec"}, {"mutate"}, {"serve"}, {"version"}, {"statusline"}, {"statusline", "install"}, {"statusline", "uninstall"},
 		{"review"}, {"review", "gate"}, {"review", "setup"}, {"review", "route"}, {"review", "check"},
 		{"review", "compare"}, {"review", "request"}, {"review", "notify"}, {"review", "whole"},
 		{"state"}, {"state", "status"}, {"state", "board"}, {"state", "pickup"}, {"state", "next"},

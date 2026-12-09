@@ -8,12 +8,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // spec: harness / Subscription usage readings
 func TestUsageEndpoint(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())       // no agy: the test never runs the user's CLI
 	t.Setenv("CODEX_HOME", t.TempDir()) // no Codex logs
+	home := t.TempDir()                 // no Claude Code status line cache
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("ATEAM_API_TOKEN", "")
 	srv, err := NewServer(t.TempDir())
 	if err != nil {
@@ -117,5 +121,47 @@ func TestUsageEndpointWithUnreportableSourceTime(t *testing.T) {
 	}
 	if _, ok := codex["windows"]; ok {
 		t.Fatalf("unknown codex carries windows: %v", codex)
+	}
+}
+
+// An invalid status line log line (here a reset time no JSON encoder accepts) is skipped, leaving /api/usage a valid
+// JSON body with claude unknown, rather than a 200 with a broken body (review R2 on PR #753).
+//
+// spec: harness / Subscription usage readings
+func TestUsageEndpointSurvivesInvalidClaudeLog(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("ATEAM_API_TOKEN", "")
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(cacheDir, "ateam", "claude-statusline-"+time.Now().UTC().Format(time.DateOnly)+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(cache), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bad := `{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":999999999999}},"seen_at":"2026-12-09T10:00:00Z"}` + "\n"
+	if err := os.WriteFile(cache, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, testBoardURL+"/api/usage", nil)
+	req.RemoteAddr = "127.0.0.1:5555"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var body struct {
+		Hosts []map[string]any `json:"hosts"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Hosts) != 4 {
+		t.Fatalf("GET /api/usage = %d %q", rec.Code, rec.Body.String())
+	}
+	if h := body.Hosts[0]; h["host"] != "claude" || h["status"] != "unknown" {
+		t.Fatalf("claude = %v, want unknown", h)
 	}
 }

@@ -80,7 +80,7 @@ func (r *Reader) Read(ctx context.Context) Report {
 
 func (r *Reader) readAll(ctx context.Context) Report {
 	return Report{Hosts: []Host{
-		{Host: "claude", Status: StatusUnknown, Source: "Claude Code status line", Reason: "no authorized source yet (#743)"},
+		readClaude(r.now()),
 		readCodex(),
 		r.readAntigravity(ctx),
 		{Host: "gemini", Status: StatusUnknown, Source: "Gemini CLI", Reason: "Gemini CLI exposes no readable usage"},

@@ -102,6 +102,7 @@ func TestReaderSharesOneReadAcrossConcurrentRequests(t *testing.T) {
 func TestReadAllListsFourHostsInOrder(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())       // no agy
 	t.Setenv("CODEX_HOME", t.TempDir()) // no Codex logs
+	isolateHome(t)                      // no status line cache
 	rep := NewReader().Read(context.Background())
 	want := []string{"claude", "codex", "antigravity", "gemini"}
 	if len(rep.Hosts) != len(want) {
