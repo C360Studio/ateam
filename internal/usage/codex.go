@@ -126,8 +126,7 @@ func selectCodexFiles(rels []string, scan func(rel string) codexFile) Host {
 }
 
 type codexLine struct {
-	Type      json.RawMessage `json:"type"` // judged for tokens only, so the usage reading decodes as before
-	Timestamp string          `json:"timestamp"`
+	Timestamp string `json:"timestamp"`
 	Payload   struct {
 		Type       string          `json:"type"`
 		RateLimits json.RawMessage `json:"rate_limits"`
@@ -180,31 +179,13 @@ func scanCodexFile(sessions, rel string) codexFile {
 				out.readMeta(line, rel)
 			}
 			if bytes.Contains(line, tokenCountMarker) {
-				out.readTokenCount(line, rel, n)
-			} else {
-				out.judgeOther(line, rel, n)
+				out.readUsage(line, rel, n)
 			}
+			out.readTokens(line, rel, n)
 		}
 		if readErr == io.EOF {
 			return out
 		}
-	}
-}
-
-// judgeOther checks a complete line that names no token_count (review R1 on PR #762): every line Codex writes is a
-// JSON object with a string type, so anything else could be a token total that lost its marker and is damage for the
-// session's tokens. The usage reading never judged these lines and still does not.
-func (out *codexFile) judgeOther(line []byte, rel string, n int) {
-	var l struct {
-		Type json.RawMessage `json:"type"`
-	}
-	if err := json.Unmarshal(line, &l); err != nil {
-		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("unparseable Codex log line (%s line %d): %v", rel, n, err)})
-		return
-	}
-	var typ string
-	if json.Unmarshal(l.Type, &typ) != nil || typ == "" {
-		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("Codex log line without a type (%s line %d)", rel, n)})
 	}
 }
 
@@ -223,41 +204,90 @@ func (out *codexFile) readMeta(line []byte, rel string) {
 	out.cwd = filepath.Clean(meta.Payload.Cwd)
 }
 
-func (out *codexFile) readTokenCount(line []byte, rel string, n int) {
-	var l codexLine
-	if err := json.Unmarshal(line, &l); err != nil {
-		err = fmt.Errorf("unparseable Codex log line (%s line %d): %w", rel, n, err)
-		if out.evErr == nil {
-			out.evErr = err
-		}
-		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: err.Error()})
+// readUsage takes a usage reading from a line naming token_count, exactly as the subscription reader always has
+// (#742): only these lines are judged for usage, and the first fault hides the latest reading.
+func (out *codexFile) readUsage(line []byte, rel string, n int) {
+	if out.evErr != nil {
 		return
 	}
-	var typ string
-	if json.Unmarshal(l.Type, &typ) != nil || typ == "" {
-		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("Codex log line without a type (%s line %d)", rel, n)})
+	var l codexLine
+	if err := json.Unmarshal(line, &l); err != nil {
+		out.evErr = fmt.Errorf("unparseable Codex log line (%s line %d): %w", rel, n, err)
+		return
 	}
 	if l.Payload.Type != "token_count" {
 		return
 	}
-	if out.evErr == nil {
-		ev, err := usageEvent(l, rel, n)
-		if err != nil {
-			out.evErr = err
-		} else if ev != nil && (out.ev == nil || ev.after(*out.ev)) {
-			out.ev = ev
-		}
+	ev, err := usageEvent(l, rel, n)
+	if err != nil {
+		out.evErr = err
+	} else if ev != nil && (out.ev == nil || ev.after(*out.ev)) {
+		out.ev = ev
 	}
-	info := bytes.TrimSpace(l.Payload.Info)
+}
+
+// readTokens classifies every complete line for token accounting, apart from any byte filter (review R1 on PR
+// #762): every line Codex writes is a JSON object with a non-empty string type, and every event_msg's payload is an
+// object with one too. A line is either such a record that is no token_count, or a token_count whose total is
+// validated; anything else is damage for the session (placed by its header, else every worktree).
+func (out *codexFile) readTokens(line []byte, rel string, n int) {
+	where := fmt.Sprintf("%s line %d", rel, n)
+	damage := func(format string, args ...any) {
+		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf(format, args...)})
+	}
+	var l struct {
+		Type      json.RawMessage `json:"type"`
+		Timestamp json.RawMessage `json:"timestamp"`
+		Payload   json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(line, &l); err != nil {
+		damage("unparseable Codex log line (%s): %v", where, err)
+		return
+	}
+	typ, ok := nonEmptyString(l.Type)
+	if !ok {
+		damage("Codex log line without a type (%s)", where)
+		return
+	}
+	if typ != "event_msg" {
+		return
+	}
+	var p struct {
+		Type json.RawMessage `json:"type"`
+		Info json.RawMessage `json:"info"`
+	}
+	if err := json.Unmarshal(l.Payload, &p); err != nil {
+		damage("Codex event without a readable payload (%s)", where)
+		return
+	}
+	ptype, ok := nonEmptyString(p.Type)
+	if !ok {
+		damage("Codex event without a payload type (%s)", where)
+		return
+	}
+	if ptype != "token_count" {
+		return
+	}
+	info := bytes.TrimSpace(p.Info)
 	if len(info) == 0 || bytes.Equal(info, []byte("null")) {
 		return
 	}
-	t, err := parseCodexTotals(info, l.Timestamp)
+	ts, _ := nonEmptyString(l.Timestamp)
+	t, err := parseCodexTotals(info, ts)
 	if err != nil {
-		out.damage = append(out.damage, tokenDamage{cwd: out.cwd, reason: fmt.Sprintf("unreadable Codex token total (%s line %d): %v", rel, n, err)})
+		damage("unreadable Codex token total (%s): %v", where, err)
 		return
 	}
 	out.totals = t // the last total in the file is the session's running total
+}
+
+// nonEmptyString reads raw as a JSON string; absent, null, another JSON type or "" is not one.
+func nonEmptyString(raw json.RawMessage) (string, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) != nil || s == "" {
+		return "", false
+	}
+	return s, true
 }
 
 func parseCodexTotals(info json.RawMessage, timestamp string) (*codexTotals, error) {

@@ -738,3 +738,44 @@ func TestTokensUnreadableSourcesAndHugeCount(t *testing.T) {
 		}
 	})
 }
+
+// Review round 2 on PR #762 (R1, Codex path): token accounting classifies every event by its decoded payload type,
+// not by whether the raw line spells "token_count", so an event whose discriminant is unreadable is damage and an
+// escaped spelling still counts.
+//
+// spec: harness / Per-run token counts on the board
+func TestTokensCodexPayloadType(t *testing.T) {
+	header := codexMeta("/w")
+	total := codexTotal("2026-12-09T10:00:00Z", `{"input_tokens":1,"cached_input_tokens":0,"output_tokens":0}`)
+	event := func(payloadType string) string {
+		return `{"timestamp":"2026-12-09T10:01:00Z","type":"event_msg","payload":{` + payloadType + `"info":{"total_token_usage":{"input_tokens":5,"cached_input_tokens":0,"output_tokens":0}}}}`
+	}
+	cases := []struct {
+		name, line, want string
+	}{
+		{"absent payload type", event(``), "unknown: Codex event without a payload type"},
+		{"null payload type", event(`"type":null,`), "unknown: Codex event without a payload type"},
+		{"numeric payload type", event(`"type":7,`), "unknown: Codex event without a payload type"},
+		{"empty payload type beside the marker text", event(`"type":"","note":"token_count",`), "unknown: Codex event without a payload type"},
+		{"payload not an object", `{"timestamp":"2026-12-09T10:01:00Z","type":"event_msg","payload":"token_count"}`, "unknown: Codex event without a readable payload"},
+		{"escaped token_count is a total", event(`"type":"token\u005fcount",`), "5/nil/nil/0/0"},
+		{"ordinary non-token event", `{"timestamp":"2026-12-09T10:01:00Z","type":"event_msg","payload":{"type":"agent_message","message":"input_tokens 5"}}`, "1/nil/nil/0/0"},
+		{"other record type", `{"timestamp":"2026-12-09T10:01:00Z","type":"response_item","payload":{"type":"message"}}`, "1/nil/nil/0/0"},
+		{"record whose payload has no type", `{"timestamp":"2026-12-09T10:01:00Z","type":"turn_context","payload":{"cwd":"/w"}}`, "1/nil/nil/0/0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, sessions := tokenHome(t)
+			// The unterminated tail, an event with a null payload type, is still being written and stays exempt.
+			writeFile(t, filepath.Join(sessions, "rollout-s.jsonl"), header+"\n"+total+"\n"+tc.line+"\n"+event(`"type":null,`))
+			h := hostOf(t, readTokens(t), "/w", "codex")
+			if reason, unknownWant := strings.CutPrefix(tc.want, "unknown: "); unknownWant {
+				if h.Status != StatusUnknown || !strings.Contains(h.Reason, reason) || counts(h) != "nil/nil/nil/nil/nil" {
+					t.Fatalf("codex = %+v (%s), want unknown containing %q", h, counts(h), reason)
+				}
+			} else if h.Status != StatusOK || counts(h) != tc.want {
+				t.Fatalf("codex = %+v (%s), want ok %s", h, counts(h), tc.want)
+			}
+		})
+	}
+}
