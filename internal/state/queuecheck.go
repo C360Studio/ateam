@@ -20,24 +20,28 @@ import (
 // adopter milestone #416 measured as overloaded held 15 open issues.
 const DefaultQueueMaxMilestoneIssues = 15
 
-// MilestoneCount is one open milestone as the forge's milestones listing reports it. Description carries its After:
-// line even when no open issue card does (#569).
+// MilestoneCount is one milestone as the forge's milestones listing reports it. Description carries its After:
+// line even when no open issue card does (#569); State is "open" or "closed".
 type MilestoneCount struct {
 	Title        string `json:"title"`
+	State        string `json:"state,omitempty"`
 	Description  string `json:"description,omitempty"`
 	OpenIssues   int    `json:"open_issues"`
 	ClosedIssues int    `json:"closed_issues"`
 }
 
-// MilestoneSnapshot is the last open-milestones read for one forge. Milestones live beside the cards, not as cards,
+// MilestoneSnapshot is the last milestones read for one forge. Milestones live beside the cards, not as cards,
 // so the board never renders them and a forge with no snapshot reads as unavailable rather than as zero milestones.
 type MilestoneSnapshot struct {
+	// Items holds the open milestones, the only ones Q5, Q6 and next read.
 	Items []MilestoneCount `json:"items"`
+	// Closed holds the closed milestones' titles, which only satisfy an After: line naming them (#740).
+	Closed []string `json:"closed,omitempty"`
 	// Unavailable is why the last read gave no usable list; Q5 to Q7 are then not checked.
 	Unavailable string `json:"unavailable,omitempty"`
 }
 
-// SyncForgeMilestones reads the forge's open milestones in one listing call (paged on Gitea). A Gitea forge
+// SyncForgeMilestones reads the forge's milestones, open and closed, in one listing call (paged on Gitea). A Gitea forge
 // with no REST target and a forge with no REST or gh path return an error, which the caller records as unavailable (#416 design D3).
 func SyncForgeMilestones(ctx context.Context, root string, cfg ForgeConfig) ([]MilestoneCount, error) {
 	switch cfg.Provider {
@@ -58,13 +62,13 @@ func SyncForgeMilestones(ctx context.Context, root string, cfg ForgeConfig) ([]M
 
 func fetchGitHubMilestones(ctx context.Context, root string, cfg ForgeConfig) ([]MilestoneCount, error) {
 	// {owner}/{repo} are filled by gh from the checkout's remote when no repository is configured.
-	path := "repos/{owner}/{repo}/milestones?state=open&per_page=100"
+	path := "repos/{owner}/{repo}/milestones?state=all&per_page=100"
 	if cfg.Owner != "" || cfg.Repo != "" || cfg.BaseURL != "" {
 		validated, err := normalizeForgeConfig(cfg)
 		if err != nil {
 			return nil, err
 		}
-		path = "repos/" + validated.Owner + "/" + validated.Repo + "/milestones?state=open&per_page=100"
+		path = "repos/" + validated.Owner + "/" + validated.Repo + "/milestones?state=all&per_page=100"
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		return nil, fmt.Errorf("gh CLI not found")
@@ -73,7 +77,7 @@ func fetchGitHubMilestones(ctx context.Context, root string, cfg ForgeConfig) ([
 	defer cancel()
 	// --jq prints one compact object per milestone across every page, which avoids parsing --paginate's
 	// concatenated arrays.
-	cmd := ghCommand(cctx, ReadToken(), "api", "--paginate", path, "--jq", ".[] | {title, description, open_issues, closed_issues}")
+	cmd := ghCommand(cctx, ReadToken(), "api", "--paginate", path, "--jq", ".[] | {title, state, description, open_issues, closed_issues}")
 	cmd.Dir = root
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.Output()
@@ -117,7 +121,7 @@ func decodeMilestoneStream(data []byte) ([]MilestoneCount, error) {
 func fetchGiteaMilestones(ctx context.Context, cfg ForgeConfig) ([]MilestoneCount, error) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	token := giteaToken(ReadToken())
-	base := fmt.Sprintf("%s/api/v1/repos/%s/%s/milestones?state=open", strings.TrimRight(cfg.BaseURL, "/"), cfg.Owner, cfg.Repo)
+	base := fmt.Sprintf("%s/api/v1/repos/%s/%s/milestones?state=all", strings.TrimRight(cfg.BaseURL, "/"), cfg.Owner, cfg.Repo)
 	items := []MilestoneCount{}
 	seen := map[string]bool{}
 	// Paged like fetchGiteaPages: stop on an empty page, or on one that adds nothing in case the server ignores page.
@@ -145,8 +149,9 @@ func fetchGiteaMilestones(ctx context.Context, cfg ForgeConfig) ([]MilestoneCoun
 		}
 		added := 0
 		for _, m := range list {
-			if !seen[m.Title] {
-				seen[m.Title] = true
+			// Keyed by state too, so an open and a closed milestone sharing a title are both kept.
+			if key := m.State + "\x00" + m.Title; !seen[key] {
+				seen[key] = true
 				items = append(items, m)
 				added++
 			}
@@ -167,7 +172,15 @@ func (st *State) SetForgeMilestones(provider ForgeProvider, items []MilestoneCou
 		st.ForgeMilestones[provider] = &MilestoneSnapshot{Unavailable: err.Error()}
 		return
 	}
-	st.ForgeMilestones[provider] = &MilestoneSnapshot{Items: items}
+	snap := &MilestoneSnapshot{Items: []MilestoneCount{}}
+	for _, m := range items {
+		if m.State == "closed" {
+			snap.Closed = append(snap.Closed, m.Title)
+			continue
+		}
+		snap.Items = append(snap.Items, m)
+	}
+	st.ForgeMilestones[provider] = snap
 }
 
 // Queue rule identifiers (#416 design D2).
@@ -266,11 +279,13 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueFinished, Milestone: m.Title,
 				Message: "open, with no open issues left: finished, not closed"})
 		}
-		// Matched as earliestMilestone matches, so a title next would follow is never reported as dangling.
+		// Matched as earliestMilestone matches, so a title next would follow is never reported as dangling; a closed
+		// milestone is a finished prerequisite, so naming it is satisfied (#740).
 		after := parseAfter(m.Description)
-		if after != "" && !slices.ContainsFunc(items, func(o MilestoneCount) bool { return strings.EqualFold(o.Title, after) }) {
+		if after != "" && !slices.ContainsFunc(items, func(o MilestoneCount) bool { return strings.EqualFold(o.Title, after) }) &&
+			!slices.ContainsFunc(ms.Closed, func(t string) bool { return strings.EqualFold(t, after) }) {
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueDanglingAfter, Milestone: m.Title,
-				Message: fmt.Sprintf("After: names %q, which matches no open milestone", after)})
+				Message: fmt.Sprintf("After: names %q, which matches no milestone, open or closed", after)})
 		}
 	}
 	return res

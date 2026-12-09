@@ -568,8 +568,10 @@ func loadReviewHost(root, host string) (*hostManifest, string, error) {
 // reviewer shell that keeps only core variables (codex's inherit = "core") resolves to cli and sends
 // nothing, and the repo's ateam command, because a pinned repo may keep ateam off PATH behind a wrapper.
 // host passed loadHostManifest's hostName check and ateam the settings' one-word check.
+// The host is a flag, not a leading ATEAM_HOST=, so the command starts with the ateam command and
+// matches prefix auto-approval (#721).
 func notifyCommand(host, ateam string) string {
-	return "ATEAM_HOST=" + host + " " + ateam + " review notify"
+	return ateam + " review notify --host " + host
 }
 
 // sessionID bounds a session id that enters another session's prompt.
@@ -584,17 +586,33 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 	returnTo := fs.String("return-to", "", "the implementing session from the launch spec's return_to")
 	from := fs.String("from", "", "your own session, named so the next round can come back to you (default: the host's thread or pane id)")
 	decline := fs.Bool("decline", false, "decline a re-review instead of sending a record")
+	hostFlag := fs.String("host", "", "the host to notify through (default: ATEAM_HOST, else detected)")
 	if err := parseFlags(fs, args); err != nil {
 		return parseExit(err, 2)
 	}
 	pr, err := strconv.Atoi(fs.Arg(0))
 	if fs.NArg() != 1 || err != nil || pr <= 0 || (*recordPath == "") == !*decline {
-		fmt.Fprintln(os.Stderr, "usage: ateam review notify (--record FILE [--from ID] | --decline) [--return-to ID] PR")
+		fmt.Fprintln(os.Stderr, "usage: ateam review notify [--host HOST] (--record FILE [--from ID] | --decline) [--return-to ID] PR")
+		return 2
+	}
+	// --host becomes a manifest file name, so it is checked before anything is read or sent.
+	if *hostFlag != "" && !hostName.MatchString(*hostFlag) {
+		fmt.Fprintln(os.Stderr, "ateam review: --host must be lower-case letters, digits and hyphens")
 		return 2
 	}
 	// The target is --return-to alone: the environment names this reviewer's own pane or
 	// thread, and defaulting to it sent the record back to the reviewer with exit 0 (#458).
-	host, session := detectHost(getenv)
+	// --host stands in for ATEAM_HOST, so the session id follows the same host as with the variable.
+	hostEnv := getenv
+	if *hostFlag != "" {
+		hostEnv = func(k string) string {
+			if k == "ATEAM_HOST" {
+				return *hostFlag
+			}
+			return getenv(k)
+		}
+	}
+	host, session := detectHost(hostEnv)
 	target := *returnTo
 	// The target enters the message as the --return-to of the commands it names.
 	if target != "" && !sessionID.MatchString(target) {
@@ -636,7 +654,7 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 		}
 		// A silent exit 0 here read as delivery to reviewers whose shell lacked the host marker (#358).
 		fmt.Fprintf(out, "notify: host cli has no notify; send %q to %q\n", msg, target)
-		fmt.Fprintf(os.Stderr, "ateam review: notify: the host resolved to cli, so nothing was sent to %s; rerun with ATEAM_HOST set to your host%s\n", target, hostManifestList(root))
+		fmt.Fprintf(os.Stderr, "ateam review: notify: the host resolved to cli, so nothing was sent to %s; rerun with --host (or ATEAM_HOST) set to your host%s\n", target, hostManifestList(root))
 		return 1
 	}
 	manifest, err := loadHostManifest(root, host)

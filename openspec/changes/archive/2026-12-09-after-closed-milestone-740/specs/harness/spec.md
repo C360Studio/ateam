@@ -1,0 +1,32 @@
+## MODIFIED Requirements
+
+### Requirement: Queue health checks
+
+`ateam state queue-check` SHALL list, from the forge cache, each `status:blocked` issue whose `Depends on:` issues are all closed or that has none, each `status:needs-decision` issue with a recorded decision, each unplaced open issue, each milestone over `queue.max_milestone_issues` open issues, each open milestone with none, and each `After:` line naming no milestone at all. The pickup line SHALL show `queue=<n>`, or `queue=unavailable` without the data. No command SHALL fail on a finding.
+
+#### Scenario: A blocker that has closed
+
+- **WHEN** an open issue carries `status:blocked` and `Depends on: #5`, and #5 is not in the open set
+- **THEN** `ateam state queue-check` reports the issue as blocked on a closed dependency and exits 0
+
+#### Scenario: Unplaced issues are findings
+
+- **WHEN** an open issue has no milestone, or is in a milestone whose `Order:` line omits it
+- **THEN** it is reported as unplaced and counted in `queue=`
+
+#### Scenario: An After: line naming no open milestone
+
+- **WHEN** open milestone B's description reads `After: Old title`, whether or not B holds open issues, and no milestone, open or closed, has that title in any case
+- **THEN** `ateam state queue-check` reports B, quoting `Old title`, counts it in `queue=`, and exits 0
+- **AND WHEN** the line names an open milestone in another case, or one with no open issues left, B is not reported for it
+
+#### Scenario: An After: line naming a closed milestone
+
+- **WHEN** open milestone B's description reads `After: A`, and the forge's milestone read lists A, in any case, as closed
+- **THEN** `ateam state queue-check` does not report B for that line
+- **AND** A is not reported as finished or overloaded, and `ateam state next` does not treat A as an open milestone
+
+#### Scenario: Findings never fail a check
+
+- **WHEN** the cache holds findings
+- **THEN** `ateam state pickup` and `ateam doctor --check` exit 0, and doctor prints the count

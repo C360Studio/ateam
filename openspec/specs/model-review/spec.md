@@ -532,22 +532,32 @@ The merge check and the `ateam/review-record` status SHALL treat agent instructi
 
 ### Requirement: Reviewer notify commands name the host
 
-Every `ateam review notify` command that `ateam review request` hands a reviewer SHALL begin `ATEAM_HOST=<host> <ateam command> review notify`, where `<host>` is the detected host and `<ateam command>` is `ateam_command` from `.agents/ateam.json`, else `ateam`. A host manifest's launch text SHALL get it from the `{notify}` placeholder, and the re-review text SHALL use it for both of its notify commands.
+Every `ateam review notify` command that `ateam review request` hands a reviewer SHALL begin `<ateam command> review notify --host <host>`, where `<host>` is the detected host and `<ateam command>` is `ateam_command` from `.agents/ateam.json`, else `ateam`. A host manifest's launch text SHALL get it from the `{notify}` placeholder, and the re-review text SHALL use it for both of its notify commands. `ateam review notify` SHALL take its host from `--host`, then `ATEAM_HOST`, then detection.
 
 #### Scenario: Configured command under herdr
 
 - **WHEN** `ATEAM_HOST=herdr`, `.agents/ateam.json` sets `ateam_command` to `scripts/ateam`, and the herdr manifest's launch tool holds `{notify}`
-- **THEN** the printed tool text holds `ATEAM_HOST=herdr scripts/ateam review notify`
+- **THEN** the printed tool text holds `scripts/ateam review notify --host herdr`
 
 #### Scenario: No settings file
 
 - **WHEN** `.agents/ateam.json` does not exist and the detected host is `enjoy`
-- **THEN** `{notify}` expands to `ATEAM_HOST=enjoy ateam review notify`
+- **THEN** `{notify}` expands to `ateam review notify --host enjoy`
 
 #### Scenario: Re-review text
 
 - **WHEN** `ateam review request --reviewer-session <id>` sends the re-review text on host `herdr` with `ateam_command` set to `scripts/ateam`
-- **THEN** both the record command and the decline command in the text begin `ATEAM_HOST=herdr scripts/ateam review notify`
+- **THEN** both the record command and the decline command in the text begin `scripts/ateam review notify --host herdr`
+
+#### Scenario: Host flag precedence
+
+- **WHEN** `ateam review notify --host cmdhost` runs with `ATEAM_HOST=mcphost` set
+- **THEN** it reads `.agents/hosts/cmdhost.toml`, and with no `--host` it reads `.agents/hosts/mcphost.toml`
+
+#### Scenario: Invalid host flag
+
+- **WHEN** `ateam review notify --host ../x` runs
+- **THEN** it exits 2 and reads no manifest and sends nothing
 
 #### Scenario: Shipped manifests
 

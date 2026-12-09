@@ -1657,7 +1657,7 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 
 ### Requirement: Queue health checks
 
-`ateam state queue-check` SHALL list, from the forge cache, each `status:blocked` issue whose `Depends on:` issues are all closed or that has none, each `status:needs-decision` issue with a recorded decision, each unplaced open issue, each milestone over `queue.max_milestone_issues` open issues, each open milestone with none, and each `After:` line naming no open milestone. The pickup line SHALL show `queue=<n>`, or `queue=unavailable` without the data. No command SHALL fail on a finding.
+`ateam state queue-check` SHALL list, from the forge cache, each `status:blocked` issue whose `Depends on:` issues are all closed or that has none, each `status:needs-decision` issue with a recorded decision, each unplaced open issue, each milestone over `queue.max_milestone_issues` open issues, each open milestone with none, and each `After:` line naming no milestone at all. The pickup line SHALL show `queue=<n>`, or `queue=unavailable` without the data. No command SHALL fail on a finding.
 
 #### Scenario: A blocker that has closed
 
@@ -1669,11 +1669,17 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 - **WHEN** an open issue has no milestone, or is in a milestone whose `Order:` line omits it
 - **THEN** it is reported as unplaced and counted in `queue=`
 
-#### Scenario: An After: line naming no open milestone
+#### Scenario: An After: line naming no milestone
 
-- **WHEN** open milestone B's description reads `After: Old title`, whether or not B holds open issues, and no open milestone has that title in any case
+- **WHEN** open milestone B's description reads `After: Old title`, whether or not B holds open issues, and no milestone, open or closed, has that title in any case
 - **THEN** `ateam state queue-check` reports B, quoting `Old title`, counts it in `queue=`, and exits 0
 - **AND WHEN** the line names an open milestone in another case, or one with no open issues left, B is not reported for it
+
+#### Scenario: An After: line naming a closed milestone
+
+- **WHEN** open milestone B's description reads `After: A`, and the forge's milestone read lists A, in any case, as closed
+- **THEN** `ateam state queue-check` does not report B for that line
+- **AND** A is not reported as finished or overloaded, and `ateam state next` does not treat A as an open milestone
 
 #### Scenario: Findings never fail a check
 
@@ -1812,6 +1818,13 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 - **THEN** `.agents/contracts/judge.md` tells a judge, when `ateam state mode` reports `on`, to answer for a proposal, design question or developer's question both whether it is correct and whether it is the simplest correct design, walking the Ponytail decision ladder in `AGENTS.md` for each decision
 - **AND** to name each mechanism no binding rule, owner ruling or accepted design requires, with replacement wording that removes it, and to write no `Judged-by:` line while one remains
 - **AND** to ask first whether a mechanism needs to exist when earlier rulings on the same change argued its details
+
+#### Scenario: Init ships the judge round limit
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** `.agents/contracts/coordinator.md` stops a unit for the owner at a third judge ruling of No on one change, hold-my-beer included, offering an outside design read first, one more judge round second and cutting the change to what the rulings accept third
+- **AND** `.agents/skills/coordinate/SKILL.md` counts those rulings before starting a judge and lets one more round allow exactly one judge
+- **AND** `.agents/contracts/architect.md` starts a round-limit read after that limit as after a third rejected review, reading the rulings
 
 ### Requirement: Doctor checks the verify target
 `ateam doctor` SHALL add a violation when the repository root has no `Taskfile.yml`, or has one whose task list, as `ateam task` discovers it, names no `verify` task, because the shipped skills and protocol run `task verify` by name.
@@ -2576,3 +2589,22 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 
 - **WHEN** a complete transcript line has no readable folder, or a Codex session log cannot be opened or has no valid session header
 - **THEN** that host reads `unknown` on every worktree, naming the file
+
+### Requirement: Merge check required-checks option
+
+`ateam review gate` SHALL accept `--required-checks <list>` and `--required-checks=<list>`, a comma-separated list of the status checks the rules on `main` must each require, split like `ATEAM_REQUIRED_CHECKS`. The option SHALL take precedence over `ATEAM_REQUIRED_CHECKS`, which keeps its meaning when the option is absent. An option with a missing value, or a value holding no check name, SHALL be a usage error (exit 2) read before any forge call, never a fallback to the forge default.
+
+#### Scenario: Option without the variable
+
+- **WHEN** `ateam review gate --required-checks "CI Status Check" 12` runs with `ATEAM_REQUIRED_CHECKS` unset
+- **THEN** the gate requires exactly `CI Status Check` and judges pull request 12
+
+#### Scenario: Option over the variable
+
+- **WHEN** `ateam review gate 12 --required-checks=Required,Gate\ files` runs with `ATEAM_REQUIRED_CHECKS=Required`
+- **THEN** the gate requires `Required` and `Gate files`
+
+#### Scenario: Empty or missing value
+
+- **WHEN** `ateam review gate --required-checks "" 12`, `ateam review gate --required-checks=" , " 12`, or `ateam review gate 12 --required-checks` runs
+- **THEN** it exits 2 with the usage line and makes no forge call
