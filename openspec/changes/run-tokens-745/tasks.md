@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md` and `design.md`. Done: owner "745: yes" at sha256:a34e5ee21470 (PR #762 comment 7559248446, relayed by the coordinator), after judge approval (comment 7559225358).
 
 ## 2. Readers
 
