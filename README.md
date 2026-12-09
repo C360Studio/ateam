@@ -2,7 +2,7 @@
 
 **A harness for coding agents that still holds when an agent skips its instructions.**
 
-ateam gives Claude Code, Codex CLI, Gemini CLI and Antigravity (`agy`) one shared set of instructions, skills and session state. Run one agent, or several in separate git worktrees, and each one picks up where the last stopped. It is a single Go binary, built for Go projects first.
+ateam gives Claude Code, Codex CLI and Antigravity (`agy`) one shared set of instructions, skills and session state. Run one agent, or several in separate git worktrees, and each one picks up where the last stopped. It is a single Go binary, built for Go projects first.
 
 Instructions only ask; ateam's checks enforce ([why](docs/adoption.md#ateam-and-skill-packs)). With them required on `main`, a pull request merges only when `task verify` passes in CI, and a code change also needs approval from an independent reviewer at least as strong as the agent that wrote it ([exact rules](.agents/contracts/reviewer.md#record), [setup](docs/adoption.md#the-merge-gate-on-github-and-gitea)).
 
@@ -22,7 +22,7 @@ Limits and scanner details: [feature and language boundaries](docs/adoption.md#f
 
 ## What you get
 
-- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for the agent CLIs that have the setting (Claude Code, Codex CLI and Gemini CLI; Antigravity has none) ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
+- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for the agent CLIs that have the setting (Claude Code and Codex CLI; Antigravity has none) ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
 - **Session continuity.** `ateam state pickup` and `ateam state handoff` reconcile live git worktrees, writer leases, GitHub or Gitea issues and draft PRs, `Hold:` blockers in OpenSpec tasks, and `// shortcut:` debt markers. Pickup also names the next issue in milestone order (`next=`) and counts queue drift (`queue=`).
 - **Right-sized planning.** [OpenSpec](https://github.com/Fission-AI/OpenSpec) changes take a `quick` or `design` track, trivial edits skip them, and one owner `Approved-by:` checkpoint gates the code.
 - **Guardrails.** Ponytail, a "smallest complete change" decision ladder, as an `on` or `off` mode; non-destructive Go mutation checks (`ateam mutate`); test-to-spec attribution (`ateam test-spec`); and commit-bound review gates that need a reviewer not weaker than the implementer (`ateam review`).
@@ -66,7 +66,7 @@ Put `./bin/ateam` on the `PATH` of your agents, for example `ln -sf "$PWD/bin/at
 
 ### Hosts
 
-ATeam needs only one agent CLI (Claude Code, Codex CLI, Gemini CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy and herdr are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/hosts.md#optional-review-launch-hosts)).
+ATeam needs only one agent CLI (Claude Code, Codex CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy and herdr are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/hosts.md#optional-review-launch-hosts)).
 
 How well each host is exercised (run daily, or supported) is in the [host support levels](docs/hosts.md#support-levels).
 
