@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -130,6 +131,11 @@ func outcome(t *testing.T, cmd *exec.Cmd) (stdout, stderr string, status string)
 //
 // spec: harness / Claude Code status line wrapper
 func TestStatuslineWrapperMatchesHostInvocation(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		// The comparison is against the invocation task 2.0 observed on macOS, whose /bin/sh hands a single command
+		// the process; Linux's /bin/sh (dash) stays the parent and reports the signal itself. Linux is cut (#756).
+		t.Skip("Claude Code's status line invocation is observed on macOS only (#756)")
+	}
 	bin := buildStatuslineBinary(t) // before statuslineHome: the build needs the real module cache
 	settings := statuslineHome(t)
 	payload := []byte(`{"session_id":"s","rate_limits":{"seven_day":{"used_percentage":45,"resets_at":4000000000}}}`)
