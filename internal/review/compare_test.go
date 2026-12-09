@@ -13,7 +13,7 @@ func adrPolicy() Policy {
 	return Policy{
 		Version: 1,
 		ModelTiers: ModelTiers{
-			Frontier:  []string{"claude:opus", "claude:claude-opus-5-5", "claude:fable", "claude:claude-fable-5-1", "codex:gpt-6-astra", "gemini:gemini-4-carbon"},
+			Frontier:  []string{"claude:opus", "claude:claude-opus-5-5", "claude:fable", "claude:claude-fable-5-1", "codex:gpt-6.2-astra", "codex:gpt-6-astra", "gemini:gemini-4-carbon"},
 			Workhorse: []string{"claude:sonnet", "claude:claude-sonnet-5-5", "codex:gpt-6.1-sol", "codex:gpt-6-sol", "gemini:gemini-4-argon", "gemini:gemini-4-neon"},
 			Light:     []string{"claude:haiku", "claude:claude-haiku-4-5", "claude:claude-haiku-4-5-20251001", "codex:gpt-6-luna", "codex:gpt-5.4", "gemini:gemini-3.8-flash", "gemini:gemini-4-hydrogen"},
 		},
@@ -56,7 +56,7 @@ func TestCompare(t *testing.T) {
 		{name: "unranked reviewer model against a ranked implementer", implementers: []string{"claude:opus:high"}, reviewer: "codex:gpt-7:low", finding: "unranked: reviewer codex (gpt-7, low) is not in model_tiers"},
 		{name: "unranked implementer model against a ranked reviewer", implementers: []string{"claude:opus-9:high"}, reviewer: "codex:gpt-6-astra:high", finding: "unranked: implementer claude (opus-9, high) is not in model_tiers"},
 		{name: "both models unranked pass with a note", implementers: []string{"claude:opus-9:high"}, reviewer: "codex:gpt-7:low", note: "neither model is in model_tiers"},
-		{name: "vague model text suggests the tier entries", implementers: []string{"claude:opus:high"}, reviewer: "codex:GPT-6:high", finding: "did you mean gpt-6-astra or gpt-6.1-sol or gpt-6-sol or gpt-6-luna?"},
+		{name: "vague model text suggests the tier entries", implementers: []string{"claude:opus:high"}, reviewer: "codex:GPT-6:high", finding: "did you mean gpt-6.2-astra or gpt-6-astra or gpt-6.1-sol or gpt-6-sol or gpt-6-luna?"},
 		{name: "equal tier, reviewer effort unmapped", implementers: []string{"claude:opus:high"}, reviewer: "claude:opus:turbo", finding: "unranked: reviewer claude (opus, turbo) is not in effort_bands"},
 		{name: "equal tier, implementer effort unmapped", implementers: []string{"claude:opus:turbo"}, reviewer: "codex:gpt-6-astra:high", finding: "unranked: implementer claude (opus, turbo) is not in effort_bands"},
 		{name: "equal tier, both efforts unmapped pass with a note", implementers: []string{"claude:opus:turbo"}, reviewer: "claude:fable:hyper", note: "neither effort is in effort_bands"},
