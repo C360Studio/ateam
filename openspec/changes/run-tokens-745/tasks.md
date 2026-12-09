@@ -3,3 +3,22 @@
 ## 1. Approval
 
 - [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Readers
+
+- [ ] 2.1 Codex totals (D2): extend the scan at `internal/usage/codex.go:132-160` to keep each file's `session_meta` `cwd` and last `info.total_token_usage` with its timestamp; `null` `info` skipped; usage host result unchanged. Accept: existing `codex_test.go` green; new fixture test with literal totals.
+- [ ] 2.2 Claude transcripts (D1, D6): new `internal/usage/transcripts.go` reading `assistant` usage under the projects folder (`$CLAUDE_CONFIG_DIR` or `~/.claude`), slug-prefix filtered, deduped by `message.id`, subagents included, unterminated last line skipped, bad figure → unknown naming file and line. Accept: fixture test with hand-derived sums.
+- [ ] 2.3 Matching and memo (D3, D5): longest worktree path containing `cwd`; per-file memo keyed by size and modification time inside the `Reader` cache (premise `internal/usage/usage.go:47-79`). Accept: nested-worktree, move-into-worktree, outside-every-worktree and changed-file-only tests (open-count seam).
+
+## 3. Route and board
+
+- [ ] 3.1 `GET /api/tokens` beside `handleUsage` (premise `internal/web/server.go:111,818-824`), same read guard, worktree paths from the board's state. Accept: handler test for unauthenticated refusal and a report.
+- [ ] 3.2 `ui/src/lib/tokens.ts` types, formatting, loader on `createUsageLoader`/`startUsageRefresh` (premise `ui/src/lib/usage.ts:121,156`); `SessionFacts.svelte` (premise `:1-30`) shows per-host rows. Accept: Vitest literals; "unknown" with reason, no `0` for missing.
+- [ ] 3.3 Playwright: the existing e2e fixture env gains a recorded Claude projects folder and Codex rollout; a journey asserts the selected row's counts. Accept: `task ui:e2e` green.
+- [ ] 3.4 Spec delta; every new test cites it. Accept: `task test:spec`, `task spec:check` green.
+- [ ] 3.5 Mutation evidence (protocol § 3): duplicate `message.id` counted twice; shorter-path match; bad line skipped instead of unknown; unchanged file reread; missing count rendered `0`. Accept: outcomes recorded in the PR.
+
+## 4. Close
+
+- [ ] 4.1 `task verify`, `task ui:e2e`, `ateam doctor --check` green; evidence in the PR.
+- [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
