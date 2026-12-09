@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -28,6 +29,10 @@ const (
 // the reading is dropped (design D5). A var so a test can widen it on a slow machine.
 var appendWait = 20 * time.Millisecond
 
+// appending counts logPayload goroutines still running, including ones run stopped waiting for, so a test can fail
+// when one outlives it (#765).
+var appending sync.WaitGroup
+
 // beforeAppend is a test seam, nil in production: called after the payload is decoded and before it is appended.
 var beforeAppend func()
 
@@ -38,9 +43,9 @@ type cachedWindow struct {
 	SeenAt         time.Time
 }
 
-// logPath is the day's status line log (design D4): one file per UTC date.
-func logPath(day time.Time) string {
-	return filepath.Join(cacheDir(), "claude-statusline-"+day.UTC().Format(time.DateOnly)+".jsonl")
+// logPath is the day's status line log in dir (design D4): one file per UTC date.
+func logPath(dir string, day time.Time) string {
+	return filepath.Join(dir, "claude-statusline-"+day.UTC().Format(time.DateOnly)+".jsonl")
 }
 
 // payloadWindow validates one rate_limits window: used_percentage finite and >= 0 (above 100 kept, as for Codex),
@@ -89,11 +94,11 @@ func logLine(payload map[string]json.RawMessage, now time.Time) (line []byte, ok
 
 // appendLine adds line to the day's log with one O_APPEND write. There is no read, lock or temporary file, so the
 // writer never waits on another session; an interrupted write leaves at most a partial line, which the reader skips.
-func appendLine(line []byte, now time.Time) error {
-	if err := os.MkdirAll(cacheDir(), 0o700); err != nil {
+func appendLine(line []byte, dir string, now time.Time) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(logPath(now), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(logPath(dir, now), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}
@@ -223,8 +228,9 @@ func (f feed) Write(p []byte) (int, error) {
 }
 
 // logPayload decodes one JSON value from r, complete at its closing brace so it never waits for stdin to close, and
-// appends its line; it reads at most payloadCap bytes, so a larger payload is not logged. Failures are silent.
-func logPayload(r *io.PipeReader, now func() time.Time) {
+// appends its line to the day's log in dir; it reads at most payloadCap bytes, so a larger payload is not logged.
+// Failures are silent.
+func logPayload(r *io.PipeReader, dir string, now func() time.Time) {
 	var p map[string]json.RawMessage
 	err := json.NewDecoder(io.LimitReader(r, payloadCap)).Decode(&p)
 	_ = r.Close() // the feed stops here: later stdin bytes go only to the command
@@ -239,7 +245,7 @@ func logPayload(r *io.PipeReader, now func() time.Time) {
 	if beforeAppend != nil {
 		beforeAppend()
 	}
-	_ = appendLine(line, t)
+	_ = appendLine(line, dir, t)
 }
 
 // RunStatusLine is `ateam statusline run --state <enc>` (design D5). It runs the user's command exactly as Claude Code
@@ -259,12 +265,17 @@ func RunStatusLine(enc string, stdin io.Reader, stdout, stderr io.Writer, now fu
 		fmt.Fprintf(stderr, "ateam statusline run: %v\n", err)
 		return 1, 0
 	}
+	// The directory is read here, not in the append: an append run abandons may still be writing after the caller's
+	// environment has changed, and must not follow a restored HOME into another cache (#765).
+	dir := cacheDir()
 	pr, pw := io.Pipe()
 	tee := feed{pw: pw}
 	logged := make(chan struct{})
+	appending.Add(1)
 	go func() {
+		defer appending.Done()
 		defer close(logged)
-		logPayload(pr, now)
+		logPayload(pr, dir, now)
 	}()
 	if cmdText == "" {
 		go func() {

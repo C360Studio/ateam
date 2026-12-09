@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // isolateHome points the user cache directory (lock files, status line cache) at a fresh directory on macOS and
@@ -15,7 +16,25 @@ func isolateHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	// Registered after Setenv, so it runs before the environment is restored and the directory removed (#765).
+	t.Cleanup(func() {
+		if !appendsSettled(3 * time.Second) {
+			t.Error("a status line append is still running after the test: it would write once HOME is restored")
+		}
+	})
 	return home
+}
+
+// appendsSettled reports whether every logPayload goroutine has ended within wait.
+func appendsSettled(wait time.Duration) bool {
+	done := make(chan struct{})
+	go func() { appending.Wait(); close(done) }()
+	select {
+	case <-done:
+		return true
+	case <-time.After(wait):
+		return false
+	}
 }
 
 const testExe = "/opt/ateam bin/it's/ateam"
