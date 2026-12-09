@@ -1,0 +1,6 @@
+{
+  "statusLine": {
+    "type": "command",
+    "command": "'/opt/ateam bin/it'\\''s/ateam' statusline run --state eyJ2IjoxLCJmaWxlIjoiYWJzZW50Iiwic3RhdHVzbGluZSI6ImFic2VudCJ9"
+  }
+}

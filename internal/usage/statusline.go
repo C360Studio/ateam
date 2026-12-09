@@ -401,13 +401,11 @@ func editSettings(path string, edit func(data []byte, exists bool) (out []byte, 
 	var tmp string
 	if out != nil {
 		// Only the settings path itself gets its directory created (~/.claude on a fresh machine); a link's target
-		// directory is the user's to make, so writing through a link into a missing directory is refused.
-		if target != path {
-			if _, err := os.Stat(dir); err != nil {
-				return false, fmt.Errorf("%s links to %s, whose directory is missing: %w", path, target, err)
+		// directory is the user's to make, so writing through a link into a missing directory fails below.
+		if target == path {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return false, err
 			}
-		} else if err := os.MkdirAll(dir, 0o700); err != nil {
-			return false, err
 		}
 		f, err := os.CreateTemp(dir, ".settings-*.json")
 		if err != nil {
