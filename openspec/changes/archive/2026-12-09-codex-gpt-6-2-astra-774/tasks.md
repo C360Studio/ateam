@@ -12,4 +12,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 `task verify`, `ateam doctor --check`; archive this change.
+- [x] 3.1 `task verify`, `ateam doctor --check`; archive this change.
