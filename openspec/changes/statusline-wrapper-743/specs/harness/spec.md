@@ -16,6 +16,12 @@ Only `ateam statusline install` SHALL install the wrapper, replacing only the `s
 - **WHEN** any member of the installed `statusLine` differs from what install wrote, or ateam detects that the file changed after reading it, up to its final check before replacing it
 - **THEN** `ateam statusline uninstall` exits non-zero with the reason and writes nothing
 - **AND** edits to other settings made after install are kept by a successful uninstall
+- **AND** a write by another program after that final check and before the replacement is not detected, and the command's help states this limit
+
+#### Scenario: Install refused outside macOS
+
+- **WHEN** `ateam statusline install` runs on an operating system other than macOS
+- **THEN** it exits non-zero naming the unsupported platform and writes nothing
 
 #### Scenario: Wrapper passes the user's status line through
 
