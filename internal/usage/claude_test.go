@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,7 +44,7 @@ func writeClaudeLog(t *testing.T, day time.Time, lines ...string) {
 	if err := os.MkdirAll(cacheDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.OpenFile(logPath(day), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(logPath(cacheDir(), day), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ func writeClaudeLog(t *testing.T, day time.Time, lines ...string) {
 
 func logLines(t *testing.T, day time.Time) []string {
 	t.Helper()
-	data, err := os.ReadFile(logPath(day))
+	data, err := os.ReadFile(logPath(cacheDir(), day))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -154,7 +155,7 @@ func TestAppendHelperProcess(t *testing.T) {
 		var p map[string]json.RawMessage
 		_ = json.Unmarshal(payload(t, id, map[string][2]float64{"five_hour": {float64(i), 4e9}}), &p)
 		l, _ := logLine(p, t0.Add(time.Duration(i)*time.Second))
-		if err := appendLine(l, t0); err != nil {
+		if err := appendLine(l, cacheDir(), t0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -290,7 +291,7 @@ func TestReadLogPrunesFilesOlderThanEightDays(t *testing.T) {
 		t.Fatalf("readLog = %d lines, %v; want 9 (8 days and tomorrow)", n, err)
 	}
 	for d := -1; d <= 9; d++ {
-		_, err := os.Stat(logPath(t0.AddDate(0, 0, -d)))
+		_, err := os.Stat(logPath(cacheDir(), t0.AddDate(0, 0, -d)))
 		if kept := err == nil; kept != (d <= 7) {
 			t.Fatalf("day -%d kept = %v", d, kept)
 		}
@@ -327,7 +328,7 @@ func TestReadClaude(t *testing.T) {
 	if !h.ReadAt.Equal(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)) {
 		t.Fatalf("read_at = %v", h.ReadAt)
 	}
-	if err := os.Chmod(logPath(now), 0); err != nil {
+	if err := os.Chmod(logPath(cacheDir(), now), 0); err != nil {
 		t.Fatal(err)
 	}
 	if h := readClaude(now); h.Status != StatusUnknown || !strings.Contains(h.Reason, "unreadable") {
@@ -561,4 +562,46 @@ func TestRunLogsBeforeStdinCloses(t *testing.T) {
 	if kept, _, _ := readLog(t0); kept["five_hour"].UsedPercentage != 7 {
 		t.Fatalf("not logged before stdin closed: %+v", kept)
 	}
+}
+
+// #765: an append run stopped waiting for still writes under the cache directory of run's start, not under the one
+// HOME points at when it finally writes (on macOS the cache ignores XDG_CACHE_HOME), and it counts as pending until it
+// ends. Expected paths are literals from os.UserCacheDir's documented rule per platform.
+//
+// spec: harness / Claude Code status line wrapper
+func TestRunAppendsWhereItStarted(t *testing.T) {
+	first := isolateHome(t)
+	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	beforeAppend = func() { entered <- struct{}{}; <-release }
+	t.Cleanup(func() { beforeAppend = nil })
+	var o, e bytes.Buffer
+	stdin := payload(t, "s", map[string][2]float64{"five_hour": {7, 4e9}})
+	if code, _ := RunStatusLine(runState(t, ""), bytes.NewReader(stdin), &o, &e, func() time.Time { return t0 }); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	<-entered
+	if appendsSettled(50 * time.Millisecond) {
+		t.Error("a blocked append counted as settled")
+	}
+	second := t.TempDir()
+	t.Setenv("HOME", second)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(second, ".cache"))
+	close(release)
+	if !appendsSettled(3 * time.Second) {
+		t.Fatal("append did not finish after release")
+	}
+	want := filepath.Join(first, ".cache", "ateam", "claude-statusline-2026-12-09.jsonl")
+	if runtime.GOOS == "darwin" {
+		want = filepath.Join(first, "Library", "Caches", "ateam", "claude-statusline-2026-12-09.jsonl")
+	}
+	if data, err := os.ReadFile(want); err != nil || !strings.Contains(string(data), `"used_percentage":7`) {
+		t.Errorf("log at the start directory %s: %q, %v", want, data, err)
+	}
+	_ = filepath.WalkDir(second, func(path string, _ os.DirEntry, err error) error {
+		if err == nil && path != second {
+			t.Errorf("append wrote under the later HOME: %s", path)
+		}
+		return nil
+	})
 }
