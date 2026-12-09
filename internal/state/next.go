@@ -190,7 +190,7 @@ func computeNext(cards []BoardCard, forge string) NextResult {
 	return computeNextIn(cards, forge, "", nil)
 }
 
-// computeNextIn walks the queue; listed holds the synced open-milestone titles, so a named milestone with no open
+// computeNextIn walks the queue; listed holds the synced open-milestone titles (closed ones are kept apart, #740), so a named milestone with no open
 // issue is still known (#577 D2).
 func computeNextIn(cards []BoardCard, forge, milestone string, listed []string) NextResult {
 	var res NextResult

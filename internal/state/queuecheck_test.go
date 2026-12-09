@@ -113,7 +113,7 @@ func TestComputeQueueRules(t *testing.T) {
 				{Title: "A", OpenIssues: 3},
 				{Title: "B", Description: "Order: #9\nAfter: v0.4.12 Whole-review follow-ups.", OpenIssues: 1},
 			}},
-			want: []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "v0.4.12 Whole-review follow-ups", which matches no open milestone`}},
+			want: []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "v0.4.12 Whole-review follow-ups", which matches no milestone, open or closed`}},
 		},
 		{
 			// No open issue card carries B's description, so only the milestones read can show its After: line.
@@ -125,7 +125,7 @@ func TestComputeQueueRules(t *testing.T) {
 			}},
 			want: []QueueFinding{
 				{Rule: "Q6", Milestone: "B", Message: "open, with no open issues left: finished, not closed"},
-				{Rule: "Q7", Milestone: "B", Message: `After: names "Missing", which matches no open milestone`},
+				{Rule: "Q7", Milestone: "B", Message: `After: names "Missing", which matches no milestone, open or closed`},
 			},
 		},
 		{
@@ -145,6 +145,23 @@ func TestComputeQueueRules(t *testing.T) {
 				{Title: "Done", OpenIssues: 0, ClosedIssues: 4},
 			}},
 			want: []QueueFinding{{Rule: "Q6", Milestone: "Done", Message: "open, with no open issues left: finished, not closed"}},
+		},
+		{
+			name:  "Q7 miss: After names a closed milestone in another case",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{
+				Items:  []MilestoneCount{{Title: "A", OpenIssues: 3}, {Title: "B", Description: "After: v0.6.0 watch ui", OpenIssues: 1}},
+				Closed: []string{"v0.5.0 Svelte / JS / TS support", "v0.6.0 Watch UI"},
+			},
+		},
+		{
+			name:  "Q7 hit: After names neither an open nor a closed milestone",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{
+				Items:  []MilestoneCount{{Title: "A", OpenIssues: 3}, {Title: "B", Description: "After: v0.6.0 Watch", OpenIssues: 1}},
+				Closed: []string{"v0.6.0 Watch UI"},
+			},
+			want: []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "v0.6.0 Watch", which matches no milestone, open or closed`}},
 		},
 		{
 			name:  "Q7 miss: no After line",
@@ -183,6 +200,36 @@ func TestQueueUnavailable(t *testing.T) {
 	// The older list would give Q6 and Q7 for A; only the Q4 finding may remain.
 	if got := computeQueue(cards, "github", st.ForgeMilestones[ForgeGitHub], 15); got.Unavailable != "milestones not read: gh api milestones: exit status 1" || len(got.Findings) != 1 {
 		t.Errorf("an unsuccessful read kept the older list: %+v", got)
+	}
+}
+
+// A closed milestone only satisfies After: lines: Q5, Q6 and next never see it (#740). Expected values are literals.
+// spec: harness / Queue health checks
+func TestClosedMilestonesOnlySatisfyAfter(t *testing.T) {
+	st := &State{Forge: ForgeConfig{Provider: ForgeGitHub}}
+	st.MergeForgeCards([]BoardCard{issue(1, "B", "Order: #1")}, ForgeGitHub)
+	st.SetForgeMilestones(ForgeGitHub, []MilestoneCount{
+		{Title: "B", State: "open", Description: "After: A", OpenIssues: 1},
+		// Finished and over the threshold: as an open milestone it would give Q5 or Q6.
+		{Title: "A", State: "closed", OpenIssues: 0, ClosedIssues: 4},
+		{Title: "Old", State: "closed", OpenIssues: 16},
+	}, nil)
+	snap := st.ForgeMilestones[ForgeGitHub]
+	wantItems := []MilestoneCount{{Title: "B", State: "open", Description: "After: A", OpenIssues: 1}}
+	if !reflect.DeepEqual(snap.Items, wantItems) || !reflect.DeepEqual(snap.Closed, []string{"A", "Old"}) {
+		t.Fatalf("snapshot items %+v closed %q, want only B open and A, Old closed", snap.Items, snap.Closed)
+	}
+	if got := computeQueue(st.Cards, "github", snap, DefaultQueueMaxMilestoneIssues); got.Unavailable != "" || len(got.Findings) != 0 {
+		t.Errorf("queue with closed A and Old = %+v, want no finding", got)
+	}
+	if got := st.ComputeNextIn("Old"); got.None != "no such milestone: Old" {
+		t.Errorf("scoped next on a closed milestone = %+v, want no such milestone", got)
+	}
+	// A cache written before closed titles were kept has none, so Q7 reports as it did.
+	old := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "B", Description: "After: A", OpenIssues: 1}}}
+	want := []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "A", which matches no milestone, open or closed`}}
+	if got := computeQueue(st.Cards, "github", old, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
+		t.Errorf("older cache findings = %+v, want %+v", got.Findings, want)
 	}
 }
 
@@ -258,7 +305,7 @@ func TestQueueSettings(t *testing.T) {
 // spec: harness / Queue health checks
 func TestGitHubMilestonesRead(t *testing.T) {
 	log := installForgeCLI(t, "gh", `case "$*" in
-api*milestones*description*) printf '%s\n%s\n' '{"title":"A","description":"After: Z","open_issues":3,"closed_issues":1}' '{"title":"Done","description":"","open_issues":0,"closed_issues":4}'; exit 0;;
+api*milestones*state,\ description*) printf '%s\n%s\n' '{"title":"A","state":"open","description":"After: Z","open_issues":3,"closed_issues":1}' '{"title":"Done","state":"closed","description":"","open_issues":0,"closed_issues":4}'; exit 0;;
 api*milestones*) printf '%s\n%s\n' '{"title":"A","open_issues":3,"closed_issues":1}' '{"title":"Done","open_issues":0,"closed_issues":4}'; exit 0;;
 esac
 exit 1
@@ -267,14 +314,14 @@ exit 1
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fake gh, like gh's --jq projection, returns a description only when the read asks for one.
-	want := []MilestoneCount{{Title: "A", Description: "After: Z", OpenIssues: 3, ClosedIssues: 1}, {Title: "Done", OpenIssues: 0, ClosedIssues: 4}}
+	// The fake gh, like gh's --jq projection, returns state and description only when the read asks for them.
+	want := []MilestoneCount{{Title: "A", State: "open", Description: "After: Z", OpenIssues: 3, ClosedIssues: 1}, {Title: "Done", State: "closed", OpenIssues: 0, ClosedIssues: 4}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("milestones = %+v, want %+v", got, want)
 	}
 	_, calls := readListCalls(t, log)
-	if len(calls) != 1 || !strings.Contains(calls[0], "api --paginate repos/o/r/milestones?state=open&per_page=100") {
-		t.Errorf("gh calls = %q, want one paginated open-milestones read of o/r", calls)
+	if len(calls) != 1 || !strings.Contains(calls[0], "api --paginate repos/o/r/milestones?state=all&per_page=100") {
+		t.Errorf("gh calls = %q, want one paginated read of o/r's milestones in every state", calls)
 	}
 	installForgeCLI(t, "gh", "exit 1\n")
 	if _, err := SyncForgeMilestones(context.Background(), t.TempDir(), ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"}); err == nil {
@@ -285,15 +332,16 @@ exit 1
 // spec: harness / Queue health checks
 func TestGiteaMilestonesRead(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/repos/c360/ateam/milestones" || r.URL.Query().Get("state") != "open" {
+		if r.URL.Path != "/api/v1/repos/c360/ateam/milestones" || r.URL.Query().Get("state") != "all" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		switch r.URL.Query().Get("page") {
 		case "1":
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "A", "description": "After: Z", "open_issues": 2, "closed_issues": 5}})
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "A", "state": "open", "description": "After: Z", "open_issues": 2, "closed_issues": 5}})
 		case "2":
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "B", "open_issues": 0, "closed_issues": 1}})
+			// A closed milestone sharing an open one's title is a different milestone, not a repeated page.
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": "B", "state": "open", "open_issues": 0, "closed_issues": 1}, {"title": "A", "state": "closed", "closed_issues": 2}})
 		default:
 			_ = json.NewEncoder(w).Encode([]map[string]any{})
 		}
@@ -306,7 +354,11 @@ func TestGiteaMilestonesRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []MilestoneCount{{Title: "A", Description: "After: Z", OpenIssues: 2, ClosedIssues: 5}, {Title: "B", OpenIssues: 0, ClosedIssues: 1}}
+	want := []MilestoneCount{
+		{Title: "A", State: "open", Description: "After: Z", OpenIssues: 2, ClosedIssues: 5},
+		{Title: "B", State: "open", OpenIssues: 0, ClosedIssues: 1},
+		{Title: "A", State: "closed", ClosedIssues: 2},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("milestones = %+v, want %+v (both pages)", got, want)
 	}
