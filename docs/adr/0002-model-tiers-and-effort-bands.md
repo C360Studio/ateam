@@ -1,6 +1,6 @@
 # ADR 0002: Model tiers and effort bands for reviewer strength
 
-- **Status:** Accepted (owner, 2026-10-22); § 2 unranked rule amended (owner, #125, 2026-10-22); review record mode added (owner, #130, 2026-10-26; see the addendum); § 1 model tiers amended for resolved Claude IDs, `codex:gpt-6-luna`, and `gemini:gemini-4-argon` (owner, #209, 2026-10-28); § 1 model tiers amended to place `gemini:gemini-4-carbon` in `frontier` and move `gemini:gemini-4-argon` to `workhorse` (owner, #389, 2026-11-16); § 1 model tiers amended to add `gemini:gemini-4-neon` to `workhorse` and `gemini:gemini-4-hydrogen` to `light`, drop `gemini:gemini-3.1-pro`, and add `xhigh` to the Gemini `high` band (owner, #405, 2026-11-24)
+- **Status:** Accepted (owner, 2026-10-22); § 2 unranked rule amended (owner, #125, 2026-10-22); review record mode added (owner, #130, 2026-10-26; see the addendum); § 1 model tiers amended for resolved Claude IDs, `codex:gpt-6-luna`, and `gemini:gemini-4-argon` (owner, #209, 2026-10-28); § 1 model tiers amended to place `gemini:gemini-4-carbon` in `frontier` and move `gemini:gemini-4-argon` to `workhorse` (owner, #389, 2026-11-16); § 1 model tiers amended to add `gemini:gemini-4-neon` to `workhorse` and `gemini:gemini-4-hydrogen` to `light`, drop `gemini:gemini-3.1-pro`, and add `xhigh` to the Gemini `high` band (owner, #405, 2026-11-24); § 1 model tiers amended to add `codex:gpt-6.2-astra` to `frontier` ahead of `codex:gpt-6-astra` (owner, #774, 2026-12-09)
 - **Date:** 2026-10-22
 - **Deciders:** repository owner
 - **Amends:** [ADR 0001](0001-review-gate-scope.md), decision steps 1 and 2
@@ -33,7 +33,7 @@ Model tiers (owner rulings, #81, 2026-10-22; #209, 2026-10-28; and #389, 2026-11
 
 | Tier | Models |
 | --- | --- |
-| `frontier` | `claude:opus`, `claude:claude-opus-5-5`, `claude:fable`, `claude:claude-fable-5-1`, `codex:gpt-6-astra`, `gemini:gemini-4-carbon` |
+| `frontier` | `claude:opus`, `claude:claude-opus-5-5`, `claude:fable`, `claude:claude-fable-5-1`, `codex:gpt-6.2-astra`, `codex:gpt-6-astra`, `gemini:gemini-4-carbon` |
 | `workhorse` | `claude:sonnet`, `claude:claude-sonnet-5-5`, `codex:gpt-6.1-sol`, `codex:gpt-6-sol`, `gemini:gemini-4-argon`, `gemini:gemini-4-neon` |
 | `light` | `claude:haiku`, `claude:claude-haiku-4-5`, `claude:claude-haiku-4-5-20251001`, `codex:gpt-6-luna`, `codex:gpt-5.4`, `gemini:gemini-3.8-flash`, `gemini:gemini-4-hydrogen` |
 
@@ -55,7 +55,7 @@ Schema sketch:
 {
   "version": 1,
   "model_tiers": {
-    "frontier": ["claude:opus", "claude:claude-opus-5-5", "claude:fable", "claude:claude-fable-5-1", "codex:gpt-6-astra", "gemini:gemini-4-carbon"],
+    "frontier": ["claude:opus", "claude:claude-opus-5-5", "claude:fable", "claude:claude-fable-5-1", "codex:gpt-6.2-astra", "codex:gpt-6-astra", "gemini:gemini-4-carbon"],
     "workhorse": ["claude:sonnet", "claude:claude-sonnet-5-5", "codex:gpt-6.1-sol", "codex:gpt-6-sol", "gemini:gemini-4-argon", "gemini:gemini-4-neon"],
     "light": ["claude:haiku", "claude:claude-haiku-4-5", "claude:claude-haiku-4-5-20251001", "codex:gpt-6-luna", "codex:gpt-5.4", "gemini:gemini-3.8-flash", "gemini:gemini-4-hydrogen"]
   },
