@@ -20,4 +20,4 @@
 ## 3. Close
 
 - [x] 3.1 `task verify` and `ateam doctor --check` green (on a clean tree after the D4/D5 rewrite).
-- [ ] 3.2 After the approving review record, archive this change in a document-only commit.
+- [x] 3.2 After the approving review record, archive this change in a document-only commit.
