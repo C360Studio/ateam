@@ -1819,6 +1819,13 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 - **AND** to name each mechanism no binding rule, owner ruling or accepted design requires, with replacement wording that removes it, and to write no `Judged-by:` line while one remains
 - **AND** to ask first whether a mechanism needs to exist when earlier rulings on the same change argued its details
 
+#### Scenario: Init ships the judge round limit
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** `.agents/contracts/coordinator.md` stops a unit for the owner at a third judge ruling of No on one change, hold-my-beer included, offering an outside design read first, one more judge round second and cutting the change to what the rulings accept third
+- **AND** `.agents/skills/coordinate/SKILL.md` counts those rulings before starting a judge and lets one more round allow exactly one judge
+- **AND** `.agents/contracts/architect.md` starts a round-limit read after that limit as after a third rejected review, reading the rulings
+
 ### Requirement: Doctor checks the verify target
 `ateam doctor` SHALL add a violation when the repository root has no `Taskfile.yml`, or has one whose task list, as `ateam task` discovers it, names no `verify` task, because the shipped skills and protocol run `task verify` by name.
 

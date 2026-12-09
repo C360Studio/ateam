@@ -194,6 +194,43 @@ func TestInitShipsRoundsContinueRule(t *testing.T) {
 	}
 }
 
+// spec: harness / Judge approvals under the hold-my-beer opt-in
+func TestInitShipsJudgeRoundLimit(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the approved proposal (#759): the third judge No stops for the owner, never a judge, with three
+	// options in order; one more round allows one judge; the architect's round-limit read follows that limit too.
+	for rel, want := range map[string][]string{
+		".agents/contracts/coordinator.md": {
+			"a third judge ruling of No on one change, any question of milestone scope",
+			"At the third, start no further judge and offer three options, the first listed first: an outside design read",
+			"one more judge round, which allows exactly one judge, whose No stops the unit again",
+			"A third judge ruling of No on one change stops for the owner, never a judge.",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"count that change's judge rulings of No on them",
+			"at three, start none: stop the unit for the owner, never a judge",
+			"one more judge round second, which allows exactly one judge",
+		},
+		".agents/contracts/architect.md": {
+			"after a third judge ruling of No on one change the owner may",
+			"every judge ruling of No on the change",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(data), w) {
+				t.Errorf("shipped %s lacks %q", rel, w)
+			}
+		}
+	}
+}
+
 // spec: harness / Optional coordinator role
 func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 	dir := t.TempDir()
