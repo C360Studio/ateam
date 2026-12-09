@@ -1,8 +1,10 @@
 # ATeam (`ateam`)
 
-**A harness for coding agents that still holds when an agent skips its instructions.** With its checks required on `main`, a pull request merges only once your `task verify` passes in CI, and a code pull request also needs an approving record from an independent reviewer not weaker than the implementer, current under the forge's freshness rules (a documents-only pull request needs no record; [exceptions](.agents/contracts/reviewer.md#record)). Skills say how an agent should work; these checks are what stop a merge when it does not ([ateam and skill packs](docs/adoption.md#ateam-and-skill-packs)).
+**A harness for coding agents that still holds when an agent skips its instructions.**
 
-Around that gate, ateam gives Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`) one shared setup and durable session state. `ateam` is a single static Go binary with lifecycle hooks, a two-tool MCP server, and a local web board. You write your instructions, skills, and workflow rules once, then run one agent or switch between several across git worktrees without losing state, context, or test discipline. It is opinionated and Go-first, and it measures nothing itself: use across the repositories that adopt it is the evidence for what works (see [adoption boundaries](docs/adoption.md)).
+ateam gives Claude Code, Codex CLI and Antigravity (`agy`) one shared set of instructions, skills and session state. Run one agent, or several in separate git worktrees, and each one picks up where the last stopped. It is a single Go binary, built for Go projects first.
+
+Instructions only ask; ateam's checks enforce ([why](docs/adoption.md#ateam-and-skill-packs)). With them required on `main`, a pull request merges only when `task verify` passes in CI, and a code change also needs approval from an independent reviewer at least as strong as the agent that wrote it ([exact rules](.agents/contracts/reviewer.md#record), [setup](docs/adoption.md#the-merge-gate-on-github-and-gitea)).
 
 ## Languages today
 
@@ -12,6 +14,7 @@ Go is the primary target. Other languages get the language-neutral layer plus wh
 | --- | --- | --- |
 | Go | Every command: `ateam mutate`, `ateam test-spec`, `ateam state debt` | None; see the limits in the adoption guide |
 | Rust | `state debt` scans `.rs` and skips `target/`; `test-spec` gates `#[test]`-style attributes with no Rust toolchain (macro-generated tests fail closed) | `ateam mutate` is Go only: run `cargo-mutants` by hand ([recipe](docs/adoption.md#rust-repositories)); no Rust developer or reviewer contract |
+| JavaScript, TypeScript, Svelte | `state debt` scans `.js`, `.ts` and `.svelte`; `test-spec` gates Vitest and Playwright tests using the project's own TypeScript; npm on Node 22 and 24, proved by the `task adoption:check` example projects ([guide](docs/adoption.md#javascript-typescript-and-svelte-repositories)) | `ateam mutate` is Go only: follow the copy-and-checksum recipe; pnpm, Yarn, Bun and Deno are not claimed |
 | Python | `state debt` scans `.py` | `test-spec`, mutation checks |
 | Any | Hooks, MCP, pickup and handoff, forge state, OpenSpec tracks, the merge gate, and `ateam doctor` read repository and session metadata, not a compiler | `ateam init` detects no language and writes no `Taskfile.yml`; you supply the `verify` target |
 
@@ -19,7 +22,7 @@ Limits and scanner details: [feature and language boundaries](docs/adoption.md#f
 
 ## What you get
 
-- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for the agent CLIs that have the setting (Claude Code, Codex CLI and Gemini CLI; Antigravity has none) ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
+- **One shared agent setup.** A single `AGENTS.md` and canonical skills in `.agents/skills/`. `ateam init` and `ateam doctor` keep the thin adapters, `<10ms` hooks, MCP registration (under 300 schema tokens), and ~500k compaction defaults in sync for the agent CLIs that have the setting (Claude Code and Codex CLI; Antigravity has none) ([how the harness runs](docs/hook-flow.md), [MCP](docs/mcp.md)).
 - **Session continuity.** `ateam state pickup` and `ateam state handoff` reconcile live git worktrees, writer leases, GitHub or Gitea issues and draft PRs, `Hold:` blockers in OpenSpec tasks, and `// shortcut:` debt markers. Pickup also names the next issue in milestone order (`next=`) and counts queue drift (`queue=`).
 - **Right-sized planning.** [OpenSpec](https://github.com/Fission-AI/OpenSpec) changes take a `quick` or `design` track, trivial edits skip them, and one owner `Approved-by:` checkpoint gates the code.
 - **Guardrails.** Ponytail, a "smallest complete change" decision ladder, as an `on` or `off` mode; non-destructive Go mutation checks (`ateam mutate`); test-to-spec attribution (`ateam test-spec`); and commit-bound review gates that need a reviewer not weaker than the implementer (`ateam review`).
@@ -63,7 +66,7 @@ Put `./bin/ateam` on the `PATH` of your agents, for example `ln -sf "$PWD/bin/at
 
 ### Hosts
 
-ATeam needs only one agent CLI (Claude Code, Codex CLI, Gemini CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy and herdr are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/hosts.md#optional-review-launch-hosts)).
+ATeam needs only one agent CLI (Claude Code, Codex CLI or Antigravity) with `ateam` on its `PATH`. A plain terminal session works: hooks, the MCP server, the skills, state sync, OpenSpec checks and the merge gate do not depend on a host. Enjoy and herdr are optional. They only automate messages between sessions: starting a reviewer or developer run, and returning `ateam review notify` and `/coordinate` wake-ups. In a terminal, ateam prints those prompts and messages, and you pass them between sessions by hand ([review launch hosts](docs/hosts.md#optional-review-launch-hosts)).
 
 How well each host is exercised (run daily, or supported) is in the [host support levels](docs/hosts.md#support-levels).
 
