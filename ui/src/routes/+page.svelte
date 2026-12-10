@@ -1787,9 +1787,12 @@
 		background: #78350f;
 		color: #fde68a;
 	}
-	/* minmax(0, …): a bare fr track cannot shrink below its longest ops row, which widened the page (#766 D2). */
+	/* minmax(0, …): a bare fr track cannot shrink below its longest ops row, which widened the page (#766 D2).
+	 * overflow-wrap is inherited: a branch or path with no break opportunity anywhere in either card wraps instead of
+	 * widening it; the ops-row title keeps its nowrap truncation. */
 	.strip {
 		display: grid;
+		overflow-wrap: anywhere;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
 		gap: 0.9rem;
 		padding: 0.9rem 1.4rem;
@@ -1875,9 +1878,6 @@
 		min-width: 0;
 		font-size: 0.74rem;
 		color: #94a3b8;
-	}
-	.ops-row-meta code {
-		overflow-wrap: anywhere;
 	}
 	.badge.pr-badge {
 		background: rgba(139, 92, 246, 0.25);
