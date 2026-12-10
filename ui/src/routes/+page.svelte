@@ -1751,9 +1751,13 @@
 		flex-direction: column;
 		gap: 0.45rem;
 	}
+	/* A select is as wide as its longest option, and option text is each checkout's folder name, so one long name
+	 * would widen the page whether or not it is selected (#777 round 2). The cap keeps the switcher, its label and
+	 * + Repo inside the bar from 760px up. */
 	.repo-switcher select {
 		padding: 0.2rem 0.45rem;
 		font-weight: 600;
+		max-width: 18rem;
 	}
 	.status-chip {
 		display: flex;

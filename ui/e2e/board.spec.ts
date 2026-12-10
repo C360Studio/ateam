@@ -537,3 +537,42 @@ for (const width of [760, 960, 1280]) {
 		expect.soft(await docWidth(), 'document width, Table View').toBeLessThanOrEqual(width);
 	});
 }
+
+// A checkout's folder name is its repository option, and a select is as wide as its longest option: one long name
+// must not widen the page, whether it is the selected repository or another one (#777 round 2).
+const longRepoName = 'W'.repeat(160);
+for (const selected of [false, true]) {
+	// spec: harness / Board status bar and tabs
+	test(`at 760px a long repository name ${selected ? 'selected' : 'listed but not selected'} keeps the switcher and the page within the window`, async ({ page }) => {
+		await page.route('**/api/state', async (route) => {
+			const res = await route.fetch();
+			const body = await res.json();
+			const longPath = `/tmp/${longRepoName}`;
+			const own = (body.repos ?? []).map((r: Record<string, unknown>) => ({ ...r, active: !selected }));
+			body.repos = [...own, { id: 'long', name: longRepoName, path: longPath, active: selected }];
+			if (selected) body.active_repo = longPath;
+			// The status bar's other free text, the git user name, is long too.
+			body.state.git.user_name = 'U'.repeat(160);
+			await route.fulfill({ response: res, json: body });
+		});
+		await page.setViewportSize({ width: 760, height: 900 });
+		await page.goto('/');
+		const select = page.getByRole('combobox', { name: 'Active repository' });
+		await expect(select.locator('option', { hasText: longRepoName })).toHaveCount(1);
+		if (selected) await expect(select).toHaveValue(`/tmp/${longRepoName}`);
+		else await expect(select).not.toHaveValue(`/tmp/${longRepoName}`);
+
+		const switcher = page.locator('.repo-switcher');
+		const box = await switcher.boundingBox();
+		expect(box, 'switcher rendered').toBeTruthy();
+		expect(box!.x).toBeGreaterThanOrEqual(0);
+		expect(box!.x + box!.width, 'switcher right edge').toBeLessThanOrEqual(760);
+		await expect(switcher.getByText('Repo:')).toBeVisible();
+		await expect(switcher.getByRole('button', { name: '+ Repo' })).toBeInViewport({ ratio: 1 });
+		for (const name of [/^Needs you/, /^Work/, /^Specs/, /^Harness/]) {
+			await page.getByRole('tab', { name }).click();
+			const doc = await page.evaluate(() => document.documentElement.scrollWidth);
+			expect(doc, `document width on ${name}`).toBeLessThanOrEqual(760);
+		}
+	});
+}
