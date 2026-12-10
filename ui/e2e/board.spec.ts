@@ -118,3 +118,67 @@ test('the Gates panel lists a gate and a ruling from the served state and offers
 	await expect(panel.getByRole('button')).toHaveCount(0);
 	await expect(panel.getByRole('textbox')).toHaveCount(0);
 });
+
+// WCAG 2.x relative luminance and contrast ratio of two computed `rgb(r, g, b)` colours.
+function contrast(fg: string, bg: string): number {
+	const lum = (rgb: string) => {
+		const [r, g, b] = (rgb.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => {
+			const c = Number(v) / 255;
+			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	};
+	const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+	return (hi + 0.05) / (lo + 0.05);
+}
+
+for (const width of [760, 960]) {
+	// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
+	test(`at ${width}px the Gates panel is a card with readable links and the page does not scroll sideways`, async ({ page }) => {
+		// A claim whose title, like a real commit subject, is wider than the window: at build 96343b6 the Current Ops
+		// grid's bare 1fr track could not shrink below it and widened the document (#766).
+		await page.route('**/api/state', async (route) => {
+			const res = await route.fetch();
+			const body = await res.json();
+			body.state.cards = [
+				...(body.state.cards ?? []),
+				{
+					id: 'GH-31',
+					number: 31,
+					type: 'issue',
+					title: 'review-policy: rank codex:gpt-6.2-astra in frontier, ahead of gpt-6-astra, and record why the ranking moved',
+					column: 'needs-decision',
+					agent: 'claude',
+					branch: 'claude/a-branch-name-long-enough-to-matter-at-narrow-widths-766',
+					labels: ['status:needs-decision'],
+					url: 'https://example.invalid/issues/31'
+				}
+			];
+			await route.fulfill({ response: res, json: body });
+		});
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto('/');
+		const gates = page.getByRole('region', { name: 'Gates: what waits on the owner' });
+		const link = gates.getByRole('link', { name: '#31' });
+		await expect(link).toBeVisible();
+		await expect(page.getByRole('group', { name: 'Active worktrees and agent claims' }).getByText(/^GH-31: review-policy/)).toBeVisible();
+
+		// Same card as the Usage panel, and a link at WCAG AA (4.5:1) against the panel's own background.
+		const cardStyle = (el: Element) => {
+			const s = getComputedStyle(el);
+			return [s.backgroundColor, s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.borderRadius, s.paddingLeft];
+		};
+		const usage = page.locator('section[aria-labelledby="usage-title"]');
+		const gatesCard = await gates.evaluate(cardStyle);
+		expect(gatesCard[0]).toBe('rgb(17, 24, 39)');
+		expect(gatesCard).toEqual(await usage.evaluate(cardStyle));
+		const linkColor = await link.evaluate((el) => getComputedStyle(el).color);
+		expect(contrast(linkColor, gatesCard[0])).toBeGreaterThanOrEqual(4.5);
+
+		// The document is no wider than the window; the six board columns scroll inside their own container.
+		const doc = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, view: window.innerWidth }));
+		expect(doc.scroll).toBeLessThanOrEqual(doc.view);
+		const grid = page.getByRole('region', { name: 'Backlog', exact: true }).locator('xpath=..');
+		expect(await grid.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto')).toBe(true);
+	});
+}

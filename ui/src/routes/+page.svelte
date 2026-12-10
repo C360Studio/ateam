@@ -1787,13 +1787,19 @@
 		background: #78350f;
 		color: #fde68a;
 	}
+	/* minmax(0, …): a bare fr track cannot shrink below its longest ops row, which widened the page (#766 D2). */
 	.strip {
 		display: grid;
-		grid-template-columns: 1fr 1.25fr;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
 		gap: 0.9rem;
 		padding: 0.9rem 1.4rem;
 		background: #0f172a;
 		border-bottom: 1px solid #1e293b;
+	}
+	@media (max-width: 1100px) {
+		.strip {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 	.strip-card {
 		background: #111827;
@@ -1818,6 +1824,7 @@
 	}
 	.ops-row {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
 		gap: 0.6rem;
@@ -1851,7 +1858,7 @@
 		align-items: center;
 		gap: 0.4rem;
 		min-width: 0;
-		flex: 1;
+		flex: 1 1 auto;
 	}
 	.ops-row-title {
 		font-weight: 600;
@@ -1863,10 +1870,14 @@
 	.ops-row-meta {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.4rem;
-		flex-shrink: 0;
+		min-width: 0;
 		font-size: 0.74rem;
 		color: #94a3b8;
+	}
+	.ops-row-meta code {
+		overflow-wrap: anywhere;
 	}
 	.badge.pr-badge {
 		background: rgba(139, 92, 246, 0.25);
