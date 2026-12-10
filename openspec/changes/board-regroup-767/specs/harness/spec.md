@@ -31,6 +31,7 @@ The board SHALL open on a Needs you tab beside Work, Specs (the OpenSpec tab) an
 - **WHEN** the user chooses Details on a Running now row whose worktree has a handoff
 - **THEN** the side drawer shows that worktree's writer status, prune verdict, tokens and the handoff inside the region labelled agent-written, and no session context is shown outside the drawer
 - **AND** closing the drawer returns focus to that row's Details button
+- **AND** a card's linked-worktree action opens the same session in the drawer, and closing it returns focus to that action when it is still shown
 
 #### Scenario: Done collapsed
 
