@@ -576,3 +576,13 @@ for (const selected of [false, true]) {
 		}
 	});
 }
+
+// spec: harness / Board status bar and tabs
+test('at 760px a long unbroken server error wraps in its banner instead of widening the page', async ({ page }) => {
+	const error = `e2e: cannot read /tmp/${'E'.repeat(200)}/state.json`;
+	await page.route('**/api/state', (route) => route.fulfill({ status: 500, json: { error } }), { times: 1 });
+	await page.setViewportSize({ width: 760, height: 900 });
+	await page.goto('/');
+	await expect(page.getByRole('alert').filter({ hasText: 'e2e: cannot read' })).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(760);
+});

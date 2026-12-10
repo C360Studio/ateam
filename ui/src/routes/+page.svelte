@@ -1822,10 +1822,12 @@
 		color: #e2e8f0;
 		border: 1px solid #334155;
 	}
+	/* Server error text can carry an unbroken path; it wraps rather than widening the page (#777 round 2). */
 	.banner {
 		padding: 0.55rem 1.4rem;
 		font-size: 0.82rem;
 		font-weight: 600;
+		overflow-wrap: anywhere;
 	}
 	.banner.info {
 		background: #1e3a8a;
