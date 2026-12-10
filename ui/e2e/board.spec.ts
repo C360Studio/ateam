@@ -457,6 +457,26 @@ for (const width of [760, 960, 1280]) {
 			];
 			await route.fulfill({ response: res, json: body });
 		});
+		// An in-flight change on the same unbroken branch, with an unbroken proposal line, for the Specs tab.
+		await page.route('**/api/openspec', (route) =>
+			route.fulfill({
+				json: {
+					worktree_changes: [
+						{
+							name: 'e2e-wide-change',
+							branch: unbrokenBranch,
+							worktree: `/tmp/${'z'.repeat(160)}`,
+							completed_tasks: 0,
+							total_tasks: 1,
+							caveats: [{ marker: 'OPEN-Q', line: 5, text: `Hold: OPEN-Q proposal awaits owner approval ${'q'.repeat(160)}` }],
+							approval: { current: 'abcdef123456', state: 'pending' },
+							proposal: `# Proposal\n${'p'.repeat(400)}`
+						}
+					],
+					worktree_skipped: []
+				}
+			})
+		);
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto('/');
 		const gates = page.getByRole('region', { name: 'Gates: what waits on the owner' });
@@ -491,6 +511,11 @@ for (const width of [760, 960, 1280]) {
 		const drawerPanel = drawer.locator('aside');
 		expect.soft(await drawerPanel.evaluate((el) => el.scrollWidth <= el.clientWidth), 'drawer does not scroll sideways').toBe(true);
 		await page.keyboard.press('Escape');
+
+		// Specs: the change summary holds the unbroken branch and the open proposal an unbroken line.
+		await page.getByRole('tab', { name: /^Specs/ }).click();
+		await expect(page.getByText('e2e-wide-change')).toBeVisible();
+		expect.soft(await docWidth(), 'document width, Specs').toBeLessThanOrEqual(width);
 
 		// The Usage panel, now on Harness, is the card the Gates panel matches; the shortcut inventory there holds an
 		// unbroken file name and scrolls inside its own region.

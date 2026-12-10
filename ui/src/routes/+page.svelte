@@ -2557,9 +2557,11 @@
 		max-height: none;
 	}
 	/* #766's .strip carried this: overflow-wrap is inherited, so a branch or path with no break opportunity wraps
-	 * instead of widening the page. Running now and the session drawer now hold what .strip held (#767). */
+	 * instead of widening the page. Running now and the session drawer now hold what .strip held, and Specs and
+	 * Harness (.openspec-stack) show branches, worktree paths and caveats from the same sources (#767). */
 	.running-now,
-	.drawer-panel {
+	.drawer-panel,
+	.openspec-stack {
 		overflow-wrap: anywhere;
 	}
 	.inline-h2 {
