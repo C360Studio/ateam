@@ -1,5 +1,5 @@
 # Proposal: board-gates-overflow-766
-Approved-by:
+Approved-by: cglusky (2026-12-10) sha256:36beed237542
 
 ## Track
 
