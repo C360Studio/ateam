@@ -11,7 +11,7 @@
 	}: { gates?: OwnerGate[]; rulings?: RulingRow[]; proposalsError?: string; skipped?: string[]; now?: number } = $props();
 </script>
 
-<section class="strip gates" aria-label="Gates: what waits on the owner">
+<section class="gates" aria-label="Gates: what waits on the owner">
 	<h2>Waiting on you ({gates.length})</h2>
 	{#if proposalsError}
 		<p class="warn" role="alert">Proposals not read: {proposalsError}</p>
@@ -74,6 +74,18 @@
 </section>
 
 <style>
+	/* The Usage and Model routing panels' card (#766 D1): the page's .strip is scoped to +page.svelte. */
+	.gates {
+		margin: 1rem 1.4rem;
+		padding: 1rem;
+		background: #111827;
+		border: 1px solid #334155;
+		border-radius: 12px;
+		color: #e2e8f0;
+	}
+	.gates a {
+		color: #93c5fd;
+	}
 	.gates h2 {
 		font-size: 1rem;
 		margin: 0 0 0.5rem;
@@ -101,6 +113,6 @@
 		opacity: 0.75;
 	}
 	.warn {
-		color: var(--warn, #b45309);
+		color: #fde68a;
 	}
 </style>

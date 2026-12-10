@@ -1843,6 +1843,7 @@
 	}
 	.ops-row {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
 		gap: 0.6rem;
@@ -1853,7 +1854,6 @@
 		color: #e2e8f0;
 		font-size: 0.78rem;
 		text-align: left;
-		flex-wrap: wrap;
 	}
 	.ops-row.merged-stale {
 		opacity: 0.85;
@@ -1868,7 +1868,7 @@
 		align-items: center;
 		gap: 0.4rem;
 		min-width: 0;
-		flex: 1;
+		flex: 1 1 auto;
 	}
 	.ops-row-title {
 		font-weight: 600;
@@ -1880,8 +1880,9 @@
 	.ops-row-meta {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.4rem;
-		flex-shrink: 0;
+		min-width: 0;
 		font-size: 0.74rem;
 		color: #94a3b8;
 	}
@@ -2536,6 +2537,12 @@
 	}
 	.running-now .ops-list {
 		max-height: none;
+	}
+	/* #766's .strip carried this: overflow-wrap is inherited, so a branch or path with no break opportunity wraps
+	 * instead of widening the page. Running now and the session drawer now hold what .strip held (#767). */
+	.running-now,
+	.drawer-panel {
+		overflow-wrap: anywhere;
 	}
 	.inline-h2 {
 		display: inline;
