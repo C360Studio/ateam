@@ -3,6 +3,7 @@ import { test, expect } from './fixtures';
 // spec: harness / Subscription usage panel on the board
 test('usage panel shows each host from the real server: figures as given, reading age, unknown never 0', async ({ page }) => {
 	await page.goto('/');
+	await page.getByRole('tab', { name: /^Harness/ }).click();
 	const panel = page.getByRole('region', { name: 'Subscription usage' });
 	const host = (name: string) => panel.getByRole('listitem', { name, exact: true });
 

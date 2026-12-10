@@ -5,6 +5,7 @@ import {
 	cardPRNumber,
 	cardMatchesRequirement,
 	compareInstants,
+	doneShown,
 	filterCards,
 	formatUserBadge,
 	groupCardsByColumn,
@@ -14,9 +15,12 @@ import {
 	safeHref,
 	sameCommitSHA,
 	specPanelRows,
+	statusCounts,
+	syncAge,
 	worktreeHandoff,
 	type BoardCard,
 	type OpsItem,
+	type OwnerGate,
 	type WorktreeChange
 } from './board';
 
@@ -607,4 +611,32 @@ it('keeps large pull request numbers exact in merge evidence and ordering', () =
 	expect(byPath['/wt/overflow'].mergeEvidence).toBe('Merged via GH-PR-9223372036854775808');
 	expect(byPath['/wt/overflow'].prNumber).toBe('GH-PR-9223372036854775808');
 	expect(byPath['/wt/max'].mergeEvidence).toBe('Merged via PR #9223372036854775807');
+});
+
+// spec: harness / Board status bar and tabs
+it('status counts read every card and gate, whatever the Work filters hide', () => {
+	const card = (id: string, column: string): BoardCard => ({ id, title: id, column, type: 'issue' });
+	const cards = [card('a', 'in-progress'), card('b', 'in-progress'), card('c', 'in-review'), card('d', 'done'), card('e', 'backlog')];
+	const gates: OwnerGate[] = [{ kind: 'needs-decision', label: 'Decision', ref: '#1', facts: [] }];
+	// A filter text that matches nothing leaves no filtered card; the bar still counts them all (D5).
+	expect(filterCards(cards, { query: 'zzz', agent: 'all', forge: 'all', column: 'all' })).toHaveLength(0);
+	expect(statusCounts(cards, gates)).toEqual({ needYou: 1, inProgress: 2, inReview: 1, blocked: 0 });
+	expect(statusCounts([], [])).toEqual({ needYou: 0, inProgress: 0, inReview: 0, blocked: 0 });
+});
+
+// spec: harness / Board status bar and tabs
+it('sync age reads not synced without a sync time and the board relative age with one', () => {
+	const now = Date.parse('2026-12-10T12:00:00Z');
+	expect(syncAge(undefined, now)).toBe('not synced');
+	expect(syncAge('', now)).toBe('not synced');
+	expect(syncAge('2026-12-10T11:57:00Z', now)).toBe('synced 3m ago');
+	expect(syncAge('2026-12-08T12:00:00Z', now)).toBe('synced 2d ago');
+});
+
+// spec: harness / Board status bar and tabs
+it('Done shows only on request or when the column filter asks for Done', () => {
+	expect(doneShown(false, 'all')).toBe(false);
+	expect(doneShown(true, 'all')).toBe(true);
+	expect(doneShown(false, 'done')).toBe(true);
+	expect(doneShown(false, 'backlog')).toBe(false);
 });
