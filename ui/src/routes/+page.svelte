@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		createApprovals,
 		actionBanner,
@@ -30,6 +30,7 @@
 	import {
 		BOARD_COLUMNS,
 		buildOpsItems,
+		doneShown,
 		filterCards,
 		formatUserBadge,
 		groupCardsByColumn,
@@ -40,6 +41,8 @@
 		resolveRequirementCards,
 		safeHref,
 		specPanelRows,
+		statusCounts,
+		syncAge,
 		type BoardCard,
 		type DashboardPayload,
 		type OpenSpecRequirement
@@ -53,7 +56,19 @@
 	let statusNotice = $state('');
 	let apiToken = $state('');
 
-	let activeTab = $state<'board' | 'table' | 'openspec'>('board');
+	// Four tabs, Needs you first on every load (#767 D3); Work switches between its Board and Table views.
+	type Tab = 'you' | 'work' | 'specs' | 'harness';
+	const TABS: { id: Tab; label: string }[] = [
+		{ id: 'you', label: 'Needs you' },
+		{ id: 'work', label: 'Work' },
+		{ id: 'specs', label: 'Specs' },
+		{ id: 'harness', label: 'Harness' }
+	];
+	let activeTab = $state<Tab>('you');
+	let workView = $state<'board' | 'table'>('board');
+	let showDone = $state(false);
+	let showTokens = $state(false);
+	let now = $state(Date.now());
 	let spec = $state<SpecPanelState>(emptySpecPanel);
 	const specPanel = createSpecPanel((next) => (spec = next));
 	let searchQuery = $state('');
@@ -61,6 +76,7 @@
 	let filterForge = $state('all');
 	let filterColumn = $state('all');
 
+	// The session the drawer shows (#767 D4): set only by Details on a Running now row or a card's worktree action.
 	let selectedOpsId = $state('');
 
 	let drawerCardId = $state<string | null>(null);
@@ -93,6 +109,9 @@
 		})
 	);
 	const grouped = $derived(groupCardsByColumn(filtered));
+	const doneVisible = $derived(doneShown(showDone, filterColumn));
+	const boardColumns = $derived(doneVisible ? BOARD_COLUMNS : BOARD_COLUMNS.filter((c) => c.id !== 'done'));
+	const tableCards = $derived(doneVisible ? filtered : filtered.filter((c) => c.column !== 'done'));
 	const shortcuts = $derived(payload?.state?.shortcuts ?? []);
 	const holds = $derived(payload?.state?.holds ?? []);
 	const specRows = $derived(specPanelRows(spec.changes, payload?.state?.cards ?? []));
@@ -104,8 +123,10 @@
 	const gates = $derived(ownerGates(payload?.state?.cards ?? [], payload?.sessions ?? [], spec.changes));
 	const rulings = $derived(recentRulings(payload?.state?.cards ?? []));
 	const opsItems = $derived(buildOpsItems(payload?.state, payload?.active_repo, payload?.sessions));
-	const selectedOps = $derived(
-		opsItems.find((item) => item.id === selectedOpsId) ?? opsItems[0] ?? null
+	const selectedOps = $derived(selectedOpsId ? (opsItems.find((item) => item.id === selectedOpsId) ?? null) : null);
+	const counts = $derived(statusCounts(cards, gates));
+	const tokenWorktrees = $derived(
+		(payload?.sessions ?? []).map((s) => ({ path: s.path, label: s.branch || s.path }))
 	);
 	const drawerCard = $derived(
 		drawerCardId ? (cards.find((c) => c.id === drawerCardId) ?? null) : null
@@ -119,6 +140,7 @@
 	const drawerReqCards = $derived(
 		drawerReq ? resolveRequirementCards(drawerReq, cards) : []
 	);
+	const drawerOpen = $derived(Boolean(drawerCard || drawerReq || selectedOps));
 	const userBadge = $derived(formatUserBadge(payload?.state?.git));
 	const configuredForges = $derived(
 		resolveConfiguredForges(payload?.state?.forge, payload?.state?.forges)
@@ -126,23 +148,51 @@
 	const repos = $derived(payload?.repos ?? []);
 
 	function openCardDrawer(id: string) {
+		selectedOpsId = '';
 		drawerReqId = null;
 		drawerCardId = id;
 	}
 
 	function openReqDrawer(id: string) {
+		selectedOpsId = '';
 		drawerCardId = null;
 		drawerReqId = id;
+	}
+
+	// A card's worktree action opens the session in the same drawer, so the dialog stays open and focus returns to
+	// the control that first opened it (#767 D4).
+	function openOpsDrawer(opsId: string) {
+		drawerCardId = null;
+		drawerReqId = null;
+		selectedOpsId = opsId;
 	}
 
 	function closeDrawer() {
 		drawerCardId = null;
 		drawerReqId = null;
+		selectedOpsId = '';
 	}
 
-	function selectOpsFromDrawer(opsId: string) {
-		selectedOpsId = opsId;
-		closeDrawer();
+	async function selectTab(tab: Tab, focus: boolean) {
+		activeTab = tab;
+		if (tab === 'specs') loadSpecPanel();
+		if (!focus) return;
+		await tick();
+		document.getElementById(`tab-${tab}`)?.focus();
+	}
+
+	// WAI-ARIA tabs: arrows wrap, Home and End jump, and selection follows focus (#767 D2).
+	function onTabKey(e: KeyboardEvent) {
+		const i = TABS.findIndex((t) => t.id === activeTab);
+		const next =
+			e.key === 'ArrowRight' ? (i + 1) % TABS.length
+			: e.key === 'ArrowLeft' ? (i - 1 + TABS.length) % TABS.length
+			: e.key === 'Home' ? 0
+			: e.key === 'End' ? TABS.length - 1
+			: -1;
+		if (next < 0) return;
+		e.preventDefault();
+		selectTab(TABS[next].id, true);
 	}
 
 	function authHeaders(json = false): Record<string, string> {
@@ -206,7 +256,7 @@
 			if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 			if (await loadDashboard()) {
 				flashNotice(notice);
-				if (activeTab === 'openspec') loadSpecPanel();
+				if (activeTab === 'specs') loadSpecPanel();
 			}
 		} catch (err) {
 			loading = false;
@@ -395,68 +445,87 @@
 			apiToken = '';
 		}
 		loadDashboard();
+		// The status bar's sync age moves on while the page stays open.
+		const ageTimer = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(ageTimer);
 	});
 </script>
 
 <div class="shell">
-	<header class="topbar">
-		<div class="brand">
-			<span class="logo-badge">ATeam</span>
-			<div>
-				<h1>Universal Agentic Harness & PM Board</h1>
-				<p class="subtitle">
-					Claude Code · Codex CLI · Gemini CLI · OpenSpec · GitHub & Gitea
-				</p>
+	<header class="statusbar">
+		<span class="logo-badge">ATeam</span>
+		{#if payload && repos.length > 0}
+			<div class="status-chip repo-switcher">
+				<label for="repo-switcher-select" class="muted">Repo:</label>
+				<select
+					id="repo-switcher-select"
+					aria-label="Active repository"
+					value={payload.active_repo}
+					onchange={(e) => switchRepo((e.currentTarget as HTMLSelectElement).value)}
+				>
+					{#each repos as r}
+						<option value={r.path}>{r.name}</option>
+					{/each}
+				</select>
+				<button
+					type="button"
+					class="link-btn"
+					onclick={() => (showSettingsModal = true)}
+					data-focus-key="settings"
+					title="Add or manage repositories"
+				>
+					+ Repo
+				</button>
 			</div>
-		</div>
-
-		<div class="top-controls">
-			{#if payload && repos.length > 0}
-				<div class="status-chip repo-switcher">
-					<label for="repo-switcher-select" class="muted">Repo:</label>
-					<select
-						id="repo-switcher-select"
-						aria-label="Active repository"
-						value={payload.active_repo}
-						onchange={(e) => switchRepo((e.currentTarget as HTMLSelectElement).value)}
-					>
-						{#each repos as r}
-							<option value={r.path}>{r.name}</option>
-						{/each}
-					</select>
-					<button
-						type="button"
-						class="link-btn"
-						onclick={() => (showSettingsModal = true)}
-						data-focus-key="settings"
-						title="Add or manage repositories"
-					>
-						+ Repo
-					</button>
-				</div>
-			{/if}
-
-			<button
-				type="button"
-				class="user-btn"
-				onclick={() => (showSettingsModal = true)}
-				data-focus-key="settings"
-				aria-label="User profile and settings"
-				title={userBadge.email ? `${userBadge.name} (${userBadge.email}) — Settings` : `${userBadge.name} — Settings`}
-			>
-				<span class="user-avatar" aria-hidden="true">{userBadge.initials}</span>
-				<span class="user-name">{userBadge.name}</span>
-				<span class="user-gear" aria-hidden="true">⚙</span>
+		{/if}
+		{#if payload}
+			<button type="button" class="count-pill{counts.needYou > 0 ? ' hot' : ''}" onclick={() => selectTab('you', true)}>
+				<b>{counts.needYou}</b> need you
 			</button>
-		</div>
+			<button type="button" class="count-pill" onclick={() => selectTab('work', true)}>
+				<b>{counts.inProgress}</b> in progress
+			</button>
+			<button type="button" class="count-pill" onclick={() => selectTab('work', true)}>
+				<b>{counts.inReview}</b> in review
+			</button>
+			<button type="button" class="count-pill" onclick={() => selectTab('work', true)}>
+				<b>{counts.blocked}</b> blocked
+			</button>
+			<span class="grow"></span>
+			<span class="muted sync-age" title={payload.state.board_synced_at ?? 'This board has not synced a forge'}>
+				{syncAge(payload.state.board_synced_at, now)}
+			</span>
+			{#each configuredForges as f}
+				<button
+					type="button"
+					class="btn secondary compact"
+					onclick={() => syncForge(f.provider)}
+					title={f.owner && f.repo ? `Sync ${f.provider} (${f.owner}/${f.repo})` : `Sync ${f.provider}`}
+				>
+					↻ Sync {f.provider === 'github' ? 'GitHub' : 'Gitea'}
+				</button>
+			{/each}
+		{/if}
+		<button
+			type="button"
+			class="user-btn"
+			onclick={() => (showSettingsModal = true)}
+			data-focus-key="settings"
+			aria-label="User profile and settings"
+			title={userBadge.email ? `${userBadge.name} (${userBadge.email}) — Settings` : `${userBadge.name} — Settings`}
+		>
+			<span class="user-avatar" aria-hidden="true">{userBadge.initials}</span>
+			<span class="user-name">{userBadge.name}</span>
+			<span class="user-gear" aria-hidden="true">⚙</span>
+		</button>
 	</header>
 
 	<div role="status">
-		{#if statusNotice && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
+		{#if statusNotice && !showSettingsModal && !showNewCardModal && !drawerOpen}
 			<div class="banner info">{statusNotice}</div>
 		{/if}
 	</div>
-	{#if errorMsg && !showSettingsModal && !showNewCardModal && !drawerCard && !drawerReq}
+	{#if errorMsg && !showSettingsModal && !showNewCardModal && !drawerOpen}
 		<div class="banner error" role="alert">{errorMsg} <button type="button" class="btn" onclick={loadDashboard} disabled={loading}>Reload state</button></div>
 	{/if}
 	{#each stateWarnings as warning (warning)}
@@ -464,342 +533,265 @@
 	{/each}
 
 	{#if payload}
-		<ModelRoutingPanel routing={payload.model_routing} />
-		<UsagePanel headers={() => authHeaders()} />
-		<section class="strip" aria-label="Current Ops: Active worktrees, claims, and session context">
-			<div class="strip-card">
-				<div class="strip-header">
-					<div>
-						<strong>Current Ops — Who's Working on What ({opsItems.length})</strong>
-						<div class="muted">Select a worktree or active agent claim to inspect its session context</div>
-					</div>
-					<div class="status-chip" title={payload.state.git.dirty ? 'Working tree has uncommitted changes' : 'Working tree clean'}>
-						<span class="dot {payload.state.git.dirty ? 'warn' : 'ok'}"></span>
-						<span class="sr-only">{payload.state.git.dirty ? 'Uncommitted changes:' : 'Working tree clean:'}</span>
-						<code>{payload.state.git.branch || 'main'}@{payload.state.git.head_sha || 'HEAD'}</code>
-					</div>
-				</div>
-				<div class="ops-list" role="group" aria-label="Active worktrees and agent claims">
-					{#each opsItems as item (item.id)}
-						{@const isSelected = selectedOps?.id === item.id}
-						<button
-							type="button"
-							aria-pressed={isSelected}
-							class="ops-row {isSelected ? 'selected' : ''} {item.mergeStatus === 'merged' ? 'merged-stale' : ''}"
-							onclick={() => (selectedOpsId = item.id)}
-						>
-							<div class="ops-row-main">
-								<span class="agent-tag {item.agent}">{item.agent}</span>
-								<span class="badge">{item.kind === 'worktree' ? 'worktree' : 'claim'}</span>
-								<span class="ops-row-title">{item.title}</span>
-							</div>
-							<div class="ops-row-meta">
-								{#if item.mergeStatus === 'merged'}
-									<span
-										class="badge merged-badge"
-										title={item.mergeEvidence ? `${item.mergeEvidence} — worktree already merged` : 'Worktree already merged'}
-										aria-label="Merged worktree ({item.mergeEvidence || 'already merged into main'})"
-									>
-										✓ Merged
-									</span>
-								{:else if item.mergeStatus === 'closed-unmerged'}
-									<span class="badge warn" title={item.mergeEvidence || 'PR closed without merging'}>
-										Closed (unmerged)
-									</span>
-								{/if}
-								{#if item.prNumber}
-									<span class="badge pr-badge">{item.prNumber}</span>
-								{/if}
-								<code>{item.branch}{item.kind === 'worktree' ? `@${item.head}` : ''}</code>
-								{#if item.dirty}
-									<span class="dot warn" title="Uncommitted changes"></span><span class="sr-only">Uncommitted changes</span>
-								{/if}
-							</div>
-						</button>
-					{/each}
-				</div>
-			</div>
-
-			<div class="strip-card">
-				<div class="strip-header">
-					<div class="strip-title-group">
-						<strong>Selected Session Context</strong>
-						{#if selectedOps}
-							<span class="agent-tag {selectedOps.agent}">{selectedOps.agent}</span>
-							{#if selectedOps.mergeStatus === 'merged'}
-								<span
-									class="badge merged-badge"
-									title={selectedOps.mergeEvidence || 'Branch already merged into main'}
-									aria-label="Merged or potentially stale worktree"
-								>
-									✓ Merged / potentially stale
-								</span>
-							{/if}
-							{#if selectedOps.drifted}
-								<span class="badge warn">HEAD DRIFTED</span>
-							{:else if selectedOps.kind === 'worktree' && selectedOps.mergeStatus !== 'merged'}
-								<span class="badge ok">Active Worktree</span>
-							{:else if selectedOps.kind !== 'worktree'}
-								<span class="badge">{selectedOps.statusColumn || 'Claim'}</span>
-							{/if}
-						{/if}
-					</div>
-				</div>
-
-				{#if selectedOps}
-					<dl class="context-grid">
-						<div class="context-field">
-							<dt>Card / Last Commit</dt>
-							<dd>{selectedOps.goal}</dd>
-						</div>
-						<div class="context-field">
-							<dt>Linked PR / Card</dt>
-							<dd>
-								{#if selectedOps.prNumber && safeHref(selectedOps.prUrl)}
-									<a href={safeHref(selectedOps.prUrl)} target="_blank" rel="noreferrer" class="pr-link">
-										{selectedOps.prNumber} ↗
-									</a>
-									<span class="muted"> · {selectedOps.addresses}</span>
-								{:else if selectedOps.prNumber}
-									<span class="badge pr-badge">{selectedOps.prNumber}</span>
-									<span> {selectedOps.addresses}</span>
-								{:else}
-									{selectedOps.addresses}
-								{/if}
-							</dd>
-						</div>
-						<div class="context-field">
-							<dt>Branch &amp; Writer Status</dt>
-							<dd><code>{selectedOps.writerStatus}</code></dd>
-						</div>
-						<div class="context-field">
-							<dt>Holds</dt>
-							<dd>{selectedOps.constraints}</dd>
-						</div>
-					</dl>
-					<SessionFacts session={selectedOps.session} handoffs={selectedOps.handoffs} />
-					{#if selectedOps.session}
-						<RunTokens path={selectedOps.session.path} headers={() => authHeaders()} />
-					{/if}
-				{:else}
-					<div class="muted">Select a worktree or claim on the left to inspect its context.</div>
-				{/if}
-			</div>
-		</section>
-
-		<GatesPanel {gates} {rulings} proposalsError={spec.error} skipped={spec.skipped} />
-
-		<nav class="tabs-bar" aria-label="Project views">
-			<div class="tab-buttons">
+		<div class="tabs-bar" role="tablist" aria-label="Board views">
+			{#each TABS as t (t.id)}
 				<button
 					type="button"
-					class="tab-btn {activeTab === 'board' ? 'active' : ''}"
-					aria-pressed={activeTab === 'board'}
-					onclick={() => (activeTab = 'board')}
+					role="tab"
+					id="tab-{t.id}"
+					class="tab-btn {activeTab === t.id ? 'active' : ''}"
+					aria-selected={activeTab === t.id}
+					aria-controls="panel-{t.id}"
+					tabindex={activeTab === t.id ? 0 : -1}
+					onclick={() => selectTab(t.id, false)}
+					onkeydown={onTabKey}
 				>
-					Board View ({filtered.length})
+					{t.label}{#if t.id === 'you'} ({counts.needYou}){:else if t.id === 'work'} ({cards.filter((c) => c.column !== 'done').length} open){/if}
 				</button>
-				<button
-					type="button"
-					class="tab-btn {activeTab === 'table' ? 'active' : ''}"
-					aria-pressed={activeTab === 'table'}
-					onclick={() => (activeTab = 'table')}
-				>
-					Table View
-				</button>
-				<button
-					type="button"
-					class="tab-btn {activeTab === 'openspec' ? 'active' : ''}"
-					aria-pressed={activeTab === 'openspec'}
-					onclick={() => {
-						activeTab = 'openspec';
-						loadSpecPanel();
-					}}
-				>
-					OpenSpec
-				</button>
-			</div>
-
-			{#if activeTab === 'board' || activeTab === 'table'}
-				<div class="filters">
-					<input
-						type="search"
-						placeholder="Filter cards, branches, labels, holds..."
-						bind:value={searchQuery}
-						aria-label="Filter cards"
-					/>
-					<select bind:value={filterAgent} aria-label="Filter by agent">
-						<option value="all">All Agents</option>
-						<option value="claude">Claude</option>
-						<option value="codex">Codex</option>
-						<option value="gemini">Gemini</option>
-						<option value="unassigned">Unassigned</option>
-					</select>
-					<select bind:value={filterForge} aria-label="Filter by forge">
-						<option value="all">All Forges</option>
-						<option value="github">GitHub</option>
-						<option value="gitea">Gitea</option>
-						<option value="local">Local</option>
-					</select>
-
-					{#each configuredForges as f}
-						<button
-							type="button"
-							class="btn secondary"
-							onclick={() => syncForge(f.provider)}
-							title={f.owner && f.repo ? `Sync ${f.provider} (${f.owner}/${f.repo})` : `Sync ${f.provider}`}
-						>
-							↻ Sync {f.provider === 'github' ? 'GitHub' : 'Gitea'}
-						</button>
-					{/each}
-
-					<button type="button" class="btn primary" onclick={() => (showNewCardModal = true)}>
-						+ New Card
-					</button>
-				</div>
-			{/if}
-		</nav>
+			{/each}
+		</div>
 
 		<main class="main-area" tabindex="-1">
-			{#if activeTab === 'board'}
-				<div class="kanban-grid">
-					{#each BOARD_COLUMNS as col}
-						{@const colCards = grouped[col.id] ?? []}
-						<section class="kanban-col" aria-label={col.label}>
-							<header class="col-header" style="border-top-color: {col.accent}">
-								<span class="col-title">{col.label}</span>
-								<span class="col-count">{colCards.length}</span>
-							</header>
-							<div class="col-body">
-								{#each colCards as card (card.id)}
-									{@const rel = resolveCardRelations(card, payload.state, opsItems)}
-									<button
-										type="button"
-										class="card {drawerCardId === card.id ? 'selected' : ''}"
-										onclick={() => openCardDrawer(card.id)}
-										data-focus-key="card:{card.id}"
-										aria-label="Inspect card {card.id}: {card.title}"
-									>
-										<div class="card-top">
-											<span class="card-id">{card.id}</span>
-											<div class="card-badges">
-												<span class="badge forge-{card.forge || 'local'}">{card.forge || 'local'}</span>
-												<span class="badge type-{card.type}">{card.type}</span>
-												{#if card.agent}
-													<span class="agent-tag {card.agent}">{card.agent}</span>
-												{/if}
+			{#if activeTab === 'you'}
+				<div role="tabpanel" id="panel-you" aria-labelledby="tab-you" class="tab-panel">
+					<GatesPanel {gates} {rulings} proposalsError={spec.error} skipped={spec.skipped} />
+					<section class="panel running-now" aria-label="Running now: worktrees and agent claims">
+						<div class="strip-header">
+							<div>
+								<h2>Running now ({opsItems.length})</h2>
+								<div class="muted">Worktrees and agent claims. Details opens the session context: lease, prune verdict, handoff and tokens.</div>
+							</div>
+							<div class="status-chip" title={payload.state.git.dirty ? 'Working tree has uncommitted changes' : 'Working tree clean'}>
+								<span class="dot {payload.state.git.dirty ? 'warn' : 'ok'}"></span>
+								<span class="sr-only">{payload.state.git.dirty ? 'Uncommitted changes:' : 'Working tree clean:'}</span>
+								<code>{payload.state.git.branch || 'main'}@{payload.state.git.head_sha || 'HEAD'}</code>
+							</div>
+						</div>
+						<div class="ops-list" role="list" aria-label="Active worktrees and agent claims">
+						{#each opsItems as item (item.id)}
+							<div role="listitem" class="ops-row {item.mergeStatus === 'merged' ? 'merged-stale' : ''}">
+								<div class="ops-row-main">
+									<span class="agent-tag {item.agent}">{item.agent}</span>
+									<span class="badge">{item.kind === 'worktree' ? 'worktree' : 'claim'}</span>
+									<span class="ops-row-title">{item.title}</span>
+								</div>
+								<div class="ops-row-meta">
+									{#if item.mergeStatus === 'merged'}
+										<span
+											class="badge merged-badge"
+											title={item.mergeEvidence ? `${item.mergeEvidence} — worktree already merged` : 'Worktree already merged'}
+											aria-label="Merged worktree ({item.mergeEvidence || 'already merged into main'})"
+										>
+											✓ Merged
+										</span>
+									{:else if item.mergeStatus === 'closed-unmerged'}
+										<span class="badge warn" title={item.mergeEvidence || 'PR closed without merging'}>
+											Closed (unmerged)
+										</span>
+									{/if}
+									{#if item.prNumber}
+										<span class="badge pr-badge">{item.prNumber}</span>
+									{/if}
+									<code>{item.branch}{item.kind === 'worktree' ? `@${item.head}` : ''}</code>
+									{#if item.dirty}
+										<span class="dot warn" title="Uncommitted changes"></span><span class="sr-only">Uncommitted changes</span>
+									{/if}
+								</div>
+								<button
+									type="button"
+									class="btn secondary compact"
+									onclick={() => openOpsDrawer(item.id)}
+									data-focus-key="ops:{item.id}"
+									aria-label="Details for {item.title}"
+								>
+									Details
+								</button>
+							</div>
+						{/each}
+						</div>
+					</section>
+				</div>
+			{/if}
+			{#if activeTab === 'work'}
+				<div role="tabpanel" id="panel-work" aria-labelledby="tab-work" class="tab-panel">
+					<div class="filters work-toolbar">
+						<input
+							type="search"
+							placeholder="Filter cards, branches, labels, holds..."
+							bind:value={searchQuery}
+							aria-label="Filter cards"
+						/>
+						<select bind:value={filterAgent} aria-label="Filter by agent">
+							<option value="all">All Agents</option>
+							<option value="claude">Claude</option>
+							<option value="codex">Codex</option>
+							<option value="gemini">Gemini</option>
+							<option value="unassigned">Unassigned</option>
+						</select>
+						<select bind:value={filterForge} aria-label="Filter by forge">
+							<option value="all">All Forges</option>
+							<option value="github">GitHub</option>
+							<option value="gitea">Gitea</option>
+							<option value="local">Local</option>
+						</select>
+
+
+						<button type="button" class="btn secondary" aria-pressed={workView === 'board'} onclick={() => (workView = 'board')}>
+							Board View
+						</button>
+						<button type="button" class="btn secondary" aria-pressed={workView === 'table'} onclick={() => (workView = 'table')}>
+							Table View
+						</button>
+						<button type="button" class="btn secondary" aria-pressed={showDone} onclick={() => (showDone = !showDone)}>
+							Show done ({grouped['done']?.length ?? 0})
+						</button>
+						<button type="button" class="btn primary" onclick={() => (showNewCardModal = true)}>
+							+ New Card
+						</button>
+					</div>
+					{#if workView === 'board'}
+					<div class="kanban-grid">
+						{#each boardColumns as col}
+							{@const colCards = grouped[col.id] ?? []}
+							<section class="kanban-col {colCards.length === 0 ? 'empty' : ''}" aria-label={col.label}>
+								<header class="col-header" style="border-top-color: {col.accent}">
+									<span class="col-title">{col.label}</span>
+									<span class="col-count">{colCards.length}</span>
+								</header>
+								<div class="col-body">
+									{#each colCards as card (card.id)}
+										{@const rel = resolveCardRelations(card, payload.state, opsItems)}
+										<button
+											type="button"
+											class="card {drawerCardId === card.id ? 'selected' : ''}"
+											onclick={() => openCardDrawer(card.id)}
+											data-focus-key="card:{card.id}"
+											aria-label="Inspect card {card.id}: {card.title}"
+										>
+											<div class="card-top">
+												<span class="card-id">{card.id}</span>
+												<div class="card-badges">
+													<span class="badge forge-{card.forge || 'local'}">{card.forge || 'local'}</span>
+													<span class="badge type-{card.type}">{card.type}</span>
+													{#if card.agent}
+														<span class="agent-tag {card.agent}">{card.agent}</span>
+													{/if}
+												</div>
 											</div>
-										</div>
-										<h3 class="card-title">{card.title}</h3>
-										{#if card.branch}
-											<div class="card-branch"><code>{card.branch}</code></div>
-										{/if}
-										{#if card.hold_reason}
-											<div class="hold-alert">{card.hold_reason}</div>
-										{/if}
-										{#if rel.requirements.length > 0 || (card.labels && card.labels.length > 0)}
+											<h3 class="card-title">{card.title}</h3>
+											{#if card.branch}
+												<div class="card-branch"><code>{card.branch}</code></div>
+											{/if}
+											{#if card.hold_reason}
+												<div class="hold-alert">{card.hold_reason}</div>
+											{/if}
+											{#if rel.requirements.length > 0 || (card.labels && card.labels.length > 0)}
+												<div class="label-row">
+													{#each rel.requirements as req}
+														<span class="lbl spec-pill" title="OpenSpec requirement: {req.name}">
+															📜 {req.id}
+														</span>
+													{/each}
+													{#each card.labels ?? [] as lbl}
+														<span class="lbl">{lbl}</span>
+													{/each}
+												</div>
+											{/if}
+										</button>
+									{/each}
+								</div>
+							</section>
+						{/each}
+					</div>
+					{:else}
+					<div class="panel">
+						<table class="data-table">
+							<thead>
+								<tr>
+									<th>ID</th>
+									<th>Title</th>
+									<th>Status Column</th>
+									<th>Type</th>
+									<th>Forge</th>
+									<th>Claimed by</th>
+									<th>Linked Spec / Branch</th>
+									<th>Labels / Hold</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each tableCards as card (card.id)}
+									{@const rel = resolveCardRelations(card, payload.state, opsItems)}
+									<tr>
+										<td>
+											<button type="button" class="link-btn" onclick={() => openCardDrawer(card.id)} data-focus-key="card:{card.id}">
+												<code>{card.id}</code>
+											</button>
+										</td>
+										<td>
+											<button type="button" class="table-title-btn" onclick={() => openCardDrawer(card.id)} data-focus-key="card:{card.id}">
+												<strong>{card.title}</strong>
+											</button>
+										</td>
+										<td>
+											<select
+												aria-label="Column for {card.id}"
+												value={card.column}
+												disabled={movingCards.includes(card.id)}
+												onchange={(e) => moveCard(card.id, e.currentTarget.value, undefined, e.currentTarget, 'column')}
+											>
+												{#each BOARD_COLUMNS as dest}
+													<option value={dest.id}>{dest.label}</option>
+												{/each}
+											</select>
+										</td>
+										<td><span class="badge type-{card.type}">{card.type}</span></td>
+										<td><span class="badge forge-{card.forge || 'local'}">{card.forge || 'local'}</span></td>
+										<td>
+											<select
+												aria-label="Agent for {card.id}"
+												value={card.agent || ''}
+												disabled={movingCards.includes(card.id)}
+												onchange={(e) => moveCard(card.id, card.column, e.currentTarget.value, e.currentTarget, 'agent')}
+											>
+												<option value="">Unassigned</option>
+												<option value="claude">claude</option>
+												<option value="codex">codex</option>
+												<option value="gemini">gemini</option>
+											</select>
+										</td>
+										<td>
 											<div class="label-row">
 												{#each rel.requirements as req}
-													<span class="lbl spec-pill" title="OpenSpec requirement: {req.name}">
+													<button
+														type="button"
+														class="lbl spec-pill clickable-pill"
+														onclick={() => openReqDrawer(req.id)}
+													>
 														📜 {req.id}
-													</span>
+													</button>
 												{/each}
-												{#each card.labels ?? [] as lbl}
-													<span class="lbl">{lbl}</span>
-												{/each}
+												{#if card.branch}<code>{card.branch}</code>{/if}
 											</div>
-										{/if}
-									</button>
+										</td>
+										<td>
+											{#if card.hold_reason}
+												<span class="hold-inline">{card.hold_reason}</span>
+											{/if}
+											{#each card.labels ?? [] as lbl}
+												<span class="lbl">{lbl}</span>
+											{/each}
+										</td>
+									</tr>
 								{/each}
-							</div>
-						</section>
-					{/each}
+							</tbody>
+						</table>
+					</div>
+					{/if}
 				</div>
-			{:else if activeTab === 'table'}
-				<div class="panel">
-					<table class="data-table">
-						<thead>
-							<tr>
-								<th>ID</th>
-								<th>Title</th>
-								<th>Status Column</th>
-								<th>Type</th>
-								<th>Forge</th>
-								<th>Claimed by</th>
-								<th>Linked Spec / Branch</th>
-								<th>Labels / Hold</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each filtered as card (card.id)}
-								{@const rel = resolveCardRelations(card, payload.state, opsItems)}
-								<tr>
-									<td>
-										<button type="button" class="link-btn" onclick={() => openCardDrawer(card.id)} data-focus-key="card:{card.id}">
-											<code>{card.id}</code>
-										</button>
-									</td>
-									<td>
-										<button type="button" class="table-title-btn" onclick={() => openCardDrawer(card.id)} data-focus-key="card:{card.id}">
-											<strong>{card.title}</strong>
-										</button>
-									</td>
-									<td>
-										<select
-											aria-label="Column for {card.id}"
-											value={card.column}
-											disabled={movingCards.includes(card.id)}
-											onchange={(e) => moveCard(card.id, e.currentTarget.value, undefined, e.currentTarget, 'column')}
-										>
-											{#each BOARD_COLUMNS as dest}
-												<option value={dest.id}>{dest.label}</option>
-											{/each}
-										</select>
-									</td>
-									<td><span class="badge type-{card.type}">{card.type}</span></td>
-									<td><span class="badge forge-{card.forge || 'local'}">{card.forge || 'local'}</span></td>
-									<td>
-										<select
-											aria-label="Agent for {card.id}"
-											value={card.agent || ''}
-											disabled={movingCards.includes(card.id)}
-											onchange={(e) => moveCard(card.id, card.column, e.currentTarget.value, e.currentTarget, 'agent')}
-										>
-											<option value="">Unassigned</option>
-											<option value="claude">claude</option>
-											<option value="codex">codex</option>
-											<option value="gemini">gemini</option>
-										</select>
-									</td>
-									<td>
-										<div class="label-row">
-											{#each rel.requirements as req}
-												<button
-													type="button"
-													class="lbl spec-pill clickable-pill"
-													onclick={() => openReqDrawer(req.id)}
-												>
-													📜 {req.id}
-												</button>
-											{/each}
-											{#if card.branch}<code>{card.branch}</code>{/if}
-										</div>
-									</td>
-									<td>
-										{#if card.hold_reason}
-											<span class="hold-inline">{card.hold_reason}</span>
-										{/if}
-										{#each card.labels ?? [] as lbl}
-											<span class="lbl">{lbl}</span>
-										{/each}
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-			{:else if activeTab === 'openspec'}
-				<div class="openspec-stack">
+			{/if}
+			{#if activeTab === 'specs'}
+				<div role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" class="tab-panel">
+					<div class="openspec-stack">
 					<div class="panel">
 						<div class="spec-head">
 							<h2>In-Flight Changes Across Worktrees ({specRows.length})</h2>
@@ -887,14 +879,59 @@
 					</div>
 
 					<div class="panel">
-						<div class="spec-panel-header">
+						<h2>OpenSpec In-Flight Queue (`task spec:queue`)</h2>
+						<p class="muted">
+							Native Go parser for `openspec/changes/*/tasks.md` — surfaces `WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`, and `Hold:` items without Node.
+						</p>
+						{#if openspecQueue.length === 0}
+							<div class="empty-box">
+								Queue is empty (`0 change(s) in flight`). Canonical specs under `openspec/specs/harness/spec.md` are active and validated by `task spec:check`.
+							</div>
+						{:else}
+							{#each openspecQueue as ch}
+								<div class="spec-card">
+									<div class="spec-head">
+										<strong>{ch.name}</strong>
+										<span>{ch.completed_tasks}/{ch.total_tasks} tasks complete</span>
+									</div>
+									{#if ch.caveats && ch.caveats.length > 0}
+										<ul class="caveat-list">
+											{#each ch.caveats as cav}
+												<li>
+													<span class="badge warn">{cav.marker}</span>
+													<code>L{cav.line}</code>
+													{cav.text}
+												</li>
+											{/each}
+										</ul>
+									{:else}
+										<p class="muted">ok — no halt/hold/deliberate marker in open tasks</p>
+									{/if}
+								</div>
+							{/each}
+						{/if}
+
+						{#if holds.length > 0}
+							<h3>Active `Hold:` Markers ({holds.length})</h3>
+							<ul class="caveat-list">
+								{#each holds as h}
+									<li>
+										<code>{h.file}:{h.line}</code> — {h.text}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+
+					<details class="panel">
+						<summary class="spec-panel-header">
 							<div>
 								<h2>Canonical OpenSpec Specifications ({allRequirements.length} Requirements)</h2>
 								<p class="muted">
 									Parsed live from <code>openspec/specs/*/spec.md</code>. Click any requirement or linked card to inspect scenarios, acceptance criteria, and active worktrees.
 								</p>
 							</div>
-						</div>
+						</summary>
 
 						{#if openspecSpecs.length === 0}
 							<div class="empty-box">No canonical specs found under <code>openspec/specs/</code>.</div>
@@ -953,78 +990,46 @@
 								</div>
 							{/each}
 						{/if}
+					</details>
+
 					</div>
-
-					<div class="split-grid">
-						<div class="panel">
-							<h2>OpenSpec In-Flight Queue (`task spec:queue`)</h2>
-							<p class="muted">
-								Native Go parser for `openspec/changes/*/tasks.md` — surfaces `WONTDO`, `HALT`, `RED`, `BLOCKED`, `OPEN-Q`, and `Hold:` items without Node.
-							</p>
-							{#if openspecQueue.length === 0}
-								<div class="empty-box">
-									Queue is empty (`0 change(s) in flight`). Canonical specs under `openspec/specs/harness/spec.md` are active and validated by `task spec:check`.
-								</div>
-							{:else}
-								{#each openspecQueue as ch}
-									<div class="spec-card">
-										<div class="spec-head">
-											<strong>{ch.name}</strong>
-											<span>{ch.completed_tasks}/{ch.total_tasks} tasks complete</span>
-										</div>
-										{#if ch.caveats && ch.caveats.length > 0}
-											<ul class="caveat-list">
-												{#each ch.caveats as cav}
-													<li>
-														<span class="badge warn">{cav.marker}</span>
-														<code>L{cav.line}</code>
-														{cav.text}
-													</li>
-												{/each}
-											</ul>
-										{:else}
-											<p class="muted">ok — no halt/hold/deliberate marker in open tasks</p>
-										{/if}
-									</div>
-								{/each}
+				</div>
+			{/if}
+			{#if activeTab === 'harness'}
+				<div role="tabpanel" id="panel-harness" aria-labelledby="tab-harness" class="tab-panel">
+					<div class="openspec-stack">
+						<ModelRoutingPanel routing={payload.model_routing} />
+						<UsagePanel headers={() => authHeaders()} />
+						<details class="panel" bind:open={showTokens}>
+							<summary><h2 class="inline-h2">Tokens by worktree ({tokenWorktrees.length})</h2></summary>
+							{#if showTokens}
+								<RunTokens worktrees={tokenWorktrees} headers={() => authHeaders()} />
 							{/if}
-
-							{#if holds.length > 0}
-								<h3>Active `Hold:` Markers ({holds.length})</h3>
-								<ul class="caveat-list">
-									{#each holds as h}
-										<li>
-											<code>{h.file}:{h.line}</code> — {h.text}
-										</li>
-									{/each}
-								</ul>
-							{/if}
-						</div>
-
-						<div class="panel">
-							<h2>`// shortcut:` Tech Debt Inventory ({shortcuts.length})</h2>
-							<p class="muted">
-								Scanned live across the repository by `ateam state debt`. Every intentional deferral records its limit and upgrade trigger.
-							</p>
-							<table class="data-table">
-								<thead>
+						</details>
+					<div class="panel">
+						<h2>`// shortcut:` Tech Debt Inventory ({shortcuts.length})</h2>
+						<p class="muted">
+							Scanned live across the repository by `ateam state debt`. Every intentional deferral records its limit and upgrade trigger.
+						</p>
+						<table class="data-table">
+							<thead>
+								<tr>
+									<th>Location</th>
+									<th>Known Limit</th>
+									<th>When to Upgrade</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each shortcuts as item}
 									<tr>
-										<th>Location</th>
-										<th>Known Limit</th>
-										<th>When to Upgrade</th>
+										<td><code>{item.file}:{item.line}</code></td>
+										<td>{item.limit}</td>
+										<td>{item.revisit_trigger}</td>
 									</tr>
-								</thead>
-								<tbody>
-									{#each shortcuts as item}
-										<tr>
-											<td><code>{item.file}:{item.line}</code></td>
-											<td>{item.limit}</td>
-											<td>{item.revisit_trigger}</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+								{/each}
+							</tbody>
+						</table>
+					</div>
 					</div>
 				</div>
 			{/if}
@@ -1256,12 +1261,12 @@
 		</dialog>
 	{/if}
 
-	{#if drawerCard || drawerReq}
+	{#if drawerOpen}
 		<dialog
 			class="drawer-backdrop"
 			use:openModal
 			onclose={closeDrawer}
-			aria-label={drawerCard ? `Card details for ${drawerCard.id}` : `OpenSpec requirement ${drawerReq?.name ?? ''}`}
+			aria-label={drawerCard ? `Card details for ${drawerCard.id}` : drawerReq ? `OpenSpec requirement ${drawerReq.name}` : `Session context for ${selectedOps?.title ?? ''}`}
 		>
 			<button
 				type="button"
@@ -1421,9 +1426,9 @@
 											<button
 												type="button"
 												class="link-btn"
-												onclick={() => selectOpsFromDrawer(op.id)}
+												onclick={() => openOpsDrawer(op.id)}
 											>
-												Focus in Current Ops ↑
+												Open session →
 											</button>
 										</div>
 										<strong>{op.title}</strong>
@@ -1506,6 +1511,67 @@
 							</div>
 						{/if}
 					</div>
+				{:else if selectedOps}
+					<header class="drawer-header">
+						<div class="drawer-title-meta">
+							<span class="agent-tag {selectedOps.agent}">{selectedOps.agent}</span>
+							{#if selectedOps.mergeStatus === 'merged'}
+								<span
+									class="badge merged-badge"
+									title={selectedOps.mergeEvidence || 'Branch already merged into main'}
+									aria-label="Merged or potentially stale worktree"
+								>
+									✓ Merged / potentially stale
+								</span>
+							{/if}
+							{#if selectedOps.drifted}
+								<span class="badge warn">HEAD DRIFTED</span>
+							{:else if selectedOps.kind === 'worktree' && selectedOps.mergeStatus !== 'merged'}
+								<span class="badge ok">Active Worktree</span>
+							{:else if selectedOps.kind !== 'worktree'}
+								<span class="badge">{selectedOps.statusColumn || 'Claim'}</span>
+							{/if}
+						</div>
+						<button type="button" class="btn secondary compact" onclick={closeDrawer}>
+							✕ Close
+						</button>
+					</header>
+
+					<h2 class="drawer-title">Session context: {selectedOps.title}</h2>
+					<dl class="context-grid">
+						<div class="context-field">
+							<dt>Card / Last Commit</dt>
+							<dd>{selectedOps.goal}</dd>
+						</div>
+						<div class="context-field">
+							<dt>Linked PR / Card</dt>
+							<dd>
+								{#if selectedOps.prNumber && safeHref(selectedOps.prUrl)}
+									<a href={safeHref(selectedOps.prUrl)} target="_blank" rel="noreferrer" class="pr-link">
+										{selectedOps.prNumber} ↗
+									</a>
+									<span class="muted"> · {selectedOps.addresses}</span>
+								{:else if selectedOps.prNumber}
+									<span class="badge pr-badge">{selectedOps.prNumber}</span>
+									<span> {selectedOps.addresses}</span>
+								{:else}
+									{selectedOps.addresses}
+								{/if}
+							</dd>
+						</div>
+						<div class="context-field">
+							<dt>Branch &amp; Writer Status</dt>
+							<dd><code>{selectedOps.writerStatus}</code></dd>
+						</div>
+						<div class="context-field">
+							<dt>Holds</dt>
+							<dd>{selectedOps.constraints}</dd>
+						</div>
+					</dl>
+					<SessionFacts session={selectedOps.session} handoffs={selectedOps.handoffs} />
+					{#if selectedOps.session}
+						<RunTokens worktrees={[{ path: selectedOps.session.path, label: selectedOps.branch }]} headers={() => authHeaders()} />
+					{/if}
 				{/if}
 			</aside>
 		</dialog>
@@ -1524,7 +1590,7 @@
 		display: flex;
 		flex-direction: column;
 	}
-	.topbar {
+	.statusbar {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
@@ -1534,11 +1600,6 @@
 		background: #111827;
 		border-bottom: 1px solid #1e293b;
 	}
-	.brand {
-		display: flex;
-		align-items: center;
-		gap: 0.85rem;
-	}
 	.logo-badge {
 		background: linear-gradient(135deg, #3b82f6, #8b5cf6);
 		color: #fff;
@@ -1547,22 +1608,6 @@
 		padding: 0.45rem 0.7rem;
 		border-radius: 0.5rem;
 		letter-spacing: 0.04em;
-	}
-	h1 {
-		margin: 0;
-		font-size: 1.1rem;
-		font-weight: 700;
-	}
-	.subtitle {
-		margin: 0.15rem 0 0;
-		font-size: 0.78rem;
-		color: #94a3b8;
-	}
-	.top-controls {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.65rem;
 	}
 	.pill-group {
 		display: flex;
@@ -1701,12 +1746,6 @@
 		padding: 0.2rem 0.45rem;
 		font-weight: 600;
 	}
-	.strip-title-group {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		flex-wrap: wrap;
-	}
 	.status-chip {
 		display: flex;
 		align-items: center;
@@ -1787,20 +1826,6 @@
 		background: #78350f;
 		color: #fde68a;
 	}
-	.strip {
-		display: grid;
-		grid-template-columns: 1fr 1.25fr;
-		gap: 0.9rem;
-		padding: 0.9rem 1.4rem;
-		background: #0f172a;
-		border-bottom: 1px solid #1e293b;
-	}
-	.strip-card {
-		background: #111827;
-		border: 1px solid #1e293b;
-		border-radius: 0.55rem;
-		padding: 0.75rem 0.9rem;
-	}
 	.strip-header {
 		display: flex;
 		justify-content: space-between;
@@ -1828,15 +1853,7 @@
 		color: #e2e8f0;
 		font-size: 0.78rem;
 		text-align: left;
-		cursor: pointer;
-	}
-	.ops-row:hover {
-		border-color: #334155;
-		background: #131c2e;
-	}
-	.ops-row.selected {
-		border-color: #3b82f6;
-		background: rgba(59, 130, 246, 0.12);
+		flex-wrap: wrap;
 	}
 	.ops-row.merged-stale {
 		opacity: 0.85;
@@ -1917,11 +1934,6 @@
 		padding: 0.65rem 1.4rem;
 		background: #111827;
 		border-bottom: 1px solid #1e293b;
-	}
-	.tab-buttons {
-		display: flex;
-		gap: 0.4rem;
-		flex-wrap: wrap;
 	}
 	.tab-btn {
 		background: transparent;
@@ -2245,11 +2257,6 @@
 	.card-pill {
 		font-family: monospace;
 	}
-	.split-grid {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 1rem;
-	}
 	.data-table {
 		width: 100%;
 		border-collapse: collapse;
@@ -2468,5 +2475,92 @@
 	.scenario-line {
 		color: #cbd5e1;
 		line-height: 1.35;
+	}
+	.statusbar {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+	}
+	.count-pill {
+		background: transparent;
+		border: 1px solid #334155;
+		border-radius: 999px;
+		color: #e2e8f0;
+		padding: 0.2rem 0.7rem;
+		font-size: 0.8rem;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.count-pill b {
+		font-variant-numeric: tabular-nums;
+	}
+	.count-pill.hot {
+		border-color: #f5b942;
+		color: #fde68a;
+	}
+	.grow {
+		flex: 1;
+	}
+	.sync-age {
+		font-size: 0.78rem;
+		white-space: nowrap;
+	}
+	.tabs-bar {
+		overflow-x: auto;
+		flex-wrap: nowrap;
+		justify-content: flex-start;
+	}
+	.tab-btn[aria-selected='true'] {
+		background: #1e293b;
+		color: #fff;
+		border-color: #334155;
+	}
+	.tab-btn:focus-visible,
+	.count-pill:focus-visible {
+		outline: 2px solid #93c5fd;
+		outline-offset: 2px;
+	}
+	.tab-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
+	}
+	.work-toolbar {
+		align-items: center;
+	}
+	.btn[aria-pressed='true'] {
+		background: #1e293b;
+		border-color: #3b82f6;
+		color: #fff;
+	}
+	.running-now .ops-list {
+		max-height: none;
+	}
+	.inline-h2 {
+		display: inline;
+	}
+	details.panel > summary {
+		cursor: pointer;
+	}
+	/* Beside herdr or Enjoy the window is often narrow: one board column, and an empty column keeps only its
+	   header (#767). */
+	@media (max-width: 999px) {
+		.kanban-grid {
+			grid-template-columns: minmax(0, 1fr);
+			overflow-x: visible;
+		}
+		.kanban-col.empty {
+			min-height: 0;
+		}
+		.kanban-col.empty .col-body {
+			display: none;
+		}
+		.statusbar,
+		.main-area,
+		.tabs-bar {
+			padding-left: 1rem;
+			padding-right: 1rem;
+		}
 	}
 </style>

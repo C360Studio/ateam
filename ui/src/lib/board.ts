@@ -885,6 +885,30 @@ export function relativeAge(ts: string | undefined, now: number = Date.now()): s
 	return `${Math.floor(s / 86400)}d ago`;
 }
 
+export interface StatusCounts {
+	needYou: number;
+	inProgress: number;
+	inReview: number;
+	blocked: number;
+}
+
+// statusCounts feeds the status bar: every card, never the Work filters, so the bar reads the same on every tab (#767 D5).
+export function statusCounts(cards: BoardCard[], gates: OwnerGate[]): StatusCounts {
+	const inColumn = (col: string) => cards.filter((c) => c.column === col).length;
+	return { needYou: gates.length, inProgress: inColumn('in-progress'), inReview: inColumn('in-review'), blocked: inColumn('blocked') };
+}
+
+// syncAge is the status bar's sync text: relativeAge of board_synced_at, which the state omits until a forge sync (#767 D5).
+export function syncAge(syncedAt: string | undefined, now: number = Date.now()): string {
+	return syncedAt ? `synced ${relativeAge(syncedAt, now)}` : 'not synced';
+}
+
+// doneShown says whether Work shows the Done column and done rows: only on request, or when the column filter asks
+// for Done itself (#767 D6).
+export function doneShown(showDone: boolean, filterColumn: string): boolean {
+	return showDone || filterColumn === 'done';
+}
+
 // leaseCheckNote says what the lease state rests on (#273, PR #747 review). Only the classifications that reached
 // a process check on the board's host (live, "pid exited", "pid alive past ttl") claim one; a lease recorded
 // elsewhere names that place, and an unreadable, incomplete or PID-less lease says the process was not checked.

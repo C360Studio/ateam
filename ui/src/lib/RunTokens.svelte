@@ -3,15 +3,22 @@
 	import { startUsageRefresh } from './usage';
 	import { createTokensLoader, tokenRows, type TokenState } from './tokens';
 
+	// One panel and one loader for any number of worktrees: /api/tokens already reports every worktree, so Harness
+	// lists them all from one request a minute and the session drawer passes its own (#767 D7).
 	let {
-		path,
+		worktrees,
 		headers = () => ({}),
 		initial,
 		now: fixedNow
-	}: { path: string; headers?: () => Record<string, string>; initial?: TokenState; now?: number } = $props();
+	}: {
+		worktrees: { path: string; label: string }[];
+		headers?: () => Record<string, string>;
+		initial?: TokenState;
+		now?: number;
+	} = $props();
 	let tokens = $state<TokenState | undefined>(untrack(() => initial));
 	let now = $state(untrack(() => fixedNow) ?? Date.now());
-	const rows = $derived(tokenRows(tokens, path, now));
+	const single = $derived(worktrees.length === 1);
 
 	onMount(() => {
 		const loader = createTokensLoader((state) => {
@@ -27,27 +34,32 @@
 	});
 </script>
 
-<section class="run-tokens" aria-label="Token counts for this worktree">
-	<h3>Tokens <span class="muted">(sessions that worked in this worktree; refreshed every minute while visible)</span></h3>
-	<ul>
-		{#each rows as row (row.key)}
-			<li aria-label={row.name}>
-				<strong>{row.name}</strong>
-				{#if row.known}
-					· {row.sessions} · read {row.age}
-					{#if row.stability}<span class="stability">{row.stability}</span>{/if}
-					<dl>
-						{#each row.figures as f}
-							<div><dt>{f.label}</dt><dd>{f.value}</dd></div>
-						{/each}
-					</dl>
-					{#if row.note}<p class="muted">{row.note}</p>{/if}
-				{:else}
-					· <span class="unknown">unknown</span>: <span class="reason">{row.reason}</span>
-				{/if}
-			</li>
-		{/each}
-	</ul>
+<section class="run-tokens" aria-label={single ? 'Token counts for this worktree' : 'Token counts by worktree'}>
+	<h3>Tokens <span class="muted">(sessions that worked in {single ? 'this worktree' : 'each worktree'}; refreshed every minute while visible)</span></h3>
+	{#each worktrees as wt (wt.path)}
+		{#if !single}<h4>{wt.label}</h4>{/if}
+		<ul aria-label={single ? undefined : `Tokens for ${wt.label}`}>
+			{#each tokenRows(tokens, wt.path, now) as row (row.key)}
+				<li aria-label={row.name}>
+					<strong>{row.name}</strong>
+					{#if row.known}
+						· {row.sessions} · read {row.age}
+						{#if row.stability}<span class="stability">{row.stability}</span>{/if}
+						<dl>
+							{#each row.figures as f}
+								<div><dt>{f.label}</dt><dd>{f.value}</dd></div>
+							{/each}
+						</dl>
+						{#if row.note}<p class="muted">{row.note}</p>{/if}
+					{:else}
+						· <span class="unknown">unknown</span>: <span class="reason">{row.reason}</span>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{:else}
+		<p class="muted">No worktree to report.</p>
+	{/each}
 </section>
 
 <style>
@@ -60,6 +72,11 @@
 	h3 {
 		margin: 0 0 0.25rem;
 		font-size: 0.85rem;
+	}
+	h4 {
+		margin: 0.6rem 0 0.1rem;
+		font-size: 0.8rem;
+		overflow-wrap: anywhere;
 	}
 	ul {
 		list-style: none;

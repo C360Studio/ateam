@@ -130,15 +130,36 @@ describe('per-run token counts', () => {
 
 	// spec: harness / Per-run token counts on the board
 	it('renders figures, the retained-transcripts note and unknowns, with no 0 for a missing count', () => {
-		const { body } = render(RunTokens, { props: { path: '/w/.worktrees/a', initial: { report }, now } });
+		const { body } = render(RunTokens, { props: { worktrees: [{ path: '/w/.worktrees/a', label: 'claude/a' }], initial: { report }, now } });
 		expect(body).toContain('1,234,567');
 		expect(body).toContain(retainedNote);
 		expect(body).toContain('observed format');
 		expect(body.match(new RegExp(unimplemented, 'g'))).toHaveLength(2);
 		expect(body).toMatch(/cache write<\/dt><dd[^>]*>unknown</);
 		expect(body).toMatch(/cache read<\/dt><dd[^>]*>0</);
-		const main = render(RunTokens, { props: { path: '/w', initial: { report }, now } }).body;
+		const main = render(RunTokens, { props: { worktrees: [{ path: '/w', label: 'main' }], initial: { report }, now } }).body;
 		expect(main).not.toMatch(/>0</);
 		expect(main).toContain('no Codex session found in this worktree');
+	});
+
+	// spec: harness / Board status bar and tabs
+	it('labels each worktree of one report in one panel, and a single worktree keeps the drawer heading', () => {
+		const worktrees = [
+			{ path: '/w', label: 'main' },
+			{ path: '/w/.worktrees/a', label: 'claude/a' }
+		];
+		const { body } = render(RunTokens, { props: { worktrees, initial: { report }, now } });
+		expect(body).toContain('aria-label="Token counts by worktree"');
+		const at = (label: string) => body.search(new RegExp(`<h4[^>]*>${label}</h4>`));
+		expect(at('main')).toBeGreaterThan(0);
+		expect(at('claude/a')).toBeGreaterThan(at('main'));
+		expect(body).toContain('aria-label="Tokens for claude/a"');
+		// The main checkout's rows come before worktree a's figures, so each label heads its own rows.
+		expect(body.indexOf('no Codex session found in this worktree')).toBeLessThan(at('claude/a'));
+		expect(at('claude/a')).toBeLessThan(body.indexOf('1,234,567'));
+		expect(body.match(/<li /g)).toHaveLength(8);
+		const one = render(RunTokens, { props: { worktrees: [worktrees[1]], initial: { report }, now } }).body;
+		expect(one).toContain('aria-label="Token counts for this worktree"');
+		expect(one).not.toContain('<h4');
 	});
 });
