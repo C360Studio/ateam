@@ -1,5 +1,6 @@
 # Proposal: board-regroup-767
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, medium) sha256:e9adfc22d694
 
 ## Track
 
