@@ -143,23 +143,29 @@ describe('per-run token counts', () => {
 	});
 
 	// spec: harness / Board status bar and tabs
-	it('labels each worktree of one report in one panel, and a single worktree keeps the drawer heading', () => {
+	it('labels every worktree on Harness, a lone one included, from one report; the drawer stays unlabelled', () => {
 		const worktrees = [
 			{ path: '/w', label: 'main' },
 			{ path: '/w/.worktrees/a', label: 'claude/a' }
 		];
-		const { body } = render(RunTokens, { props: { worktrees, initial: { report }, now } });
+		const { body } = render(RunTokens, { props: { worktrees, labelled: true, initial: { report }, now } });
 		expect(body).toContain('aria-label="Token counts by worktree"');
-		const at = (label: string) => body.search(new RegExp(`<h4[^>]*>${label}</h4>`));
-		expect(at('main')).toBeGreaterThan(0);
-		expect(at('claude/a')).toBeGreaterThan(at('main'));
+		const at = (html: string, label: string) => html.search(new RegExp(`<h4[^>]*>${label}</h4>`));
+		expect(at(body, 'main')).toBeGreaterThan(0);
+		expect(at(body, 'claude/a')).toBeGreaterThan(at(body, 'main'));
 		expect(body).toContain('aria-label="Tokens for claude/a"');
 		// The main checkout's rows come before worktree a's figures, so each label heads its own rows.
-		expect(body.indexOf('no Codex session found in this worktree')).toBeLessThan(at('claude/a'));
-		expect(at('claude/a')).toBeLessThan(body.indexOf('1,234,567'));
+		expect(body.indexOf('no Codex session found in this worktree')).toBeLessThan(at(body, 'claude/a'));
+		expect(at(body, 'claude/a')).toBeLessThan(body.indexOf('1,234,567'));
 		expect(body.match(/<li /g)).toHaveLength(8);
-		const one = render(RunTokens, { props: { worktrees: [worktrees[1]], initial: { report }, now } }).body;
-		expect(one).toContain('aria-label="Token counts for this worktree"');
-		expect(one).not.toContain('<h4');
+		// Harness on a repository with only its primary checkout still names it.
+		const lone = render(RunTokens, { props: { worktrees: [worktrees[0]], labelled: true, initial: { report }, now } }).body;
+		expect(lone).toContain('aria-label="Token counts by worktree"');
+		expect(at(lone, 'main')).toBeGreaterThan(0);
+		expect(lone).toContain('aria-label="Tokens for main"');
+		// The drawer passes its one session unlabelled: it already names the session.
+		const drawer = render(RunTokens, { props: { worktrees: [worktrees[1]], initial: { report }, now } }).body;
+		expect(drawer).toContain('aria-label="Token counts for this worktree"');
+		expect(drawer).not.toContain('<h4');
 	});
 });

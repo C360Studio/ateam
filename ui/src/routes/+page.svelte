@@ -552,8 +552,8 @@
 		</div>
 
 		<main class="main-area" tabindex="-1">
-			{#if activeTab === 'you'}
-				<div role="tabpanel" id="panel-you" aria-labelledby="tab-you" class="tab-panel">
+			<div role="tabpanel" id="panel-you" aria-labelledby="tab-you" class="tab-panel" hidden={activeTab !== 'you'}>
+				{#if activeTab === 'you'}
 					<GatesPanel {gates} {rulings} proposalsError={spec.error} skipped={spec.skipped} />
 					<section class="panel running-now" aria-label="Running now: worktrees and agent claims">
 						<div class="strip-header">
@@ -610,10 +610,10 @@
 						{/each}
 						</div>
 					</section>
-				</div>
-			{/if}
-			{#if activeTab === 'work'}
-				<div role="tabpanel" id="panel-work" aria-labelledby="tab-work" class="tab-panel">
+				{/if}
+			</div>
+			<div role="tabpanel" id="panel-work" aria-labelledby="tab-work" class="tab-panel" hidden={activeTab !== 'work'}>
+				{#if activeTab === 'work'}
 					<div class="filters work-toolbar">
 						<input
 							type="search"
@@ -634,8 +634,12 @@
 							<option value="gitea">Gitea</option>
 							<option value="local">Local</option>
 						</select>
-
-
+						<select bind:value={filterColumn} aria-label="Filter by column">
+							<option value="all">All Columns</option>
+							{#each BOARD_COLUMNS as col}
+								<option value={col.id}>{col.label}</option>
+							{/each}
+						</select>
 						<button type="button" class="btn secondary" aria-pressed={workView === 'board'} onclick={() => (workView = 'board')}>
 							Board View
 						</button>
@@ -650,7 +654,7 @@
 						</button>
 					</div>
 					{#if workView === 'board'}
-					<div class="kanban-grid">
+					<div class="kanban-grid" style="--columns: {boardColumns.length}">
 						{#each boardColumns as col}
 							{@const colCards = grouped[col.id] ?? []}
 							<section class="kanban-col {colCards.length === 0 ? 'empty' : ''}" aria-label={col.label}>
@@ -704,7 +708,9 @@
 						{/each}
 					</div>
 					{:else}
-					<div class="panel">
+					<!-- A scrolled region must take keyboard focus so it can be scrolled without a mouse (WCAG 2.1.1). -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<div class="panel table-scroll" role="region" aria-label="Cards table" tabindex="0">
 						<table class="data-table">
 							<thead>
 								<tr>
@@ -787,10 +793,10 @@
 						</table>
 					</div>
 					{/if}
-				</div>
-			{/if}
-			{#if activeTab === 'specs'}
-				<div role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" class="tab-panel">
+				{/if}
+			</div>
+			<div role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" class="tab-panel" hidden={activeTab !== 'specs'}>
+				{#if activeTab === 'specs'}
 					<div class="openspec-stack">
 					<div class="panel">
 						<div class="spec-head">
@@ -993,17 +999,17 @@
 					</details>
 
 					</div>
-				</div>
-			{/if}
-			{#if activeTab === 'harness'}
-				<div role="tabpanel" id="panel-harness" aria-labelledby="tab-harness" class="tab-panel">
+				{/if}
+			</div>
+			<div role="tabpanel" id="panel-harness" aria-labelledby="tab-harness" class="tab-panel" hidden={activeTab !== 'harness'}>
+				{#if activeTab === 'harness'}
 					<div class="openspec-stack">
 						<ModelRoutingPanel routing={payload.model_routing} />
 						<UsagePanel headers={() => authHeaders()} />
 						<details class="panel" bind:open={showTokens}>
 							<summary><h2 class="inline-h2">Tokens by worktree ({tokenWorktrees.length})</h2></summary>
 							{#if showTokens}
-								<RunTokens worktrees={tokenWorktrees} headers={() => authHeaders()} />
+								<RunTokens worktrees={tokenWorktrees} labelled headers={() => authHeaders()} />
 							{/if}
 						</details>
 					<div class="panel">
@@ -1011,6 +1017,8 @@
 						<p class="muted">
 							Scanned live across the repository by `ateam state debt`. Every intentional deferral records its limit and upgrade trigger.
 						</p>
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<div class="table-scroll" role="region" aria-label="Shortcut inventory table" tabindex="0">
 						<table class="data-table">
 							<thead>
 								<tr>
@@ -1029,10 +1037,11 @@
 								{/each}
 							</tbody>
 						</table>
+						</div>
 					</div>
 					</div>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</main>
 	{:else if loading}
 		<div class="loading">Loading ATeam harness state...</div>
@@ -1971,7 +1980,7 @@
 	}
 	.kanban-grid {
 		display: grid;
-		grid-template-columns: repeat(6, minmax(220px, 1fr));
+		grid-template-columns: repeat(var(--columns, 6), minmax(220px, 1fr));
 		gap: 0.8rem;
 		overflow-x: auto;
 		padding-bottom: 0.5rem;
@@ -2527,6 +2536,10 @@
 		gap: 1rem;
 		min-width: 0;
 	}
+	/* The author display above would otherwise beat the hidden attribute's UA display: none. */
+	.tab-panel[hidden] {
+		display: none;
+	}
 	.work-toolbar {
 		align-items: center;
 	}
@@ -2534,6 +2547,11 @@
 		background: #1e293b;
 		border-color: #3b82f6;
 		color: #fff;
+	}
+	/* A wide table (an unbroken branch or file name) scrolls inside its own region, never the page (#767 R4). */
+	.table-scroll {
+		overflow-x: auto;
+		max-width: 100%;
 	}
 	.running-now .ops-list {
 		max-height: none;

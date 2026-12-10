@@ -40,6 +40,8 @@ test("a worktree's session drawer shows per-run tokens from the real server: rec
     );
   }
   await expect(tokens.getByRole("listitem")).toHaveCount(4);
+  // The drawer names its session already, so its one worktree carries no label of its own.
+  await expect(tokens.getByRole("heading", { level: 4 })).toHaveCount(0);
   await expect(tokens).not.toContainText(/\b0\b/);
 });
 
@@ -78,4 +80,16 @@ test("Harness lists every worktree's tokens from one /api/tokens request, only o
   ).toContainText("no token report for this worktree");
   await page.waitForTimeout(500);
   expect(requests).toBe(1);
+});
+
+// spec: harness / Board status bar and tabs
+test("Harness names a lone worktree in Tokens by worktree", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: /^Harness/ }).click();
+  await page.getByText(/^Tokens by worktree \(1\)$/).click();
+  const tokens = page.getByRole("region", { name: "Token counts by worktree" });
+  await expect(tokens.getByRole("heading", { name: "main", exact: true })).toBeVisible();
+  await expect(
+    tokens.getByRole("list", { name: "Tokens for main" }).getByRole("listitem", { name: "Claude Code" }),
+  ).toContainText("1 session");
 });

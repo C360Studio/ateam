@@ -4,21 +4,23 @@
 	import { createTokensLoader, tokenRows, type TokenState } from './tokens';
 
 	// One panel and one loader for any number of worktrees: /api/tokens already reports every worktree, so Harness
-	// lists them all from one request a minute and the session drawer passes its own (#767 D7).
+	// lists them all from one request a minute and the session drawer passes its own (#767 D7). Harness labels every
+	// worktree, a lone one included; the drawer, which already names its session, does not.
 	let {
 		worktrees,
+		labelled = false,
 		headers = () => ({}),
 		initial,
 		now: fixedNow
 	}: {
 		worktrees: { path: string; label: string }[];
+		labelled?: boolean;
 		headers?: () => Record<string, string>;
 		initial?: TokenState;
 		now?: number;
 	} = $props();
 	let tokens = $state<TokenState | undefined>(untrack(() => initial));
 	let now = $state(untrack(() => fixedNow) ?? Date.now());
-	const single = $derived(worktrees.length === 1);
 
 	onMount(() => {
 		const loader = createTokensLoader((state) => {
@@ -34,11 +36,11 @@
 	});
 </script>
 
-<section class="run-tokens" aria-label={single ? 'Token counts for this worktree' : 'Token counts by worktree'}>
-	<h3>Tokens <span class="muted">(sessions that worked in {single ? 'this worktree' : 'each worktree'}; refreshed every minute while visible)</span></h3>
+<section class="run-tokens" aria-label={labelled ? 'Token counts by worktree' : 'Token counts for this worktree'}>
+	<h3>Tokens <span class="muted">(sessions that worked in {labelled ? 'each worktree' : 'this worktree'}; refreshed every minute while visible)</span></h3>
 	{#each worktrees as wt (wt.path)}
-		{#if !single}<h4>{wt.label}</h4>{/if}
-		<ul aria-label={single ? undefined : `Tokens for ${wt.label}`}>
+		{#if labelled}<h4>{wt.label}</h4>{/if}
+		<ul aria-label={labelled ? `Tokens for ${wt.label}` : undefined}>
 			{#each tokenRows(tokens, wt.path, now) as row (row.key)}
 				<li aria-label={row.name}>
 					<strong>{row.name}</strong>

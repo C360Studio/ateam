@@ -24,3 +24,11 @@
 
 - [ ] 4.1 `task verify`, `task ui:e2e`, `ateam doctor --check` green; evidence in the PR.
 - [ ] 4.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+
+## 5. Review round 1 (REQUEST CHANGES at 70b7113, PR #777 comment 7587693871)
+
+- [x] 5.1 R1: every tab's `aria-controls` resolves to a tabpanel labelled by that tab; inactive panels are `hidden` shells whose contents mount only while selected, so loaders keep their lifetime (premise `ui/src/routes/+page.svelte:544,555,615,792,998` at 70b7113). Accept: the keyboard journey resolves all four IDs, checks the reverse labels and one shown panel after each selection. Done: mutants `[hidden]` displayed and a wrong panel id both `detection`.
+- [x] 5.2 R2: a `Filter by column` select bound to `filterColumn` in the Work toolbar (premise `:617`, `:77`). Accept: journey selects Done with Show done off, sees it in Board and Table, clears it and Done collapses. Done: mutant ignoring the filter `detection`.
+- [x] 5.3 R3: `RunTokens` `labelled` prop; Harness labels every worktree, a lone one included; the drawer passes none (premise `ui/src/lib/RunTokens.svelte:22,42`). Accept: Vitest for two labelled, one labelled and the unlabelled drawer; journey on Harness with the lone primary checkout; drawer journey asserts no worktree heading. Done: mutant dropping `labelled` on Harness `detection`.
+- [x] 5.4 R4: Table View and the shortcut inventory scroll inside their own focusable region (premise `:773,1025`). Accept: the 760/960/1280px journeys visit a populated Table View with the unbroken branch and a shortcut with an unbroken file name. Done: mutant `overflow-x: visible` `detection` on both Table View and Harness widths.
+- [x] 5.5 Non-blocking: the grid has one track per rendered column (premise `:1974`). Accept: the Done journey sees 6 tracks with Done shown and 5 without, and no scroll at 1280px. Done: mutant with six fixed tracks `detection`.

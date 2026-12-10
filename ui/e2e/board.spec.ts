@@ -178,19 +178,47 @@ test('opens on Needs you, counts every card whatever the Work filter hides, and 
 test('tabs work from the keyboard: arrows wrap, End jumps, and only the selected tab is a Tab stop', async ({ page }) => {
 	await page.goto('/');
 	const tab = (name: RegExp) => page.getByRole('tab', { name });
+	// Every tab's aria-controls names a panel labelled by that tab, and only the selected tab's panel is shown.
+	const panelsResolve = async (selected: string) => {
+		const links = await page.evaluate(() =>
+			Array.from(document.querySelectorAll('[role=tab]')).map((t) => {
+				const panel = document.getElementById(t.getAttribute('aria-controls') ?? '');
+				return {
+					tab: t.id,
+					panel: panel?.getAttribute('role') ?? null,
+					labelledBy: panel?.getAttribute('aria-labelledby') ?? null,
+					shown: panel ? panel.getClientRects().length > 0 : false
+				};
+			})
+		);
+		expect(links).toHaveLength(4);
+		for (const l of links) {
+			expect(l.panel, `${l.tab} controls a tabpanel`).toBe('tabpanel');
+			expect(l.labelledBy, `${l.tab}'s panel is labelled by it`).toBe(l.tab);
+			expect(l.shown, `${l.tab}'s panel shown`).toBe(l.tab === selected);
+		}
+	};
+	await expect(tab(/^Needs you/)).toHaveAttribute('aria-selected', 'true');
+	await panelsResolve('tab-you');
 	await tab(/^Needs you/).focus();
 	await page.keyboard.press('ArrowRight');
 	await expect(tab(/^Work/)).toBeFocused();
 	await expect(tab(/^Work/)).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByRole('tabpanel', { name: /^Work/ })).toBeVisible();
+	await panelsResolve('tab-work');
 	await page.keyboard.press('End');
 	await expect(tab(/^Harness/)).toBeFocused();
 	await expect(tab(/^Harness/)).toHaveAttribute('aria-selected', 'true');
+	await panelsResolve('tab-harness');
 	await page.keyboard.press('ArrowRight');
 	await expect(tab(/^Needs you/)).toBeFocused();
 	await expect(tab(/^Needs you/)).toHaveAttribute('aria-selected', 'true');
+	await panelsResolve('tab-you');
 	await page.keyboard.press('ArrowLeft');
 	await expect(tab(/^Harness/)).toBeFocused();
+	await page.keyboard.press('ArrowLeft');
+	await expect(tab(/^Specs/)).toBeFocused();
+	await panelsResolve('tab-specs');
 	await page.keyboard.press('Home');
 	await expect(tab(/^Needs you/)).toBeFocused();
 	await expect(page.locator('[role=tab][tabindex="0"]')).toHaveCount(1);
@@ -311,6 +339,34 @@ test('Done is collapsed in Board and Table until Show done is chosen', async ({ 
 	await expect(page.getByRole('button', { name: 'GH-60', exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Board View' }).click();
 	await expect(page.getByRole('region', { name: 'Done', exact: true }).getByRole('button', { name: /GH-60/ })).toBeVisible();
+	// The grid has a track per rendered column, so five columns fit the default 1280px window without scrolling.
+	const grid = page.getByRole('region', { name: 'Backlog', exact: true }).locator('xpath=..');
+	const tracks = () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+	expect(await tracks()).toBe(6);
+	await show.click();
+	expect(await tracks()).toBe(5);
+	expect(await grid.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+// spec: harness / Board status bar and tabs
+test('the column filter reaches Done while Show done is off, in Board and Table, and clearing it collapses Done', async ({ page }) => {
+	await serveState(page, (body) => {
+		body.state.cards = [...(body.state.cards ?? []), card('GH-60', 'done'), card('GH-61', 'backlog')];
+	});
+	await page.goto('/');
+	await openWork(page);
+	await expect(page.getByRole('button', { name: /^Show done/ })).toHaveAttribute('aria-pressed', 'false');
+	const column = page.getByRole('combobox', { name: 'Filter by column' });
+	await column.selectOption({ label: 'Done' });
+	await expect(page.getByRole('region', { name: 'Done', exact: true }).getByRole('button', { name: /GH-60/ })).toBeVisible();
+	await page.getByRole('button', { name: 'Table View' }).click();
+	await expect(page.getByRole('button', { name: 'GH-60', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'GH-61', exact: true })).toHaveCount(0);
+	await column.selectOption({ label: 'All Columns' });
+	await expect(page.getByRole('button', { name: 'GH-60', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'GH-61', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Board View' }).click();
+	await expect(page.getByRole('region', { name: 'Done', exact: true })).toHaveCount(0);
 });
 
 // spec: harness / Board status bar and tabs
@@ -382,6 +438,9 @@ for (const width of [760, 960, 1280]) {
 			const res = await route.fetch();
 			const body = await res.json();
 			body.state.git.branch = unbrokenBranch;
+			body.state.shortcuts = [
+				{ file: `ui/src/${'y'.repeat(160)}.ts`, line: 12, limit: 'one request per worktree', revisit_trigger: 'many worktrees' }
+			];
 			body.state.cards = [
 				...(body.state.cards ?? []),
 				{
@@ -433,10 +492,12 @@ for (const width of [760, 960, 1280]) {
 		expect.soft(await drawerPanel.evaluate((el) => el.scrollWidth <= el.clientWidth), 'drawer does not scroll sideways').toBe(true);
 		await page.keyboard.press('Escape');
 
-		// The Usage panel, now on Harness, is the card the Gates panel matches.
+		// The Usage panel, now on Harness, is the card the Gates panel matches; the shortcut inventory there holds an
+		// unbroken file name and scrolls inside its own region.
 		await page.getByRole('tab', { name: /^Harness/ }).click();
 		const usage = page.locator('section[aria-labelledby="usage-title"]');
 		expect.soft(gatesCard, 'Gates panel card matches the Usage panel').toEqual(await usage.evaluate(cardStyle));
+		await expect(page.getByRole('region', { name: 'Shortcut inventory table' })).toContainText('yyyy');
 		expect.soft(await docWidth(), 'document width, Harness').toBeLessThanOrEqual(width);
 
 		// The board columns fit the window or scroll inside their own container, never the page.
@@ -444,5 +505,10 @@ for (const width of [760, 960, 1280]) {
 		const grid = page.getByRole('region', { name: 'Backlog', exact: true }).locator('xpath=..');
 		expect.soft(await grid.evaluate((el) => el.scrollWidth <= el.clientWidth || getComputedStyle(el).overflowX === 'auto'), 'columns fit or scroll in their container').toBe(true);
 		expect.soft(await docWidth(), 'document width, Work').toBeLessThanOrEqual(width);
+
+		// Table View holds the unbroken branch in a cell and scrolls inside its own region.
+		await page.getByRole('button', { name: 'Table View' }).click();
+		await expect(page.getByRole('region', { name: 'Cards table' })).toContainText(unbrokenBranch);
+		expect.soft(await docWidth(), 'document width, Table View').toBeLessThanOrEqual(width);
 	});
 }
