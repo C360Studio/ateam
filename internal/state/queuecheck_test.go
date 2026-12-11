@@ -164,6 +164,27 @@ func TestComputeQueueRules(t *testing.T) {
 			want: []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "v0.6.0 Watch", which matches no milestone, open or closed`}},
 		},
 		{
+			name:  "Q8 hit: Order: lines list different issues, After: lines name different titles",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "Order: #1 -> #2\nOrder: #2 -> #1", OpenIssues: 2},
+				{Title: "C", Description: "Order: #5\nAfter: A\nAfter: line moved to A by claude", OpenIssues: 1},
+			}},
+			want: []QueueFinding{
+				{Rule: "Q8", Milestone: "B", Message: "Order: lines list different issues (#1, #2; #2, #1), so next reads no order"},
+				{Rule: "Q8", Milestone: "C", Message: `After: lines name different titles (["A" "line moved to A by claude"]), so next reads the first`},
+			},
+		},
+		{
+			name:  "Q8 miss: a repeat, a case change, and lines outside the counted rank",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "Order: #1 -> #2\n**Order:** #1 -> #2\nOld. Order: #2 -> #1\n> Order: #9\nAfter: a\nAfter: A\n> After: Gone", OpenIssues: 2},
+			}},
+		},
+		{
 			name:  "Q7 miss: no After line",
 			cards: []BoardCard{issue(1, "A", desc)},
 			ms:    &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", Description: "Order: #1 -> #2", OpenIssues: 3}}},

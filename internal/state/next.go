@@ -54,9 +54,9 @@ var (
 	// Order: may close a prose line (the milestone descriptions this convention came from do), so it is matched
 	// anywhere, but only when an issue list follows it. The letter class stands in for \b, which would refuse a
 	// leading _ of _Order:_.
-	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])order` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
-	// After: names a milestone title, which has spaces, so it must own its line.
-	afterLineRE   = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
+	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(order)` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
+	// After: names a milestone title, which has spaces, so it must own its line; a > quote is not the current line (#789).
+	afterLineRE   = regexp.MustCompile(`(?im)^[ \t*_-]*after` + labelTail + `(.+?)\s*$`)
 	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
 	// A claim names its issue as #n, <owner>/<repo>#n or the issue's URL (#623 D2).
 	claimRE    = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+(?:#(\d+)|([\w.-]+)/([\w.-]+)#(\d+)|(https?://\S*/issues/\d+))\b`)
@@ -73,18 +73,49 @@ func issueRefs(s string) []int {
 	return out
 }
 
-// parseOrder returns the issue numbers of a description's first Order: line, in order; ok is false without one, or
-// when an issue reference follows the list on its line: Order: #1 > #2 would otherwise read as #1 alone (#610 D2).
+// parseOrder returns the issue numbers of a description's counted Order: lines, in order; ok is false without one,
+// when one is lossy (an issue reference follows the list on its line: Order: #1 > #2 would otherwise read as #1 alone,
+// #610 D2), or when counted lines list different issues (#789 D2).
 func parseOrder(desc string) ([]int, bool) {
-	m := orderLineRE.FindStringSubmatchIndex(desc)
-	if m == nil {
+	lists, ok := countedOrders(desc)
+	if !ok || len(lists) == 0 {
 		return nil, false
 	}
-	rest, _, _ := strings.Cut(desc[m[1]:], "\n")
-	if issueRefRE.MatchString(rest) {
-		return nil, false
+	for _, l := range lists[1:] {
+		if !slices.Equal(l, lists[0]) {
+			return nil, false
+		}
 	}
-	return issueRefs(desc[m[2]:m[3]]), true
+	return lists[0], true
+}
+
+// countedOrders returns the issue lists of the Order: lines that count (#789 D1): those starting their line (after
+// spaces, a list marker or emphasis), else those inside prose; a line quoted with > never counts. ok is false when a
+// counted line is lossy.
+func countedOrders(desc string) (lists [][]int, ok bool) {
+	var leading, prose [][]int
+	lossy := map[bool]bool{}
+	for _, m := range orderLineRE.FindAllStringSubmatchIndex(desc, -1) {
+		lineStart := strings.LastIndex(desc[:m[2]], "\n") + 1
+		prefix := desc[lineStart:m[2]]
+		if strings.HasPrefix(strings.TrimLeft(prefix, " \t"), ">") {
+			continue
+		}
+		atStart := strings.Trim(prefix, " \t*_-") == ""
+		rest, _, _ := strings.Cut(desc[m[1]:], "\n")
+		if issueRefRE.MatchString(rest) {
+			lossy[atStart] = true
+		}
+		if atStart {
+			leading = append(leading, issueRefs(desc[m[4]:m[5]]))
+		} else {
+			prose = append(prose, issueRefs(desc[m[4]:m[5]]))
+		}
+	}
+	if len(leading) > 0 {
+		return leading, !lossy[true]
+	}
+	return prose, !lossy[false]
 }
 
 // parseAfter returns the milestone title a description's first After: line names, or "".
@@ -94,6 +125,15 @@ func parseAfter(desc string) string {
 		return ""
 	}
 	return strings.TrimRight(m[1], ".")
+}
+
+// afterTitles returns every title a description's After: lines name, as parseAfter reads each.
+func afterTitles(desc string) []string {
+	var out []string
+	for _, m := range afterLineRE.FindAllStringSubmatch(desc, -1) {
+		out = append(out, strings.TrimRight(m[1], "."))
+	}
+	return out
 }
 
 // parseDependsOn returns the issues every Depends on: line across texts names.

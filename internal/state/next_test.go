@@ -645,3 +645,79 @@ func TestSubpathClaimSkipsIssue(t *testing.T) {
 		t.Errorf("next = #%d (%+v), want #2 with #1 claimed", res.Number, res)
 	}
 }
+
+// milestone39 is milestone 39's description as it read on 2026-12-11, abridged only in its prose: the owner's quoted
+// words carry the older `Order: #778 -> #779` inside a paragraph, below the current line (#789).
+const milestone39 = "Order: #778 -> #779 -> #784 -> #782 -> #789\nAfter: v0.6.2 Board UX\n\n" +
+	"Fix two state and queue defects reported from SemEngine on 2026-12-10. Owner decision 2026-12-10, in the owner's words: " +
+	"\"Create v0.6.3 State and queue correctness, Order: #778 -> #779, After: v0.6.2 Board UX.\"\n\n" +
+	"Sequence written by claude 2026-12-11 on the owner's approval."
+
+// milestone34 is milestone 34's description as it read on 2026-12-11: three log lines start with After: (#789 D3).
+const milestone34 = "Manually qualify a paired SWE-Bench Pro V2 evaluation.\n\nOrder: #643 -> #644\n" +
+	"After: v0.6.5 Review convergence and model routing\n\nSequence written by codex 2026-12-05 on the owner's approval.\n" +
+	"After: line moved to v0.6.1 by claude 2026-12-09; owner, in the owner's words: \"keep it but move it behind our hardening.\"\n" +
+	"After: line moved to v0.6.2 Board UX by claude 2026-12-09 on the owner's approval.\n" +
+	"After: line moved to v0.6.5 Review convergence and model routing by claude 2026-12-11 on the owner's approval."
+
+// TestCountedOrderLine: which Order: line counts when a description has several (#789). Wrong behaviour caught: the
+// first match anywhere wins, so a quoted or prose-quoted older order is followed.
+//
+// spec: harness / Shared computed next issue
+func TestCountedOrderLine(t *testing.T) {
+	for _, tc := range []struct {
+		name, desc string
+		want       []int
+		ok         bool
+	}{
+		{"#789 reproduction: a > quote above the current line", "> Order: #1 -> #2\nOrder: #2 -> #1", []int{2, 1}, true},
+		{"indented > quote", "  > **Order:** #1 -> #2\n- Order: #2 -> #1", []int{2, 1}, true},
+		{"milestone 39: the owner's quoted older order sits in prose", milestone39, []int{778, 779, 784, 782, 789}, true},
+		{"prose quote above the current line", "Was \"Order: #3 -> #4\".\nOrder: #3 -> #4 -> #5", []int{3, 4, 5}, true},
+		{"prose order counts with no line-leading one", "Optional work. Order: #418 -> #416\n> Order: #1", []int{418, 416}, true},
+		{"only a quote: no order", "> Order: #1 -> #2", nil, false},
+		{"two line-leading orders differ: refused", "Order: #1 -> #2\nOrder: #2 -> #1", nil, false},
+		{"two prose orders differ: refused", "First. Order: #1 -> #2\nThen. Order: #2 -> #1", nil, false},
+		{"the same order twice is no conflict", "Order: #1 -> #2\n**Order:** #1 → #2", []int{1, 2}, true},
+		{"a lossy counted line refuses", "Order: #1 -> #2\nOrder: #1 > #2", nil, false},
+		{"a lossy prose line is ignored beside a line-leading one", "Order: #1 -> #2\nOld: Order: #1 > #2", []int{1, 2}, true},
+		{"a lossy quoted line is ignored", "> Order: #1 > #2\nOrder: #1 -> #2", []int{1, 2}, true},
+	} {
+		got, ok := parseOrder(tc.desc)
+		if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: parseOrder = %v, %v; want %v, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// spec: harness / Shared computed next issue
+func TestConflictingOrderLeavesNoOrder(t *testing.T) {
+	cards := []BoardCard{issue(1, "A", "Order: #1 -> #2\nOrder: #2 -> #1"), issue(2, "A", "Order: #1 -> #2\nOrder: #2 -> #1")}
+	want := NextResult{None: NextNoOrdered, NoOrder: []string{"A"}}
+	if got := computeNext(cards, "github"); !reflect.DeepEqual(got, want) {
+		t.Errorf("conflicting orders: %+v, want %+v", got, want)
+	}
+	cards = []BoardCard{issue(1, "A", "> Order: #1 -> #2\nOrder: #2 -> #1"), issue(2, "A", "> Order: #1 -> #2\nOrder: #2 -> #1")}
+	if got := computeNext(cards, "github"); got.Number != 2 {
+		t.Errorf("#789 reproduction: next %+v, want #2", got)
+	}
+}
+
+// TestCountedAfterLine: a > quoted After: line is not the current one, and the first remaining line still wins, so
+// milestone 34's log lines do not move it (#789 D3).
+//
+// spec: harness / Queue health checks
+func TestCountedAfterLine(t *testing.T) {
+	if got := parseAfter("> After: Old title\nAfter: v1 Title"); got != "v1 Title" {
+		t.Errorf("quoted After: above the current line: %q, want v1 Title", got)
+	}
+	if got := parseAfter("> After: Old title"); got != "" {
+		t.Errorf("only a quoted After: line: %q, want none", got)
+	}
+	if got := parseAfter(milestone34); got != "v0.6.5 Review convergence and model routing" {
+		t.Errorf("milestone 34: %q", got)
+	}
+	if got := parseAfter(milestone39); got != "v0.6.2 Board UX" {
+		t.Errorf("milestone 39: %q", got)
+	}
+}
