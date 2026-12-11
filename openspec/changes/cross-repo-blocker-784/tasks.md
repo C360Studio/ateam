@@ -15,5 +15,5 @@
 
 ## 3. Close
 
-- [ ] 3.1 `task verify`, `ateam doctor --check` green; evidence in the PR.
+- [x] 3.1 `task verify`, `ateam doctor --check` green; evidence in the PR. Done: green at f081022 (task verify exit 0, ateam doctor --check exit 0); evidence in PR #790.
 - [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
