@@ -57,7 +57,7 @@ var (
 	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(order)` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
 	// After: names a milestone title, which has spaces, so it must own its line: the title never starts on a later
 	// line, and a > quote is not the current line (#789).
-	afterLineRE = regexp.MustCompile(`(?im)^[ \t*_-]*after:[*_]*[ \t]*(.+?)[ \t]*$`)
+	afterLineRE = regexp.MustCompile(`(?im)^[ \t*_-]*after:[*_]*[ \t]*(.*?)[ \t]*$`)
 	// A Depends on: entry is #n or <owner>/<repo>#n (#784), each ending at its digits, so #5x names #5 and o/r#9x
 	// names o/r#9, and text after the digits ends the list (design D2 (a)). Only #n is scheduled. A pasted link is no
 	// entry, as before #784, so its line still gets Q2 (design D1 (a)).
@@ -131,12 +131,13 @@ func parseAfter(desc string) string {
 	return ""
 }
 
-// afterTitles returns the title every After: line names, skipping a line whose title is blank. The title is trimmed
-// of emphasis the label's [*_]* gave back, so **After:** alone is blank, not "*".
+// afterTitles returns the title every After: line names, skipping a line whose title is blank. The capture may be
+// empty, so the label's [*_]* keeps all of its emphasis and **After:** alone is blank, while a title's own leading
+// _ or * stays (_Alpha is not Alpha).
 func afterTitles(desc string) []string {
 	var out []string
 	for _, m := range afterLineRE.FindAllStringSubmatch(desc, -1) {
-		if t := strings.TrimRight(strings.TrimSpace(strings.TrimLeft(m[1], "*_")), "."); t != "" {
+		if t := strings.TrimRight(strings.TrimSpace(m[1]), "."); t != "" {
 			out = append(out, t)
 		}
 	}

@@ -956,3 +956,29 @@ func TestReviewRound1Lines(t *testing.T) {
 		}
 	}
 }
+
+// TestAfterTitleKeepsLeadingPunctuation: review round 2 on PR #792 (comment 7632193753). Wrong behaviour caught: the
+// title's own leading _ or * is trimmed as if it were label emphasis, so After: _Alpha names Alpha.
+//
+// spec: harness / Shared computed next issue
+func TestAfterTitleKeepsLeadingPunctuation(t *testing.T) {
+	for _, title := range []string{"_Alpha", "*Alpha", "*_Alpha", "__"} {
+		if got := parseAfter("After: " + title); got != title {
+			t.Errorf("parseAfter(After: %s) = %q", title, got)
+		}
+		cards := []BoardCard{issue(1, title, "Order: #1"), issue(2, "B", "Order: #2\nAfter: "+title)}
+		if got := computeNext(cards, "github"); got.Number != 1 || got.Milestone != title || got.None != "" {
+			t.Errorf("title %q: next = %+v, want #1 from it", title, got)
+		}
+	}
+	for _, tc := range []struct{ desc, want string }{
+		{"**After:** _Alpha", "_Alpha"},
+		{"_After:_ *Alpha", "*Alpha"},
+		{"**After:**", ""},
+		{"_After:_  ", ""},
+	} {
+		if got := parseAfter(tc.desc); got != tc.want {
+			t.Errorf("parseAfter(%q) = %q, want %q", tc.desc, got, tc.want)
+		}
+	}
+}

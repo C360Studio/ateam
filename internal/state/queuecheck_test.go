@@ -226,6 +226,23 @@ func TestComputeQueueRules(t *testing.T) {
 			}},
 		},
 		{
+			name:  "Q7 miss and Q8 hit: titles with a leading _ or * are read as written",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "_Alpha", OpenIssues: 1},
+				{Title: "Alpha", OpenIssues: 1},
+				{Title: "B", Description: "After: _Alpha", OpenIssues: 1},
+				{Title: "C", Description: "After: *_Alpha\nAfter: __", OpenIssues: 1},
+				{Title: "D", Description: "After: _Alpha\nAfter: Alpha", OpenIssues: 1},
+			}},
+			want: []QueueFinding{
+				{Rule: "Q7", Milestone: "C", Message: `After: names "*_Alpha", which matches no milestone, open or closed`},
+				{Rule: "Q8", Milestone: "C", Message: `After: lines name different titles (["*_Alpha" "__"]), so next reads the first`},
+				{Rule: "Q8", Milestone: "D", Message: `After: lines name different titles (["_Alpha" "Alpha"]), so next reads the first`},
+			},
+		},
+		{
 			name:  "Q7 miss: no After line",
 			cards: []BoardCard{issue(1, "A", desc)},
 			ms:    &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", Description: "Order: #1 -> #2", OpenIssues: 3}}},

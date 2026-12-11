@@ -18,6 +18,10 @@
 - [x] 3.2 Finding 2: a `>` quote after a list marker or emphasis never counts. Accept: `- > Order: #1` and `* > **Order:** #1` give no order; beside `Old plan. Order: #2` the order is `[2]`; no Q8 for `- > Order: #1\nOrder: #2\n* > **Order:** #3`. Mutation trimming only spaces (R2): `detection`.
 - [x] 3.3 Finding 3: a lossy counted line adds no list but no longer hides a conflict from Q8; `next` still refuses a lossy counting rank. Accept: Q8 for `#1; #2` beside `Order: #3 > #4` at the leading and prose ranks; no Q8 for a prose conflict under a leading line, nor for identical lists beside a lossy line, which `parseOrder` refuses. Mutation restoring the `ok` guard (R3): `detection`. All R1-R4 via `task mutate:check`, file SHA-256 unchanged after each. Spec delta unchanged: the cases sit under decisions 1(a)-3(a) and the existing scenarios.
 
-## 4. Close
+## 4. Review round 2 (PR #792 comment 7632193753, REQUEST CHANGES at dae837e)
 
-- [ ] 4.1 After the approving review record, archive this change in a document-only commit.
+- [x] 4.1 Regression from 3.1: `afterTitles` trimmed `*` and `_` from the title itself, so `After: _Alpha` named `Alpha`. The title capture may now be empty, so the label's `[*_]*` keeps all of its emphasis without giving a character back, and the trim is gone; same-line and blank-title protections stay. Accept: `parseAfter` keeps `_Alpha`, `*Alpha`, `*_Alpha`, `__` as written, and `computeNext` names #1 from each as B's predecessor; `**After:** _Alpha` and `_After:_ *Alpha` keep their titles; `**After:**` and `_After:_  ` are blank; Q7 and Q8 rows with literal `_Alpha`, `Alpha`, `*_Alpha`, `__` titles. Mutation restoring the trim (S1) and restoring the non-empty capture without it (S2): `detection` via `task mutate:check`, file SHA-256 unchanged.
+
+## 5. Close
+
+- [ ] 5.1 After the approving review record, archive this change in a document-only commit.
