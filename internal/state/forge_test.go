@@ -731,6 +731,8 @@ const (
 	placement477 = "Milestone placement only, 2026-12-03, by claude on the owner's approval: moved to v0.4.17 Cleanup when the former v0.4.14 Whole-review follow-ups was split into four milestones. The decision this issue asks for is still open."
 	sameLineRule = "Owner decision 2026-12-07: placed in v0.4.17 Cleanup. Ruling: keep the cap."
 	cleanup      = "v0.4.17 Cleanup"
+	// prefix779 is the prepare skill's step 5 prefix as #779's reproduction table quotes it.
+	prefix779 = "Owner decision 2026-12-10 (recorded by claude on the owner's approval): "
 )
 
 // Each want is written by hand from the Recorded decision lines Requirement as #678 changes it: is the line a
@@ -756,6 +758,20 @@ func TestPlacementRecord(t *testing.T) {
 		{"Decision: use Gitea v1 issues", cleanup, false, -1},
 		{placement508, "", false, -1},
 		{"resolved -> backlog", cleanup, false, -1},
+		// #779: a word keeps its inner hyphens, so a pre-release title matches whole and only whole.
+		{prefix779 + "placed in v0.1.0-alpha.19, position 2 of 7.", "v0.1.0-alpha.19", true, -1},
+		{prefix779 + "placed in `v0.1.0-beta.2`.", "v0.1.0-beta.2", true, -1},
+		{prefix779 + "placed in v0.1.0-alpha.19, position 2 of 7.", "v0.1.0-alpha.1", false, -1},
+		{prefix779 + "placed in pilot-run.", "pilot", false, -1},
+		{prefix779 + "placed in later.", "later", true, -1},
+		{prefix779 + "placed in v0.1.0-alpha.19- the next pre-release.", "v0.1.0-alpha.19", true, -1},
+		// #779 review round 1: only the text after the first colon names the milestone, and an empty trimmed word
+		// never matches.
+		{"Owner decision 2026-12-11: placed on hold until legal signs off.", "2026-12-11 Release", false, -1},
+		{"Owner decision 2026-12-11: placed in 2026-12-11 Release.", "2026-12-11 Release", true, -1},
+		{"Ruling: placed on hold pending `legal`.", "- Triage", false, -1},
+		{prefix779 + "placed in - Triage.", "- Triage", true, -1},
+		{prefix779 + "moved from `backlog` to the milestone `v0.1.0-alpha.19`, position 2 of 7.", "v0.1.0-alpha.19", false, -1},
 	}
 	for _, tc := range cases {
 		placement, marker := placementRecord(tc.line, tc.milestone)
@@ -790,6 +806,40 @@ func TestExtractDecisionPlacement(t *testing.T) {
 		it := forgeIssuePayload{CommentBodies: tc.comments}
 		if got := extractDecisionSummary(it, nil, cleanup); got != tc.want {
 			t.Errorf("%s: decision = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// #779's reproduction table, each row with its own milestone: the control and rows 2-3 as written, rows 4-5 as the
+// prepare skill now emits them, and the historical "moved from" wording of row 4, which keeps its Q3 finding.
+// spec: harness / Recorded decision lines
+func TestPrepareNotesDoNotResolveQ3(t *testing.T) {
+	moved := prefix779 + "moved from `backlog` to the milestone `v0.1.0-alpha.19` (...), position 2 of 7."
+	cases := []struct {
+		name, comment, milestone string
+		q3                       bool
+	}{
+		{"control", prefix779 + "placed in v0.4.17, position 2 of 7.", cleanup, false},
+		{"row 2", prefix779 + "placed in v0.1.0-alpha.19, position 2 of 7.", "v0.1.0-alpha.19", false},
+		{"row 3", prefix779 + "placed in `v0.1.0-beta.2`.", "v0.1.0-beta.2", false},
+		{"row 4 as prepare emits it", prefix779 + "placed in v0.1.0-alpha.19, position 2 of 7.", "v0.1.0-alpha.19", false},
+		{"row 5 as prepare emits it", prefix779 + "placed in later.", "later", false},
+		{"row 4 historical wording", moved, "v0.1.0-alpha.19", true},
+		{"date in the header only", "Owner decision 2026-12-11: placed on hold until legal signs off.", "2026-12-11 Release", true},
+		{"date named after the colon", "Owner decision 2026-12-11: placed in 2026-12-11 Release.", "2026-12-11 Release", false},
+		{"punctuation-only milestone word, unrelated ruling", "Ruling: placed on hold pending `legal`.", "- Triage", true},
+		{"punctuation-only milestone word, placed", prefix779 + "placed in - Triage.", "- Triage", false},
+	}
+	for _, tc := range cases {
+		ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: tc.milestone, OpenIssues: 1}}}
+		card := issue(1, tc.milestone, "Order: #1", withLabels("status:needs-decision"))
+		card.Decision = extractDecisionSummary(forgeIssuePayload{CommentBodies: []string{tc.comment}}, card.Labels, card.Milestone)
+		var want []QueueFinding
+		if tc.q3 {
+			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + cutDecision(tc.comment)}}
+		}
+		if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
+			t.Errorf("%s: findings = %+v, want %+v", tc.name, got.Findings, want)
 		}
 	}
 }
