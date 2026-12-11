@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "model_tiers": {
+    "frontier": ["claude:opus", "codex:gpt-6.2-astra"],
+    "workhorse": ["codex:gpt-6-sol"],
+    "light": ["gemini:gemini-3.8-flash"]
+  },
+  "effort_bands": {
+    "claude": {"low": ["low"], "mid": ["medium"], "high": ["high"]},
+    "codex": {"low": ["low"], "mid": ["medium"], "high": ["high"]},
+    "gemini": {"low": ["low"], "mid": ["medium"], "high": ["high"]}
+  },
+  "cross_provider": true
+}

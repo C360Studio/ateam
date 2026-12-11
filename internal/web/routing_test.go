@@ -65,7 +65,7 @@ func TestModelRoutingStates(t *testing.T) {
 		{"ceiling despite higher effort", equal, "blocked", "stronger", true},
 		{"cross provider required", strings.Replace(routingPolicyFixture, `"cross_provider":false`, `"cross_provider":true`, 1), "blocked", "provider", true},
 		{"different provider eligible", strings.Replace(strings.Replace(routingPolicyFixture, `"id":"review-model","provider":"codex"`, `"id":"review-model","provider":"claude"`, 1), `"cross_provider":false`, `"cross_provider":true`, 1), "eligible", "", true},
-		{"tiers only", `{"version":1,"model_tiers":{"frontier":["claude:opus"],"workhorse":["codex:gpt-6-sol"],"light":["gemini:gemini-3.8-flash"]},"effort_bands":{"claude":{"high":["max"]},"codex":{"high":["xhigh"]},"gemini":{"high":["high"]}},"cross_provider":false}`, "unconfigured", "model tiers only", false},
+		{"tiers only", `{"version":1,"model_tiers":{"frontier":["claude:opus"],"workhorse":["codex:gpt-6-sol"],"light":["gemini:gemini-3.8-flash"]},"effort_bands":{"claude":{"high":["max"]},"codex":{"high":["xhigh"]},"gemini":{"high":["high"]}},"cross_provider":false}`, "live", "Routes are optional. This policy configures none.", false},
 		{"malformed", "{", "invalid", "Invalid model routing policy", false},
 		{"unknown model", strings.Replace(routingPolicyFixture, `"model":"review-model"`, `"model":"unknown"`, 1), "invalid", "unknown model", false},
 		{"unresolved effort", strings.Replace(routingPolicyFixture, "custom-effort", "inherit", 1), "invalid", "effort", false},
@@ -292,5 +292,71 @@ func TestModelRoutingSelectedRepository(t *testing.T) {
 				t.Errorf("%s selected-repository model = %v, want %s", endpoint, dev, step.model)
 			}
 		}
+	}
+}
+
+const tiersFixture = `"model_tiers":{"frontier":["claude:opus","codex:gpt-6.2-astra"],"workhorse":["codex:gpt-6-sol"],"light":["gemini:gemini-3.8-flash"]},"effort_bands":{"claude":{"high":["max"]},"codex":{"high":["xhigh"]},"gemini":{"high":["high"]}}`
+
+// spec: openspec/specs/model-review/spec.md#Requirement: Read-only dashboard model routing
+// spec: openspec/specs/model-review/spec.md#Requirement: Model tiers and effort bands policy
+func TestModelRoutingLiveGate(t *testing.T) {
+	t.Setenv("ATEAM_API_TOKEN", "")
+	withRoutes := strings.Replace(routingPolicyFixture, `"cross_provider":false}`, `"cross_provider":true,`+tiersFixture+`}`, 1)
+	withRoutes = strings.Replace(withRoutes, `"id":"review-model","provider":"codex"`, `"id":"review-model","provider":"claude"`, 1)
+	cases := []struct {
+		name, data, status string
+		gate               string // expected JSON of the gate, "" when absent
+	}{
+		{"absent policy", "", "unconfigured", ""},
+		{"tiers only, switches omitted", `{"version":1,` + tiersFixture + `}`, "live",
+			`{"tiers":{"frontier":["claude:opus","codex:gpt-6.2-astra"],"workhorse":["codex:gpt-6-sol"],"light":["gemini:gemini-3.8-flash"]},"cross_provider":false,"hold_my_beer":false,"review_launch":"manual"}`},
+		{"tiers only, switches set", `{"version":1,` + tiersFixture + `,"cross_provider":true,"hold_my_beer":true,"review_launch":"agent"}`, "live",
+			`{"tiers":{"frontier":["claude:opus","codex:gpt-6.2-astra"],"workhorse":["codex:gpt-6-sol"],"light":["gemini:gemini-3.8-flash"]},"cross_provider":true,"hold_my_beer":true,"review_launch":"agent"}`},
+		{"routes and tiers", withRoutes, "eligible",
+			`{"tiers":{"frontier":["claude:opus","codex:gpt-6.2-astra"],"workhorse":["codex:gpt-6-sol"],"light":["gemini:gemini-3.8-flash"]},"cross_provider":true,"hold_my_beer":false,"review_launch":"manual"}`},
+		{"routes only", routingPolicyFixture, "eligible", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.data != "" {
+				writeRoutingPolicy(t, dir, tc.data)
+			}
+			srv, err := NewServer(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, endpoint := range []string{"/api/model-routing", "/api/state"} {
+				got := requestRouting(t, srv, endpoint)
+				if got["status"] != tc.status {
+					t.Fatalf("%s status = %v, want %s (reason %v)", endpoint, got["status"], tc.status, got["reason"])
+				}
+				gate, present := got["gate"]
+				if tc.gate == "" {
+					if present {
+						t.Errorf("%s gate = %v, want none", endpoint, gate)
+					}
+					continue
+				}
+				encoded, err := json.Marshal(gate)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var want any
+				if err := json.Unmarshal([]byte(tc.gate), &want); err != nil {
+					t.Fatal(err)
+				}
+				wantEncoded, _ := json.Marshal(want)
+				if string(encoded) != string(wantEncoded) {
+					t.Errorf("%s gate = %s, want %s", endpoint, encoded, wantEncoded)
+				}
+				if tc.status == "live" && (got["developer"] != nil || got["reviewer"] != nil) {
+					t.Errorf("%s live gate presented a route: %v", endpoint, got)
+				}
+				if tc.status == "eligible" && got["developer"] == nil {
+					t.Errorf("%s routes with tiers lost the route cards: %v", endpoint, got)
+				}
+			}
+		})
 	}
 }

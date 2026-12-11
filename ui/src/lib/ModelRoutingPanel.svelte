@@ -4,6 +4,7 @@
  let { routing }: { routing?: ModelRouting } = $props();
  const status = $derived(routing?.status ?? 'unavailable');
  const labels = {
+  live: 'Live gate',
   eligible: 'Eligible route',
   blocked: 'Routing blocked',
   unconfigured: 'Not configured',
@@ -24,6 +25,19 @@
   <p class="reason">{routing.reason}</p>
  {:else if status === 'unavailable'}
   <p class="reason">Model routing data is unavailable. Refresh after connecting to a server that supports routing.</p>
+ {/if}
+ {#if routing?.gate && (status === 'live' || status === 'eligible' || status === 'blocked')}
+  <div class="gate">
+   <h3>Merge gate</h3>
+   <dl>
+    {#each [{ label: 'Frontier', models: routing.gate.tiers?.frontier }, { label: 'Workhorse', models: routing.gate.tiers?.workhorse }, { label: 'Light', models: routing.gate.tiers?.light }] as tier}
+     <div><dt>{tier.label}</dt><dd>{#if tier.models?.length}{#each tier.models as model, i}{i ? ', ' : ''}<code>{model}</code>{/each}{:else}None{/if}</dd></div>
+    {/each}
+    <div><dt>Cross-provider review</dt><dd>{routing.gate.cross_provider ? 'On' : 'Off'}</dd></div>
+    <div><dt>Hold-my-beer</dt><dd>{routing.gate.hold_my_beer ? 'On' : 'Off'}</dd></div>
+    <div><dt>Review launch</dt><dd>{routing.gate.review_launch}</dd></div>
+   </dl>
+  </div>
  {/if}
  {#if status === 'eligible' || status === 'blocked'}
   <div class="roles">
@@ -53,10 +67,12 @@
  p { font-size: .85rem; line-height: 1.5; margin: .4rem 0; }
  .heading p, .note, dt { color: #cbd5e1; }
  .status { font-size: .8rem; border: 1px solid #64748b; border-radius: 999px; padding: .3rem .7rem; }
- .eligible { color: #a7f3d0; border-color: #059669; }
+ .eligible, .live { color: #a7f3d0; border-color: #059669; }
  .blocked, .invalid { color: #fde68a; border-color: #d97706; }
  .reason { margin-top: .75rem; overflow-wrap: anywhere; }
  .roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: .8rem 0; }
+ .gate { margin: .8rem 0; }
+ .gate dl div { grid-template-columns: 11rem minmax(0, 1fr); }
  .role { padding: .8rem; background: #0f172a; border: 1px solid #334155; border-radius: 8px; min-width: 0; }
  dl { margin: 0; font-size: .85rem; }
  dl div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .5rem; margin-top: .35rem; }
