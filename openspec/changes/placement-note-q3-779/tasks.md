@@ -15,3 +15,8 @@
 
 - [ ] 3.1 `task verify`, `ateam doctor --check` green; evidence in the PR.
 - [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+
+## 4. Review round 1 (REQUEST CHANGES at 7ad34b4, PR #788 comment 7626752764)
+
+- [x] 4.1 R1: the milestone word is searched only in the placement text after the first `:` (premise `internal/state/forge.go:971` at 7ad34b4, `hasWord(line, …)`). Accept: `Owner decision 2026-12-11: placed on hold until legal signs off.` in `2026-12-11 Release` is not a placement and reports Q3; `… placed in 2026-12-11 Release.` is. Done: `hasWord(rest, …)`; reverting it is `detection` in `TestPlacementRecord` and `TestPrepareNotesDoNotResolveQ3`.
+- [x] 4.2 R2: an empty trimmed word never matches; a punctuation-only milestone word matches only an identical token (premise `internal/state/forge.go:994` at 7ad34b4). Accept: ``Ruling: placed on hold pending `legal`.`` in `- Triage` is not a placement and reports Q3; `… placed in - Triage.` is. Done: dropping the guard is `detection` in both tests. Invariant note: PR #788 comment 7626775967.

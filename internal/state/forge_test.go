@@ -765,6 +765,12 @@ func TestPlacementRecord(t *testing.T) {
 		{prefix779 + "placed in pilot-run.", "pilot", false, -1},
 		{prefix779 + "placed in later.", "later", true, -1},
 		{prefix779 + "placed in v0.1.0-alpha.19- the next pre-release.", "v0.1.0-alpha.19", true, -1},
+		// #779 review round 1: only the text after the first colon names the milestone, and an empty trimmed word
+		// never matches.
+		{"Owner decision 2026-12-11: placed on hold until legal signs off.", "2026-12-11 Release", false, -1},
+		{"Owner decision 2026-12-11: placed in 2026-12-11 Release.", "2026-12-11 Release", true, -1},
+		{"Ruling: placed on hold pending `legal`.", "- Triage", false, -1},
+		{prefix779 + "placed in - Triage.", "- Triage", true, -1},
 		{prefix779 + "moved from `backlog` to the milestone `v0.1.0-alpha.19`, position 2 of 7.", "v0.1.0-alpha.19", false, -1},
 	}
 	for _, tc := range cases {
@@ -819,6 +825,10 @@ func TestPrepareNotesDoNotResolveQ3(t *testing.T) {
 		{"row 4 as prepare emits it", prefix779 + "placed in v0.1.0-alpha.19, position 2 of 7.", "v0.1.0-alpha.19", false},
 		{"row 5 as prepare emits it", prefix779 + "placed in later.", "later", false},
 		{"row 4 historical wording", moved, "v0.1.0-alpha.19", true},
+		{"date in the header only", "Owner decision 2026-12-11: placed on hold until legal signs off.", "2026-12-11 Release", true},
+		{"date named after the colon", "Owner decision 2026-12-11: placed in 2026-12-11 Release.", "2026-12-11 Release", false},
+		{"punctuation-only milestone word, unrelated ruling", "Ruling: placed on hold pending `legal`.", "- Triage", true},
+		{"punctuation-only milestone word, placed", prefix779 + "placed in - Triage.", "- Triage", false},
 	}
 	for _, tc := range cases {
 		ms := &MilestoneSnapshot{Items: []MilestoneCount{{Title: tc.milestone, OpenIssues: 1}}}
@@ -826,7 +836,7 @@ func TestPrepareNotesDoNotResolveQ3(t *testing.T) {
 		card.Decision = extractDecisionSummary(forgeIssuePayload{CommentBodies: []string{tc.comment}}, card.Labels, card.Milestone)
 		var want []QueueFinding
 		if tc.q3 {
-			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + tc.comment[:120]}}
+			want = []QueueFinding{{Rule: "Q3", Issue: 1, Message: "status:needs-decision, but a decision is recorded: " + cutDecision(tc.comment)}}
 		}
 		if got := computeQueue([]BoardCard{card}, "github", ms, DefaultQueueMaxMilestoneIssues); !reflect.DeepEqual(got.Findings, want) {
 			t.Errorf("%s: findings = %+v, want %+v", tc.name, got.Findings, want)
