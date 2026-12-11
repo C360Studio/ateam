@@ -1,5 +1,5 @@
 # Proposal: cross-repo-blocker-784
-Approved-by:
+Approved-by: cglusky (2026-12-11) sha256:2a1b856857a7
 
 ## Track
 

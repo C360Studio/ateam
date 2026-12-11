@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md` at the digest `ateam state spec-queue` prints. History: judge codex (gpt-6.2-astra, medium) No at sha256:2bf20368e6e6 (PR #790 comment 7626481393), Yes at sha256:8bd010681d1f (comment 7626540096, committed in 7c6c29e); reopened after the round-limit read (`design.md`, 39dcd39), since D1 cuts the approved link form. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md` and `design.md` at the digest `ateam state spec-queue` prints. History: judge codex (gpt-6.2-astra, medium) No at sha256:2bf20368e6e6 (PR #790 comment 7626481393), Yes at sha256:8bd010681d1f (comment 7626540096, committed in 7c6c29e); reopened after the round-limit read (`design.md`, 39dcd39), since D1 cuts the approved link form. Done: owner approved D1 (a) at sha256:2a1b856857a7 in the developer session, 2026-12-11.
 
 ## 2. Fix
 
