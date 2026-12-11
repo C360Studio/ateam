@@ -42,6 +42,14 @@ var adopterWording = map[string][]string{
 		"Keep the repository read-only except the change's `design.md`, the premises in its `tasks.md` and the bullets under `## Decisions you are making by approving` in its `proposal.md`;",
 		"List each decision the design asks the owner to make in `proposal.md` under `## Decisions you are making by approving`",
 	},
+	// #781 review round 1: the MCP tool and the CLI stay under one preference,
+	// neither a fallback for the other.
+	".agents/skills/pickup/SKILL.md": {
+		"Prefer calling the `ateam_state` MCP tool (`{\"action\": \"pickup\"}`) or running `ateam state pickup` in your checkout.",
+	},
+	".agents/skills/handoff/SKILL.md": {
+		"Call the `ateam_state` MCP tool (`{\"action\": \"handoff\", ...}`) or run `ateam state handoff` in your checkout.",
+	},
 	".agents/skills/design/SKILL.md": {
 		"`ateam state spec-check` fails a change with a `design.md` and no such bullet.",
 	},

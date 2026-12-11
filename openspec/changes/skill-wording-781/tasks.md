@@ -12,6 +12,10 @@
 - [ ] 2.4 Per decision 2, the independent reviewer compares the old and new instructions for each skill in the diff and records whether the same evidence leads to the same actor, action and stop condition, including approval, posting, verdicts and worktree removal where applicable.
 - [x] 2.5 Per decision 3, run `ateam init` in two disposable directories (plain and `review_record: aip`) and record that the skill bodies match, adapters resolve and `ateam doctor --check` passes; confirm required records still parse using the existing checks (the review-record and handoff parsing tests in `task test:unit`, and `ateam state spec-check`). `task verify` green.
 
-## 3. Close
+## 3. Review round 1 (PR #794 comment 7633854439, REQUEST CHANGES at a1bc1ee)
 
-- [ ] 3.1 Before the archive commit, record on #781 the baseline pin `v0.6.3` (`302cba7`) and its skill-file revisions. After the approving review record, archive this change in a document-only commit. The candidate pin (the v0.6.4 tag when it exists, else this pull request's merge commit) and its skill-file revisions are recorded on #781 after merge, outside this task list: neither exists at the archive step, and the archive commit must tick every task.
+- [x] 3.1 Keep the MCP tool and the CLI under one preference in pickup step 1, with the separate `dir` sentence (premise: `.agents/skills/pickup/SKILL.md:14` read "Prefer calling ...; otherwise run ..." at a1bc1ee; base "Prefer calling ... or running ..."). Accept: `TestAdopterWordingInGeneratedAndRepoFiles` pins the pickup and handoff either-interface sentences in the generated and repository copies; restoring the a1bc1ee pickup file gives `detection` (cp + SHA-256, checksum unchanged after restore).
+
+## 4. Close
+
+- [ ] 4.1 Before the archive commit, record on #781 the baseline pin `v0.6.3` (`302cba7`) and its skill-file revisions. After the approving review record, archive this change in a document-only commit. The candidate pin (the v0.6.4 tag when it exists, else this pull request's merge commit) and its skill-file revisions are recorded on #781 after merge, outside this task list: neither exists at the archive step, and the archive commit must tick every task.

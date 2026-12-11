@@ -11,7 +11,7 @@ From [the shared protocol](../../protocol.md), read § 1 and § 2 steps 1–2 (C
 
 ## 1. Locate and Measure
 
-Prefer calling the `ateam_state` MCP tool (`{"action": "pickup"}`); otherwise run `ateam state pickup` in your checkout. When you work in a claimed worktree, add `"dir": "<worktree root>"` to the MCP call, since the server runs where the client started. Either one inspects:
+Prefer calling the `ateam_state` MCP tool (`{"action": "pickup"}`) or running `ateam state pickup` in your checkout. When you work in a claimed worktree, add `"dir": "<worktree root>"` to the MCP call, since the server runs where the client started. Either one inspects:
 
 - Current branch, `HEAD` SHA, dirty status, upstream divergence, and `git worktree list`
 - Active GitHub/Gitea issues (`type:epic`, `status:needs-decision`, `status:blocked`, `class:flake`) and draft PR claims (`claude/*`, `codex/*`, `gemini/*`, `agy/*`)
