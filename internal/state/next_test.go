@@ -667,6 +667,14 @@ func TestDependsOnQualified(t *testing.T) {
 		{"Depends on: semengine 956", nil, false},
 		{"Depends on: https://github.com/o/r/pull/9", nil, false},
 		{"This depends on: other/repo#9 in prose", nil, false},
+		// #790 R1: a fragment, slash or query ends neither the entry nor the list; a file URL names no issue.
+		{"Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5", []int{5}, true},
+		{"Depends on: https://github.com/o/r/issues/9/, #5", []int{5}, true},
+		{"Depends on: https://github.com/o/r/issues/9?q=1, #5", []int{5}, true},
+		{"Depends on: https://github.com/o/r/blob/main/issues/9.md", nil, false},
+		{"Depends on: https://github.com/o/r/blob/main/issues/9.md, #5", []int{5}, false},
+		{"Depends on: other/repo#9x, #5", []int{5}, false},
+		{"Depends on: #5, other/repo#9).", []int{5}, true},
 	} {
 		got, q := parseDependsOn(tc.text)
 		if !reflect.DeepEqual(got, tc.want) || q != tc.qualified {
@@ -689,6 +697,30 @@ func TestQualifiedDependsOnAtSync(t *testing.T) {
 		CommentBodies: []string{"Depends on: https://github.com/C360Studio/semengine/issues/956"}}, false, "github")
 	if !fromComment.DependsOnElsewhere || !reflect.DeepEqual(fromComment.DependsOn, []int{4}) {
 		t.Errorf("comment: elsewhere %v, depends %v; want true, [4]", fromComment.DependsOnElsewhere, fromComment.DependsOn)
+	}
+	// #790 R1: the bare #5 after a URL entry still schedules: #1 waits on open #5, so next names #5.
+	for _, body := range []string{
+		"Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5",
+		"Depends on: https://github.com/o/r/issues/9/, #5",
+		"Depends on: https://github.com/o/r/issues/9?q=1, #5",
+	} {
+		c := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: body}, false, "github")
+		c.Forge, c.Milestone, c.MilestoneDescription = "github", "A", "Order: #1 -> #5"
+		if got := computeNext([]BoardCard{c, issue(5, "A", "Order: #1 -> #5")}, "github"); got.Number != 5 {
+			t.Errorf("%q: next = #%d (%s); want #5", body, got.Number, got.None)
+		}
+	}
+	gitea := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "open",
+		CommentBodies: []string{"Depends on: https://gitea.example.test/o/r/issues/9#issuecomment-4, #5"}}, false, "gitea")
+	if !gitea.DependsOnElsewhere || !reflect.DeepEqual(gitea.DependsOn, []int{5}) {
+		t.Errorf("gitea comment: elsewhere %v, depends %v; want true, [5]", gitea.DependsOnElsewhere, gitea.DependsOn)
+	}
+	// #790 R1: a file URL is no blocker, so a blocked issue naming only one still gets Q2.
+	file := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: https://github.com/o/r/blob/main/issues/9.md"}, false, "github")
+	file.Forge, file.Milestone, file.MilestoneDescription, file.Labels = "github", "A", "Order: #1", []string{"status:blocked"}
+	calm := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", OpenIssues: 1}}}
+	if got := computeQueue([]BoardCard{file}, "github", calm, 15).Findings; len(got) != 1 || got[0].Rule != "Q2" {
+		t.Errorf("file URL blocker findings = %+v; want one Q2", got)
 	}
 	own := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/ateam#5"}, false, "github")
 	own.Forge, own.Milestone, own.MilestoneDescription = "github", "A", "Order: #1 -> #5"

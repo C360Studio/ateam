@@ -17,3 +17,7 @@
 
 - [x] 3.1 `task verify`, `ateam doctor --check` green; evidence in the PR. Done: green at f081022 (task verify exit 0, ateam doctor --check exit 0); evidence in PR #790.
 - [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+
+## 4. Review round 1 (REQUEST CHANGES at 3d84e97, PR #790 comment 7627898641)
+
+- [x] 4.1 R1: a URL or `<owner>/<repo>#n` entry runs to the next comma or space, and only an issue endpoint (`urlEndpoint` with `issueEndpointRE`) or an exact `<owner>/<repo>#n` sets `qualified`; trailing sentence punctuation is trimmed (premise `internal/state/next.go:61-62` at 3d84e97). Accept: parser rows for fragment, slash and query before `#5`, a file URL alone and before `#5`, `other/repo#9x, #5`, `#5, other/repo#9).`; scheduling with #5 open names #5 for the three URL forms; the file URL keeps Q2; a Gitea comment keeps `#5`. Done: the reviewed `next.go` as a mutant (`want #5`), an always-qualified mutant (`want one Q2`, `other/repo#9x`): all `detection`.
