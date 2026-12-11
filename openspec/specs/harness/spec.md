@@ -1655,6 +1655,22 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 - **WHEN** milestone A has open issues and no readable `Order:` line, and milestone B's description reads `After: A` and `Order: #3`
 - **THEN** `ateam state next` names nothing, with the reason `milestone has no order` and milestone A
 
+#### Scenario: A quoted older order does not win
+
+- **WHEN** a milestone's description reads `> Order: #1 -> #2` on one line and `Order: #2 -> #1` on a later line
+- **THEN** `ateam state next` reads the order as #2, then #1
+
+#### Scenario: An order quoted inside prose does not win
+
+- **WHEN** a milestone's description starts with the line `Order: #3 -> #4 -> #5` and a later paragraph quotes `"Create it, Order: #3 -> #4, After: A."`
+- **THEN** `ateam state next` reads the order as #3, #4, #5
+
+#### Scenario: Two different orders are refused
+
+- **WHEN** a milestone's description has two lines starting with `Order:`, one reading `#1 -> #2` and one `#2 -> #1`
+- **THEN** the milestone is listed under `no order:` and none of its issues is named next
+- **AND WHEN** both lines read `Order: #1 -> #2`, the order is #1, then #2
+
 ### Requirement: Queue health checks
 
 `ateam state queue-check` SHALL list, from the forge cache, each `status:blocked` issue whose `Depends on:` issues are all closed or that has none, each `status:needs-decision` issue with a recorded decision, each unplaced open issue, each milestone over `queue.max_milestone_issues` open issues, each open milestone with none, and each `After:` line naming no milestone at all. The pickup line SHALL show `queue=<n>`, or `queue=unavailable` without the data. No command SHALL fail on a finding.
@@ -1704,6 +1720,12 @@ When a repository declares `design_paths` globs, `ateam state spec-check` SHALL 
 - **WHEN** an open issue carries `status:blocked` and its line reads `Depends on: o/r#9x, #5` or `Depends on: #4, o/r#9.txt, #5`
 - **THEN** the `<owner>/<repo>#n` entry ends at its digits, as `#5x` names #5, so the issue names a blocker in another repository and `ateam state queue-check` does not report it as naming no blocker
 - **AND** the list ends at the text after those digits, so `#5` is not read and `ateam state next` does not wait on it, while `#4` before it is read
+
+#### Scenario: Conflicting Order and After lines are findings
+
+- **WHEN** open milestone B's description has the lines `Order: #1 -> #2` and `Order: #2 -> #1`, and open milestone C's has `After: A` followed by `After: line moved to A by claude`
+- **THEN** `ateam state queue-check` reports B quoting both orders and C quoting both titles, counts both in `queue=`, and exits 0
+- **AND** `ateam state next` still reads C as after A
 
 ### Requirement: Session start takes the writer lease from the lease itself
 

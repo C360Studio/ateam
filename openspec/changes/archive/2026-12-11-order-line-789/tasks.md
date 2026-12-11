@@ -24,4 +24,4 @@
 
 ## 5. Close
 
-- [ ] 5.1 After the approving review record, archive this change in a document-only commit.
+- [x] 5.1 After the approving review record (codex (gpt-6.2-astra, medium), APPROVE at df4d992, PR #792 comment 7632434807), archive this change in a document-only commit.
