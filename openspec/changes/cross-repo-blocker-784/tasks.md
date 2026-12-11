@@ -6,11 +6,12 @@
 
 ## 2. Fix
 
-- [ ] 2.1 Qualified `Depends on:` (premise `internal/state/next.go:59` `dependsLineRE` accepts only `#n`; `:99-111` `parseDependsOn`). Read `#n`, `<owner>/<repo>#n` and `http(s)://…/issues/<n>` in one comma list; a name or URL whose repository is the issue's own (from its URL, `urlEndpoint` as `parseClaims` does at `:115-140`) yields `#n`. Accept: table test with literals for each form, mixed lists, own repository by name and URL, other host, and prose after a valid list.
-- [ ] 2.2 Card field `DependsOnElsewhere []string` (`depends_on_elsewhere`) set at `internal/state/forge.go:838`, declared beside `DependsOn` (`internal/state/state.go:600`). Accept: a sync-mapping test with an issue body carrying both forms.
-- [ ] 2.3 Q1/Q2 (premise `internal/state/queuecheck.go:247-252`): Q2 only when both lists are empty, message `no Depends on: #n or <owner>/<repo>#n line`; Q1 skipped when `DependsOnElsewhere` is non-empty. Accept: `computeQueue` cases for the #784 reproduction, URL form, own repository closed (Q1), mixed with local closed (no finding).
-- [ ] 2.4 Spec delta *Queue health checks*; `docs/daily-use.md:22`, `.agents/skills/prepare/SKILL.md:27` name the qualified form. Accept: `task spec:check`, `task test:spec`, `ateam doctor --check` (skill parity).
-- [ ] 2.5 Mutation evidence (protocol § 3): drop the qualified alternative; drop the Q1 skip; treat an own-repository name as elsewhere. Accept: outcomes in the PR.
+- [ ] 2.1 Qualified `Depends on:` entries (premise `internal/state/next.go:59` `dependsLineRE` accepts only `#n`; `:99-111` `parseDependsOn`). The comma list also takes `<owner>/<repo>#n` and `http(s)://…/issues/<n>`; bare `#n` are returned as today, and a qualified entry contributes no number, only a `qualified` flag. Accept: table test with literals for each form alone, mixed lists in both orders, a qualified name of this repository yielding no number, and a line with no valid list.
+- [ ] 2.2 Card boolean `DependsOnElsewhere bool` (`depends_on_elsewhere`) set at `internal/state/forge.go:838`, declared beside `DependsOn` (`internal/state/state.go:600`). Accept: a sync-mapping test with the qualified form in a body and in a comment.
+- [ ] 2.3 Q1/Q2 (premise `internal/state/queuecheck.go:244-252`): the unread case first, unchanged; Q2 only when `DependsOn` is empty and the boolean unset, message `no Depends on: #n or <owner>/<repo>#n line`; Q1 skipped while the boolean is set. Accept: `computeQueue` cases for the #784 reproduction, the URL form, both mixed orders with #5 closed (no finding), `#5` alone closed (Q1).
+- [ ] 2.4 `next` unchanged (premise `internal/state/next.go:281`). Accept: `computeNext` case with an unlabelled ordered issue carrying `Depends on: C360Studio/ateam#5`, #5 open, names that issue.
+- [ ] 2.5 Spec delta *Queue health checks*; `docs/daily-use.md:22`, `.agents/skills/prepare/SKILL.md:27` name the qualified form. Accept: `task spec:check`, `task test:spec`, `ateam doctor --check` (skill parity).
+- [ ] 2.6 Mutation evidence (protocol § 3): drop the qualified alternative; drop the Q1 skip; let a qualified entry's number into `DependsOn`. Accept: outcomes in the PR.
 
 ## 3. Close
 

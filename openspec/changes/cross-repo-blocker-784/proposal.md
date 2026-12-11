@@ -3,16 +3,13 @@ Approved-by:
 
 ## Track
 
-`quick`: one existing Requirement in the `harness` capability gains a sentence and a scenario; no Requirement is added, no other capability changes, nothing exported outside `internal/state` changes, and no gate file is touched.
+`quick`: one existing Requirement in the `harness` capability gains a scenario; no Requirement is added, no other capability changes, nothing exported outside `internal/state` changes, and no gate file is touched.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **Two qualified forms count as a blocker** (recommended (a)). `Depends on: <owner>/<repo>#n` and the issue's full URL (`https://<host>/<owner>/<repo>/issues/<n>`), alone or mixed with `#n` in one comma list, stop the "names no readable blocker" finding on a `status:blocked` issue. (b) Also accept free text such as `Depends on: semengine 956`; ateam could not tell a blocker from a sentence.
-- **A qualified name for this same repository is read as `#n`** (recommended (a)). `Depends on: C360Studio/ateam#5` written in ateam is treated exactly like `Depends on: #5`: `next` waits on it and queue-check reports it once it closes, as `Closes` already reads such names (#623). (b) Treat every qualified name as another repository, so a copy-pasted own-repository line is never checked.
-- **ateam never reads the other repository** (recommended (a), the owner's 2026-12-11 narrowing). An issue naming another repository's issue is not reported as blocked on a closed dependency, even when its local `Depends on:` issues have all closed, because that issue's state is unknown; you remove `status:blocked` by hand when the upstream fix ships. Checking the upstream state stays with #785 (Under consideration). (b) Report it once its local issues close, ignoring the other repository.
-- **`next` is unchanged for other repositories** (recommended (a)). A `status:blocked` issue is already skipped; an issue without the label that names only another repository's issue is still handed out, since ateam cannot see when that issue closes. (b) Hold back any issue naming another repository's open-or-unknown issue, so it can never be handed out until the line is removed.
+- **A blocker in another repository counts, and is never checked** (recommended (a), the judge's 2026-12-11 scope on PR #790). A `status:blocked` issue whose `Depends on:` line names `<owner>/<repo>#n` or an issue's full URL, alone or in a comma list with `#n` in either order, no longer shows "names no readable blocker". While that issue's state is unknown, queue-check never says every blocker is closed, even after the local `#n` issues close: you remove `status:blocked` by hand when the upstream fix ships. A qualified name is never scheduled: `next` waits only on bare `#n`, exactly as today, even when the name is this same repository. Reading the other repository's state and flagging a stale label stay with #785 (Under consideration). (b) Report the issue as blocked on closed issues once its local `#n` issues close, ignoring the qualified blocker.
 
 ## Why
 
@@ -20,19 +17,19 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## What Changes
 
-1. `internal/state/next.go`: the `Depends on:` line reads `#n`, `<owner>/<repo>#n` and issue URLs; a name or URL of the issue's own repository yields `#n`, any other is kept as a reference to another repository.
-2. `internal/state/forge.go`, `internal/state/state.go`: the card keeps those references (`depends_on_elsewhere`) beside `depends_on`.
-3. `internal/state/queuecheck.go`: Q2 passes with either; Q1 skips an issue with any reference elsewhere; the Q2 message names both forms.
+1. `internal/state/next.go`: the `Depends on:` line also accepts `<owner>/<repo>#n` and issue URLs in its comma list; bare `#n` are returned as today, and a qualified entry adds no number but reports that a qualified blocker is present.
+2. `internal/state/forge.go`, `internal/state/state.go`: the card caches one boolean, `depends_on_elsewhere`, beside `depends_on`.
+3. `internal/state/queuecheck.go`: Q2 passes with the boolean; Q1 is skipped while it is set; the unread-comments finding is unchanged; the Q2 message names both forms.
 4. `openspec/specs/harness/spec.md` *Queue health checks*; `docs/daily-use.md` and `.agents/skills/prepare/SKILL.md` name the qualified form.
 5. Tests in `internal/state` with literal expectations.
 
 ## Scope & Non-Goals
 
 - **In-bounds:** the files above and this change.
-- **Non-goals:** reading another repository's issue state or flagging a stale label (#785); free-text dependencies (decision (b)); changing `next` for other repositories (decision (b)); the board UI.
+- **Non-goals:** reading another repository's issue state or flagging a stale label (#785); scheduling on a qualified name; comparing a qualified name with this repository; the board UI.
 
 ## Definition of Done
 
-- The #784 reproduction (`status:blocked`, `Depends on: C360Studio/semengine#956`) gives no Q2 finding, and the URL form likewise; `Depends on: <own repo>#5` with #5 closed gives Q1; `#5, other/repo#9` with #5 closed gives no finding.
+- The #784 reproduction (`status:blocked`, `Depends on: C360Studio/semengine#956`) and its URL form give no Q2 finding; `#5, other/repo#9` and `other/repo#9, #5` with #5 closed give no Q1; `Depends on: #5` alone with #5 closed still gives Q1; an unlabelled issue with `Depends on: C360Studio/ateam#5`, #5 open, is still named by `next`.
 - Mutation checks: dropping the qualified match, and dropping the Q1 skip, are each a `detection`.
 - `task verify` and `ateam doctor --check` green.
