@@ -1867,6 +1867,14 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 - **AND** `.agents/skills/coordinate/SKILL.md` counts those rulings before starting a judge and lets one more round allow exactly one judge
 - **AND** `.agents/contracts/architect.md` starts a round-limit read after that limit as after a third rejected review, reading the rulings
 
+#### Scenario: Init ships the third-rejection judge rules
+
+- **WHEN** `ateam init` runs in an empty directory
+- **THEN** `.agents/contracts/coordinator.md` starts the judge for a third `Verdict: REQUEST CHANGES` on a provider different from both the implementer and the reviewer when the host offers one, otherwise on a model different from both, and otherwise stops for the owner
+- **AND** it stops a fourth or later `Verdict: REQUEST CHANGES` on one pull request for the owner, never a judge, hold-my-beer included
+- **AND** `.agents/contracts/judge.md` asks at a third `Verdict: REQUEST CHANGES` whether the mechanism the rounds argued needs to exist, and a ruling ordering an outside design read includes `review-rounds-continue: 3`
+- **AND** `.agents/skills/coordinate/SKILL.md` requests the round after a judge's ruling with the `--reviewer-session` line while that session is live, and after an outside design read only once the revised proposal is approved
+
 ### Requirement: Doctor checks the verify target
 `ateam doctor` SHALL add a violation when the repository root has no `Taskfile.yml`, or has one whose task list, as `ateam task` discovers it, names no `verify` task, because the shipped skills and protocol run `task verify` by name.
 
