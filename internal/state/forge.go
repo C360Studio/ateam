@@ -849,7 +849,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		claims = parseClaims(it.Body, u)
 	} else if open {
 		bodies, _ := parseIssueComments(it.Comments)
-		dependsOn, dependsElsewhere = parseDependsOn(u, append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
+		dependsOn, dependsElsewhere = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
 		rulings = judgeRulings(append(issueCommentList(it.Comments), it.IssueComments...))
 	}
 	prefix := "GH"

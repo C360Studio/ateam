@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -300,10 +301,10 @@ func TestNextParsers(t *testing.T) {
 	if got := parseAfter("Some prose.\nAfter: v0.4.6 Queue health and coordinator\nOrder: #1"); got != "v0.4.6 Queue health and coordinator" {
 		t.Errorf("After: = %q", got)
 	}
-	if got, _ := parseDependsOn("", "body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
+	if got, _ := parseDependsOn("body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
 		t.Errorf("Depends on: = %v, want [418 5 6]", got)
 	}
-	if got, _ := parseDependsOn("", "This depends on: #3 in prose"); got != nil {
+	if got, _ := parseDependsOn("This depends on: #3 in prose"); got != nil {
 		t.Errorf("mid-line prose read as Depends on: %v", got)
 	}
 	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5", ""); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
@@ -348,7 +349,7 @@ func TestLabelLeniencyIsShared(t *testing.T) {
 	for _, emph := range []string{"", "**", "_", "__"} {
 		order, ok := parseOrder(emph + "Order:" + emph + " #1 -> #2")
 		after := parseAfter(emph + "After:" + emph + " v1 Title")
-		depends, _ := parseDependsOn("", emph+"Depends on:"+emph+" #5, #6")
+		depends, _ := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
 		if !ok || !reflect.DeepEqual(order, []int{1, 2}) || after != "v1 Title" || !reflect.DeepEqual(depends, []int{5, 6}) {
 			t.Errorf("emphasis %q: Order %v %v, After %q, Depends on %v", emph, order, ok, after, depends)
 		}
@@ -646,8 +647,9 @@ func TestSubpathClaimSkipsIssue(t *testing.T) {
 	}
 }
 
-// TestDependsOnQualified: each want is written by hand from the #784 ruling: #n entries are numbers, any
-// <owner>/<repo>#n or issue-URL entry sets qualified and adds no number, own repository included, in either order.
+// TestDependsOnQualified: each want is written by hand from the approved design D1 (a): #n entries are numbers, an
+// exact <owner>/<repo>#n entry sets qualified and adds no number, own repository included, in either order; a pasted
+// link is no entry, so the list ends before it, as before #784.
 //
 // spec: harness / Queue health checks
 func TestDependsOnQualified(t *testing.T) {
@@ -657,157 +659,124 @@ func TestDependsOnQualified(t *testing.T) {
 		qualified bool
 	}{
 		{"Depends on: C360Studio/semengine#956", nil, true},
-		{"Depends on: https://github.com/C360Studio/semengine/issues/956", nil, true},
-		{"Depends on: http://gitea.example.test/sub/o/r/issues/3.", nil, true},
 		{"Depends on: #5, other/repo#9", []int{5}, true},
 		{"Depends on: other/repo#9, #5", []int{5}, true},
-		{"**Depends on:** #5, https://github.com/o/r/issues/9, #6", []int{5, 6}, true},
+		{"**Depends on:** #5, a.b/c-d#9, #6", []int{5, 6}, true},
 		{"Depends on: C360Studio/ateam#5", nil, true},
+		{"Depends on: #5, other/repo#9).", []int{5}, true},
+		{"Depends on: other/repo#9x, #5", []int{5}, false},
 		{"Depends on: #5", []int{5}, false},
 		{"Depends on: semengine 956", nil, false},
-		{"Depends on: https://github.com/o/r/pull/9", nil, false},
 		{"This depends on: other/repo#9 in prose", nil, false},
-		// #790 R1: a fragment, slash or query ends neither the entry nor the list; a file URL names no issue.
-		{"Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5", []int{5}, true},
-		{"Depends on: https://github.com/o/r/issues/9/, #5", []int{5}, true},
-		{"Depends on: https://github.com/o/r/issues/9?q=1, #5", []int{5}, true},
-		{"Depends on: https://github.com/o/r/blob/main/issues/9.md", nil, false},
-		{"Depends on: https://github.com/o/r/blob/main/issues/9.md, #5", []int{5}, false},
-		{"Depends on: other/repo#9x, #5", []int{5}, false},
-		{"Depends on: #5, other/repo#9).", []int{5}, true},
-		// #790 R3: a signed number is not an issue number; a route word used as a name still is.
-		{"Depends on: https://github.com/o/r/issues/-9, #5", []int{5}, false},
-		{"Depends on: https://github.com/team/src/issues/9, #5", []int{5}, true},
-		// #790 R2: a numeric file path and a path with no repository are not issues.
+		// D1 (a): a link is not read; the list ends before it, so a #n after it is not read either, as on base.
+		{"Depends on: https://github.com/C360Studio/semengine/issues/956", nil, false},
+		{"Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5", nil, false},
+		{"Depends on: #5, https://github.com/o/r/issues/9, #6", []int{5}, false},
 		{"Depends on: https://github.com/o/r/blob/main/issues/9", nil, false},
-		{"Depends on: https://github.com/o/issues/9", nil, false},
-		{"Depends on: https://github.com/o/r/blob/main/issues/9, #5", []int{5}, false},
 	} {
-		got, q := parseDependsOn("", tc.text)
+		got, q := parseDependsOn(tc.text)
 		if !reflect.DeepEqual(got, tc.want) || q != tc.qualified {
 			t.Errorf("parseDependsOn(%q) = %v, %v; want %v, %v", tc.text, got, q, tc.want, tc.qualified)
 		}
 	}
 }
 
-// TestIsIssueURL: each want is decided by hand from the URL's shape on its forge (#790 R2, R3): GitHub issues are
-// exactly /<owner>/<repo>/issues/<n>; on the issue's own forge host the mount comes from its own URL and the path
-// must match exactly; on another host a route word marks a file view only after an owner and repository. The
-// number is ASCII digits only.
-//
-// spec: harness / Queue health checks
-func TestIsIssueURL(t *testing.T) {
-	const ownSub = "https://gitea.example.test/sub/me/mine/issues/1"
-	for _, tc := range []struct {
-		url, own string
-		want     bool
-	}{
-		{"https://github.com/o/r/issues/9", "", true},
-		{"https://GitHub.com/o/r/issues/9/", "", true},
-		{"https://github.com/o/r/issues/9?q=1#issuecomment-2", "", true},
-		{"http://www.github.com/o/r/issues/9", "", true},
-		{"https://github.com/team/src/issues/9", "", true},
-		{"https://github.com/tree/r/issues/9", "", true},
-		{"https://github.com/o/raw/issues/9", "", true},
-		{"https://github.com/wiki/issues/issues/9", "", true},
-		{"https://github.com/o/r/issues/007", "", true},
-		{"https://gitea.example.test/o/r/issues/3", "", true},
-		{"https://gitea.example.test/o/raw/issues/9", "", true},
-		{"https://gitea.example.test/tree/r/issues/9", "", true},
-		{"https://gitea.example.test/wiki/o/r/issues/3", "", true},
-		{"https://gitea.example.test/sub/o/r/issues/3", "", true},
-		{"https://ghe.example.test/deep/sub/o/r/issues/3/#c", "", true},
-		{"https://gitea.example.test/sub/o/raw/issues/9", ownSub, true},
-		{"https://gitea.example.test/sub/src/tree/issues/9", ownSub, true},
-		{"https://GITEA.example.test/Sub/o/r/issues/9", ownSub, true},
-		{"https://gitea.example.test/wiki/o/r/issues/3", "https://gitea.example.test/wiki/me/mine/issues/1", true},
-		{"https://gitea.example.test/o/raw/issues/9", "https://gitea.example.test/me/mine/issues/1", true},
-		{"https://gitea.example.test/o/r/issues/9", "not a url \x7f", true},
-		{"https://github.com/o/r/issues/-9", "", false},
-		{"https://github.com/o/r/issues/+9", "", false},
-		{"https://gitea.example.test/o/r/issues/+9", "", false},
-		{"https://gitea.example.test/sub/o/r/issues/-9", ownSub, false},
-		{"https://github.com/o/r/issues/9a", "", false},
-		{"https://github.com/o/r/issues/٩", "", false},
-		{"https://github.com/o/r/blob/main/issues/9", "", false},
-		{"https://github.com/o/issues/9", "", false},
-		{"https://github.com/sub/o/r/issues/9", "", false},
-		{"https://github.com/o/r/tree/main/issues/9", "", false},
-		{"https://github.com/o/r/blob/main/issues/9.md", "", false},
-		{"https://github.com/o/r/pull/9", "", false},
-		{"https://github.com/o/r/issues/new", "", false},
-		{"https://github.com/o/r/issues", "", false},
-		{"https://gitea.example.test/o/r/src/branch/main/issues/9", "", false},
-		{"https://gitea.example.test/o/r/raw/branch/main/issues/9", "", false},
-		{"https://gitea.example.test/o/r/media/branch/main/issues/9", "", false},
-		{"https://gitea.example.test/o/r/src/commit/abc/issues/9", "", false},
-		{"https://gitea.example.test/o/r/blame/branch/main/issues/9", "", false},
-		{"https://gitea.example.test/o/r/issues/issues/9", "", false},
-		{"https://gitea.example.test/sub/o/r/src/branch/main/issues/9", ownSub, false},
-		{"https://gitea.example.test/o/r/issues/9", ownSub, false},
-		{"https://gitea.example.test/other/o/r/issues/9", ownSub, false},
-		{"https://gitea.example.test/o/r/pulls/9", "", false},
-		{"https://gitlab.example.test/g/p/-/blob/main/issues/9", "", false},
-		{"https://gitea.example.test//r/issues/9", "", false},
-		{"https://gitea.example.test/r/issues/9", "", false},
-		{"ftp://github.com/o/r/issues/9", "", false},
-		{"https:///o/r/issues/9", "", false},
-	} {
-		if got := isIssueURL(tc.url, tc.own); got != tc.want {
-			t.Errorf("isIssueURL(%q, %q) = %v; want %v", tc.url, tc.own, got, tc.want)
+// baseDependsLineRE is the Depends on: pattern before #784 (9a54a5c internal/state/next.go:60), kept as the
+// reference model for the laws in FuzzDependsOnBase (design D1 (a)).
+var baseDependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
+
+// anyQualifiedRE finds an <owner>/<repo>#n anywhere in a text, the precondition of law L1.
+var anyQualifiedRE = regexp.MustCompile(`[\w.-]+/[\w.-]+#\d+`)
+
+func baseDependsOn(text string) []int {
+	var out []int
+	for _, m := range baseDependsLineRE.FindAllStringSubmatch(text, -1) {
+		for _, n := range issueRefs(m[1]) {
+			if !slices.Contains(out, n) {
+				out = append(out, n)
+			}
 		}
 	}
+	return out
 }
 
-// TestIssueURLQueueOutcomes: a status:blocked issue naming only the URL gets Q2 exactly when the URL is not an issue
-// page, and a URL clears Q2 exactly as its <owner>/<repo>#n shorthand does (#790 R3 ruling, comment 7628587020).
+// dependsOnBaseSeeds holds every link of review rounds 1-4 and the round-limit read's probe list, each alone and
+// before #5, with shorthand and plain lines on both sides of L1's precondition.
+var dependsOnBaseSeeds = func() []string {
+	links := []string{
+		"https://github.com/C360Studio/semengine/issues/956",
+		"https://github.com/o/r/issues/9#issuecomment-123",
+		"https://github.com/o/r/issues/9/",
+		"https://github.com/o/r/issues/9?q=1",
+		"https://github.com/o/r/blob/main/issues/9.md",
+		"https://github.com/o/r/blob/main/issues/9",
+		"https://github.com/o/issues/9",
+		"https://github.com/team/src/issues/9",
+		"https://github.com/o/r/issues/-9",
+		"https://github.com/o/r/issues/+9",
+		"https://forge.example/sub/team/raw/issues/9",
+		"https://github.com:443/sub/o/r/issues/9",
+		"https://raw.githubusercontent.com/o/r/main/issues/9",
+		"https://example.com/blog/2026/issues/9",
+		"https://api.github.com/repos/o/r/issues/9",
+		"https://github.com./sub/o/r/issues/9",
+		"https://gitea.example.test:443/o/r/x/y/issues/9",
+	}
+	seeds := []string{"Depends on: #5", "Depends on: #5, #6", "- **Depends on:** #1, #2", "Depends on: o/r#9, #5",
+		"Depends on: #5, o/r#9", "Depends on: o/r#9x, #5", "Depends on: #5\nDepends on: o/r#7, #8", "no line here"}
+	for _, l := range links {
+		seeds = append(seeds, "Depends on: "+l, "Depends on: "+l+", #5", "Depends on: #5, "+l)
+	}
+	return seeds
+}()
+
+// FuzzDependsOnBase holds parseDependsOn to the pattern before #784 (design D1 (a)): L1, a text with no
+// <owner>/<repo>#n gives exactly base's numbers; L2, any text gives every number base gives.
 //
 // spec: harness / Queue health checks
-func TestIssueURLQueueOutcomes(t *testing.T) {
-	calm := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", OpenIssues: 1}}}
-	findings := func(forge, own, body string) []QueueFinding {
-		c := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", HTMLURL: own, Body: body}, false, forge)
-		c.Milestone, c.MilestoneDescription, c.Labels = "A", "Order: #1", []string{"status:blocked"}
-		return computeQueue([]BoardCard{c}, forge, calm, 15).Findings
+func FuzzDependsOnBase(f *testing.F) {
+	for _, s := range dependsOnBaseSeeds {
+		f.Add(s)
 	}
-	const ghOwn = "https://github.com/me/mine/issues/1"
-	const gtOwn = "https://gitea.example.test/me/mine/issues/1"
-	for _, tc := range []struct {
-		forge, own, url, shorthand string
-	}{
-		{"github", ghOwn, "https://github.com/team/src/issues/9", "team/src#9"},
-		{"github", ghOwn, "https://github.com/tree/r/issues/9", "tree/r#9"},
-		{"gitea", gtOwn, "https://github.com/team/src/issues/9", "team/src#9"},
-		{"gitea", gtOwn, "https://gitea.example.test/o/raw/issues/9", "o/raw#9"},
-		{"gitea", "https://gitea.example.test/wiki/me/mine/issues/1", "https://gitea.example.test/wiki/o/r/issues/3", "o/r#3"},
-		{"gitea", gtOwn, "https://other.example.test/wiki/o/r/issues/3", "o/r#3"},
-		{"github", ghOwn, "https://upstream.example.test/o/raw/issues/9", "o/raw#9"},
-	} {
-		if got := findings(tc.forge, tc.own, "Depends on: "+tc.shorthand); len(got) != 0 {
-			t.Errorf("shorthand %s: findings = %+v; want none", tc.shorthand, got)
+	f.Fuzz(func(t *testing.T, text string) {
+		base := baseDependsOn(text)
+		got, _ := parseDependsOn(text)
+		for _, n := range base {
+			if !slices.Contains(got, n) {
+				t.Fatalf("L2: parseDependsOn(%q) = %v lost #%d of base %v", text, got, n, base)
+			}
 		}
-		if got := findings(tc.forge, tc.own, "Depends on: "+tc.url); len(got) != 0 {
-			t.Errorf("%s: findings = %+v; want none, as its shorthand %s", tc.url, got, tc.shorthand)
+		if !anyQualifiedRE.MatchString(text) && !reflect.DeepEqual(got, base) {
+			t.Fatalf("L1: parseDependsOn(%q) = %v; base %v", text, got, base)
+		}
+	})
+}
+
+// TestDependsOnBaseSeedsReachBothLaws: the seeds activate each law with a number to compare, so neither holds only
+// vacuously: a seed with no <owner>/<repo>#n and a base number (L1), and one with both (L2 beside a qualified entry).
+//
+// spec: harness / Queue health checks
+func TestDependsOnBaseSeedsReachBothLaws(t *testing.T) {
+	var l1, l2 bool
+	for _, s := range dependsOnBaseSeeds {
+		if len(baseDependsOn(s)) == 0 {
+			continue
+		}
+		if anyQualifiedRE.MatchString(s) {
+			l2 = true
+		} else {
+			l1 = true
 		}
 	}
-	for _, tc := range []struct{ forge, own, url string }{
-		{"github", ghOwn, "https://github.com/o/r/issues/-9"},
-		{"github", ghOwn, "https://github.com/o/r/issues/+9"},
-		{"gitea", gtOwn, "https://gitea.example.test/o/r/issues/+9"},
-		{"github", ghOwn, "https://github.com/o/r/blob/main/issues/9"},
-		{"github", ghOwn, "https://github.com/o/issues/9"},
-		{"gitea", gtOwn, "https://gitea.example.test/o/r/src/branch/main/issues/9"},
-		{"github", ghOwn, "https://upstream.example.test/o/r/src/branch/main/issues/9"},
-	} {
-		if got := findings(tc.forge, tc.own, "Depends on: "+tc.url); len(got) != 1 || got[0].Rule != "Q2" {
-			t.Errorf("%s: findings = %+v; want one Q2", tc.url, got)
-		}
+	if !l1 || !l2 {
+		t.Fatalf("seeds reach L1 %v, L2 beside a qualified entry %v; want both", l1, l2)
 	}
 }
 
 // TestQualifiedDependsOnAtSync: sync reads a qualified line from a body or a comment into DependsOnElsewhere and
-// keeps bare #n in DependsOn; a qualified name of this repository on an unlabelled issue leaves next's choice as it
-// was, naming the issue while #5 is open (#784 ruling).
+// keeps bare #n in DependsOn on both forges; a qualified name of this repository on an unlabelled issue leaves next's
+// choice as it was, naming the issue while #5 is open (#784 ruling); a pasted link keeps Q2 as before #784 and a
+// shorthand clears it (design D1 (a)).
 //
 // spec: harness / Queue health checks
 func TestQualifiedDependsOnAtSync(t *testing.T) {
@@ -816,39 +785,38 @@ func TestQualifiedDependsOnAtSync(t *testing.T) {
 		t.Errorf("body: elsewhere %v, depends %v; want true, []", fromBody.DependsOnElsewhere, fromBody.DependsOn)
 	}
 	fromComment := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: #4",
-		CommentBodies: []string{"Depends on: https://github.com/C360Studio/semengine/issues/956"}}, false, "github")
+		CommentBodies: []string{"Depends on: C360Studio/semengine#956"}}, false, "github")
 	if !fromComment.DependsOnElsewhere || !reflect.DeepEqual(fromComment.DependsOn, []int{4}) {
 		t.Errorf("comment: elsewhere %v, depends %v; want true, [4]", fromComment.DependsOnElsewhere, fromComment.DependsOn)
 	}
-	// #790 R1: the bare #5 after a URL entry still schedules: #1 waits on open #5, so next names #5.
-	for _, body := range []string{
-		"Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5",
-		"Depends on: https://github.com/o/r/issues/9/, #5",
-		"Depends on: https://github.com/o/r/issues/9?q=1, #5",
-	} {
-		c := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: body}, false, "github")
-		c.Forge, c.Milestone, c.MilestoneDescription = "github", "A", "Order: #1 -> #5"
-		if got := computeNext([]BoardCard{c, issue(5, "A", "Order: #1 -> #5")}, "github"); got.Number != 5 {
-			t.Errorf("%q: next = #%d (%s); want #5", body, got.Number, got.None)
-		}
-	}
 	gitea := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "open",
-		CommentBodies: []string{"Depends on: https://gitea.example.test/o/r/issues/9#issuecomment-4, #5"}}, false, "gitea")
+		CommentBodies: []string{"Depends on: o/r#9, #5"}}, false, "gitea")
 	if !gitea.DependsOnElsewhere || !reflect.DeepEqual(gitea.DependsOn, []int{5}) {
 		t.Errorf("gitea comment: elsewhere %v, depends %v; want true, [5]", gitea.DependsOnElsewhere, gitea.DependsOn)
 	}
-	// #790 R1, R2: a URL that is not an issue page is no blocker, so a blocked issue naming only one still gets Q2.
+	link := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN",
+		Body: "Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5"}, false, "github")
+	if link.DependsOnElsewhere || link.DependsOn != nil {
+		t.Errorf("link before #5: elsewhere %v, depends %v; want false, [] as before #784", link.DependsOnElsewhere, link.DependsOn)
+	}
 	calm := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", OpenIssues: 1}}}
-	for _, u := range []string{
-		"https://github.com/o/r/blob/main/issues/9.md",
-		"https://github.com/o/r/blob/main/issues/9",
-		"https://github.com/o/issues/9",
-		"https://gitea.example.test/o/r/src/branch/main/issues/9",
-	} {
-		file := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: " + u}, false, "github")
-		file.Forge, file.Milestone, file.MilestoneDescription, file.Labels = "github", "A", "Order: #1", []string{"status:blocked"}
-		if got := computeQueue([]BoardCard{file}, "github", calm, 15).Findings; len(got) != 1 || got[0].Rule != "Q2" {
-			t.Errorf("%s: findings = %+v; want one Q2", u, got)
+	findings := func(forge, body string) []QueueFinding {
+		c := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: body}, false, forge)
+		c.Milestone, c.MilestoneDescription, c.Labels = "A", "Order: #1", []string{"status:blocked"}
+		return computeQueue([]BoardCard{c}, forge, calm, 15).Findings
+	}
+	for _, forge := range []string{"github", "gitea"} {
+		for _, body := range []string{
+			"Depends on: https://github.com/C360Studio/semengine/issues/956",
+			"Depends on: https://gitea.example.test/o/r/issues/9",
+			"Depends on: https://github.com/o/r/blob/main/issues/9",
+		} {
+			if got := findings(forge, body); len(got) != 1 || got[0].Rule != "Q2" {
+				t.Errorf("%s %q: findings = %+v; want one Q2, as before #784", forge, body, got)
+			}
+		}
+		if got := findings(forge, "Depends on: C360Studio/semengine#956"); len(got) != 0 {
+			t.Errorf("%s shorthand: findings = %+v; want none", forge, got)
 		}
 	}
 	own := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/ateam#5"}, false, "github")

@@ -57,10 +57,11 @@ var (
 	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])order` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
 	// After: names a milestone title, which has spaces, so it must own its line.
 	afterLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
-	// A Depends on: entry is #n, <owner>/<repo>#n or an issue URL (#784); only #n is scheduled. A qualified or URL
-	// entry runs to the next comma or space, so a fragment, query or trailing slash cannot end the list before a
-	// following #n (#790 R1); parseDependsOn then decides whether it names an issue.
-	dependsEntry   = `(?:#\d+|[\w.-]+/[\w.-]+#\d+[^\s,]*|https?://[^\s,]+)`
+	// A Depends on: entry is #n or <owner>/<repo>#n (#784); only #n is scheduled. A qualified entry runs to the next
+	// comma or space, so trailing text cannot end the list before a following #n (#790 R1); parseDependsOn then
+	// decides whether it names an issue. A pasted link is no entry, as before #784, so its line still gets Q2
+	// (design D1 (a)).
+	dependsEntry   = `(?:#\d+|[\w.-]+/[\w.-]+#\d+[^\s,]*)`
 	qualifiedRefRE = regexp.MustCompile(`^[\w.-]+/[\w.-]+#\d+$`)
 	dependsLineRE  = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(` + dependsEntry + `(?:\s*,\s*` + dependsEntry + `)*)`)
 	// A claim names its issue as #n, <owner>/<repo>#n or the issue's URL (#623 D2).
@@ -102,18 +103,16 @@ func parseAfter(desc string) string {
 }
 
 // parseDependsOn returns the issues every Depends on: line across texts names as #n, and whether any line also names
-// an issue as <owner>/<repo>#n or by URL. A qualified entry adds no number, even when it names this repository: it
-// tells queue-check a blocker exists whose state ateam does not read, and never makes next wait (#784). ownURL is the
-// issue's own web URL, which gives its forge's host and mount path for isIssueURL.
-func parseDependsOn(ownURL string, texts ...string) (nums []int, qualified bool) {
+// an issue as <owner>/<repo>#n. A qualified entry adds no number, even when it names this repository: it tells
+// queue-check a blocker exists whose state ateam does not read, and never makes next wait (#784).
+func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 	for _, t := range texts {
 		for _, m := range dependsLineRE.FindAllStringSubmatch(t, -1) {
 			for _, e := range strings.Split(m[1], ",") {
 				e = strings.TrimSpace(e)
 				if !strings.HasPrefix(e, "#") {
 					// Sentence punctuation after the entry is not part of it: "Depends on: o/r#9." names o/r#9.
-					e = strings.TrimRight(e, ".;:!?)]")
-					if isIssueURL(e, ownURL) || qualifiedRefRE.MatchString(e) {
+					if qualifiedRefRE.MatchString(strings.TrimRight(e, ".;:!?)]")) {
 						qualified = true
 					}
 					continue
@@ -125,61 +124,6 @@ func parseDependsOn(ownURL string, texts ...string) (nums []int, qualified bool)
 		}
 	}
 	return nums, qualified
-}
-
-// repoRouteSegments are the path words GitHub and Gitea use right after <owner>/<repo> for files, commits and other
-// views, plus GitLab's "-" separator.
-var repoRouteSegments = map[string]bool{
-	"-": true, "blame": true, "blob": true, "commit": true, "commits": true, "compare": true, "edit": true,
-	"issues": true, "media": true, "pull": true, "pulls": true, "raw": true, "releases": true, "src": true,
-	"tree": true, "wiki": true,
-}
-
-// isIssueURL reports whether raw is an http(s) issue page, <root>/<owner>/<repo>/issues/<n> with n in decimal digits
-// and an optional trailing slash, query or fragment (#790 R1-R3). The root is empty on github.com and, on ownURL's
-// host, ownURL's mount path; there the path must match exactly, so any owner or repository name counts. On another
-// host the mount is unknown: a route word marks a file view such as <owner>/<repo>/src/branch/main/issues/9 only
-// where it could follow an owner and repository, at the third segment or later, so a mount like /wiki, an owner
-// named tree or a repository named raw still count.
-func isIssueURL(raw, ownURL string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return false
-	}
-	segs := pathSegments(u.Path)
-	n := len(segs)
-	if n < 4 || segs[n-2] != "issues" || !decimal(segs[n-1]) || slices.Contains(segs, "") {
-		return false
-	}
-	host := strings.ToLower(u.Host)
-	if host == "github.com" || host == "www.github.com" {
-		return n == 4
-	}
-	if own, err := url.Parse(ownURL); err == nil && strings.EqualFold(own.Host, u.Host) && len(pathSegments(own.Path)) >= 4 {
-		ownSegs := pathSegments(own.Path)
-		mount := ownSegs[:len(ownSegs)-4]
-		return n == len(mount)+4 && slices.EqualFunc(mount, segs[:len(mount)], strings.EqualFold)
-	}
-	for _, s := range segs[2 : n-2] {
-		if repoRouteSegments[strings.ToLower(s)] {
-			return false
-		}
-	}
-	return true
-}
-
-func pathSegments(p string) []string {
-	return strings.Split(strings.TrimPrefix(strings.TrimSuffix(p, "/"), "/"), "/")
-}
-
-// decimal reports whether s is one or more ASCII digits; strconv.Atoi would also take a sign (#790 R3).
-func decimal(s string) bool {
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return s != ""
 }
 
 // parseClaims returns the issues a PR body names with a closing keyword or Addresses. prURL is the PR's own web
