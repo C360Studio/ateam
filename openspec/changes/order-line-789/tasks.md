@@ -2,8 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md`. Done: owner "approved per your recommendations" (decisions 1(a), 2(a), 3(a)) at sha256:34a290549fe8, in the developer session.
 
 ## 2. Implementation
 
