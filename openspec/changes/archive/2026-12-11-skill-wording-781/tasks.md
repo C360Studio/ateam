@@ -18,4 +18,4 @@
 
 ## 4. Close
 
-- [ ] 4.1 Before the archive commit, record on #781 the baseline pin `v0.6.3` (`302cba7`) and its skill-file revisions. After the approving review record, archive this change in a document-only commit. The candidate pin (the v0.6.4 tag when it exists, else this pull request's merge commit) and its skill-file revisions are recorded on #781 after merge, outside this task list: neither exists at the archive step, and the archive commit must tick every task.
+- [x] 4.1 Done: baseline recorded on #781 (comment 7633657612); approving record codex (gpt-6.2-astra, medium), APPROVE at a814ecb (PR #794 comment 7634122367). Before the archive commit, record on #781 the baseline pin `v0.6.3` (`302cba7`) and its skill-file revisions. After the approving review record, archive this change in a document-only commit. The candidate pin (the v0.6.4 tag when it exists, else this pull request's merge commit) and its skill-file revisions are recorded on #781 after merge, outside this task list: neither exists at the archive step, and the archive commit must tick every task.
