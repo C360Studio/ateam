@@ -1,5 +1,6 @@
 # Proposal: sync-comment-budget-778
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, medium) sha256:9dc7368e1756
 
 ## Track
 
