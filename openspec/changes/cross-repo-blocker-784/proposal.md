@@ -1,5 +1,6 @@
 # Proposal: cross-repo-blocker-784
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, medium) sha256:8bd010681d1f
 
 ## Track
 
