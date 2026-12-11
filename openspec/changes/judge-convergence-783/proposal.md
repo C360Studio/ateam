@@ -13,8 +13,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **One judged continuation per pull request** (D2). A judge rules only at the third rejected review. A fourth or later rejection stops for you, even in hold-my-beer mode, with the same three options as today.
 - **The judge asks whether the disputed mechanism should exist** (D3). Like a proposal judge, it reads the rejected rounds together and can rule that the developer removes an over-built mechanism instead of patching it again.
 - **The same reviewer checks the fixes** (D4). The next round goes back to the reviewer that rejected it, reviewing only what changed since, instead of a new reviewer re-reading the whole change.
-- **An outside design read still counts as the one continuation** (open question 1). The judge's ruling still allows the next round; the coordinator waits for the revised proposal's approval before asking for it.
-- **ADR 0003 states the judge's and architect's provider rules** (open question 2), one clause each.
+- **An outside design read is the one continuation** (ruled, open question 1). The judge that orders the read also allows the next round in that ruling; the coordinator starts the read, waits for your approval of the revised proposal (or a judge's) and the developer's changes, then asks for the review. A fourth rejection comes to you.
+- **ADR 0003 states the judge's and architect's provider rules** (ruled, open question 2), one clause in each role's existing row.
 
 ## Why
 

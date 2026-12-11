@@ -43,5 +43,5 @@ A `Judged-by:` line in `proposal.md` SHALL count as approval only while `.agents
 - **WHEN** `ateam init` runs in an empty directory
 - **THEN** `.agents/contracts/coordinator.md` starts the judge for a third `Verdict: REQUEST CHANGES` on a provider different from both the implementer and the reviewer when the host offers one, otherwise on a model different from both, and otherwise stops for the owner
 - **AND** it stops a fourth or later `Verdict: REQUEST CHANGES` on one pull request for the owner, never a judge, hold-my-beer included
-- **AND** `.agents/contracts/judge.md` asks at a third `Verdict: REQUEST CHANGES` whether the mechanism the rounds argued needs to exist
-- **AND** `.agents/skills/coordinate/SKILL.md` requests the round after a judge's ruling with the `--reviewer-session` line while that session is live
+- **AND** `.agents/contracts/judge.md` asks at a third `Verdict: REQUEST CHANGES` whether the mechanism the rounds argued needs to exist, and a ruling ordering an outside design read includes `review-rounds-continue: 3`
+- **AND** `.agents/skills/coordinate/SKILL.md` requests the round after a judge's ruling with the `--reviewer-session` line while that session is live, and after an outside design read only once the revised proposal is approved
