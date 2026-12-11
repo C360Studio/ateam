@@ -41,11 +41,11 @@ Read [the shared protocol](../../protocol.md) and [the reviewer contract](../../
 
 ## 1. Find the Record
 
-Use the change the user named. The record is ` + "`openspec/changes/archive/<date>-<id>/review-implementation.md`" + ` with ` + "`approval.md`" + ` beside it. With no record or no approval, say so and stop; do not review in its place.
+Use the change the user named. The record is ` + "`openspec/changes/archive/<date>-<id>/review-implementation.md`" + ` with ` + "`approval.md`" + ` beside it. When the record or its approval is missing, say so and stop; do not review in its place.
 
 ## 2. Check It
 
-Run ` + "`ateam review compare --implementer <agent:model:effort>... --reviewer-record <path>`" + ` naming every implementing run, and report its output verbatim. Exit 0: the record is an approved PASS from a reviewer not weaker than every implementer. Exit 1: it lists the findings. End your conclusion with 1–2 lines naming what you skipped or did not check and any residual risk.
+Run ` + "`ateam review compare --implementer <agent:model:effort>... --reviewer-record <path>`" + ` naming every implementing run, and report its output verbatim. Exit 0 means the record is an approved PASS from a reviewer not weaker than every implementer. Exit 1 means the output lists the findings. End your conclusion with 1–2 lines naming what you skipped or did not check and any residual risk.
 `
 
 	reviewerRecordAIP = `## Record
