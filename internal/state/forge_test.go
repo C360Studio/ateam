@@ -536,23 +536,15 @@ func TestGiteaSyncStopsWhenServerIgnoresPage(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestGitHubCommentBudgetIsHalfTheParentDeadline(t *testing.T) {
+	// Each open PR's comments call keeps half the deadline, at most 5s (#778 changed only the open-issues call).
 	if got := ghCommentBudget(context.Background()); got != ghCommentTimeout {
 		t.Fatalf("budget with no deadline = %v, want ghCommentTimeout %v", got, ghCommentTimeout)
 	}
-	// The 3s pickup budget must leave the comments call about 1.5s: it takes about 0.8s on a real repository (#162).
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if got := ghCommentBudget(ctx); got < 1400*time.Millisecond || got > 1500*time.Millisecond {
 		t.Fatalf("budget under a 3s deadline = %v, want about 1.5s", got)
 	}
-	// Pickup and the UI sync each forge under 10s: the call gets about 5s, enough for a 78-issue repository's 2.6s
-	// call that the 2.5s cap before #507 cut off.
-	pickup, cancelPickup := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelPickup()
-	if got := ghCommentBudget(pickup); got < 4900*time.Millisecond || got > 5*time.Second {
-		t.Fatalf("budget under a 10s deadline = %v, want about 5s", got)
-	}
-	// A long deadline must not stretch a hung call: ateam state sync runs under 20s.
 	long, cancelLong := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancelLong()
 	if got := ghCommentBudget(long); got != 5*time.Second {
@@ -561,17 +553,38 @@ func TestGitHubCommentBudgetIsHalfTheParentDeadline(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
-func TestGitHubSyncReadsA3sCommentsCallUnderThePickupDeadline(t *testing.T) {
-	// semengine's open-issues-with-comments call takes about 2.6s (#507). One taking 3s under pickup's 10s deadline must
-	// be read with its Depends on: line, not dropped to the comment-free fallback that marks every issue unread. The
-	// real ghCommentTimeout is left in place: the 2.5s cap before #507 fails this test.
-	installForgeCLI(t, "gh", `case "$*" in
-*"issue list --state open"*comments*) sleep 3; printf '[{"number":2,"title":"two","state":"OPEN","body":"","comments":[{"body":"Depends on: #1"}]}]'; exit 0;;
+func TestGitHubIssueCommentBudgetIsTwoThirdsOfTheParentDeadline(t *testing.T) {
+	if got := ghIssueCommentBudget(context.Background()); got != 10*time.Second {
+		t.Fatalf("budget with no deadline = %v, want 10s", got)
+	}
+	// The best-effort refresh syncs each forge under 10s: 2/3 of 10s is 6.67s, enough for semengine's 5.9s call (#778).
+	refresh, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if got := ghIssueCommentBudget(refresh); got < 6500*time.Millisecond || got > 6667*time.Millisecond {
+		t.Fatalf("budget under a 10s deadline = %v, want about 6.67s", got)
+	}
+	// ateam state sync runs under 20s: 2/3 is 13.3s, capped at 10s so a hung call still falls back.
+	sync, cancelSync := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancelSync()
+	if got := ghIssueCommentBudget(sync); got != 10*time.Second {
+		t.Fatalf("budget under a 20s deadline = %v, want the 10s cap", got)
+	}
+}
+
+// ghSixSecondComments answers the open-issues-with-comments call after 6s, the slowest call measured on semengine
+// rounded up (#778), with a Depends on: line found only in a comment; the comment-free list lacks it.
+const ghSixSecondComments = `case "$*" in
+*"issue list --state open"*comments*) sleep 6; printf '[{"number":2,"title":"two","state":"OPEN","body":"","comments":[{"body":"Depends on: #1"}]}]'; exit 0;;
 *"issue list --state open"*) printf '[{"number":2,"title":"two","state":"OPEN","body":""}]'; exit 0;;
 esac
 printf '[]'
-`)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+`
+
+// spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
+func TestGitHubSyncReadsA6sCommentsCallUnderTheSyncDeadline(t *testing.T) {
+	// ateam state sync's 20s deadline (cmd/ateam/main.go): the 5s cap before #778 dropped this call to the fallback.
+	installForgeCLI(t, "gh", ghSixSecondComments)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cards, err := SyncForgeBoard(ctx, t.TempDir(), ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
 	if err != nil {
@@ -583,13 +596,58 @@ printf '[]'
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
+func TestBestEffortRefreshReadsA6sCommentsCall(t *testing.T) {
+	// pickup, next and queue-check refresh a stale cache under 10s per forge; the comments call gets about 6.7s (#778).
+	installForgeCLI(t, "gh", ghSixSecondComments)
+	root := t.TempDir()
+	if _, err := Update(root, func(cur *State) error {
+		return cur.UpsertForge(ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := RefreshWithBestEffortSync(context.Background(), root, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *BoardCard
+	for i := range st.Cards {
+		if st.Cards[i].Number == 2 && st.Cards[i].Forge == string(ForgeGitHub) {
+			got = &st.Cards[i]
+		}
+	}
+	if got == nil || got.CommentsUnread || !reflect.DeepEqual(got.DependsOn, []int{1}) {
+		t.Fatalf("card = %+v (sync error %q), want issue #2 read with DependsOn [1]", got, st.BoardSyncError)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
+func TestGitHubSyncFallsBackFromAHungCommentsCallInsideTheRefreshDeadline(t *testing.T) {
+	// A comments call that never answers must leave the comment-free fallback time inside the 10s per-forge deadline.
+	installForgeCLI(t, "gh", `case "$*" in
+*"issue list --state open"*comments*) exec sleep 60;;
+*"issue list --state open"*) printf '[{"number":2,"title":"two","state":"OPEN","body":""}]'; exit 0;;
+esac
+printf '[]'
+`)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cards, err := SyncForgeBoard(ctx, t.TempDir(), ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
+	if err != nil {
+		t.Fatalf("SyncForgeBoard with a hung comments call: %v", err)
+	}
+	if len(cards) != 1 || !cards[0].CommentsUnread {
+		t.Fatalf("cards = %+v, want issue #2 from the fallback, marked comments-unread", cards)
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestGitHubSyncGivesSlowCommentsTheDeadlineBudget(t *testing.T) {
 	// A comments call slower than the old fixed 750ms cap (a real repository takes about 0.8s) must land rather than
 	// fall back without comment bodies (#162). The call takes 1s against a 10s budget, so load cannot flip the result;
-	// TestGitHubCommentBudgetIsHalfTheParentDeadline owns the budget arithmetic.
-	saved := ghCommentTimeout
-	ghCommentTimeout = 10 * time.Second
-	t.Cleanup(func() { ghCommentTimeout = saved })
+	// TestGitHubIssueCommentBudgetIsTwoThirdsOfTheParentDeadline owns the budget arithmetic.
+	saved := ghIssueCommentTimeout
+	ghIssueCommentTimeout = 10 * time.Second
+	t.Cleanup(func() { ghIssueCommentTimeout = saved })
 	installForgeCLI(t, "gh", "case \"$*\" in *comments*) sleep 1; printf '[{\"number\":7,\"title\":\"Pick a store\",\"state\":\"OPEN\",\"comments\":[{\"body\":\"Decision: X\"}]}]'; exit 0;; esac\nprintf '[]'\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

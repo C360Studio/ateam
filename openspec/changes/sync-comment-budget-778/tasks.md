@@ -6,8 +6,10 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 Give the GitHub open-issues comment read two thirds of the remaining deadline, at most 10 s (10 s with no deadline), leaving `ghCommentBudget` for the PR comment reads (premise: `internal/state/forge.go:669` uses `ghCommentBudget`, half capped at 5 s; `cmd/ateam/main.go:558` runs `sync` under 20 s; `internal/state/state.go:2877` refreshes each forge under 10 s). Accept: the budget is 10 s under 20 s, about 6.7 s under 10 s, and 10 s with no deadline.
-- [ ] 2.2 Tests: a 6 s fake `gh` comments read through `ateam state sync`'s 20 s deadline and through a stale `RefreshWithBestEffortSync` keeps the comment-only `Depends on:` line in both; a hung comments read reaches the comment-free fallback within the parent deadline. Accept: restoring the 5 s cap fails the 6 s tests (`task mutate:check`).
+- [x] 2.1 Give the GitHub open-issues comment read two thirds of the remaining deadline, at most 10 s (10 s with no deadline), leaving `ghCommentBudget` for the PR comment reads (premise: `internal/state/forge.go:669` uses `ghCommentBudget`, half capped at 5 s; `cmd/ateam/main.go:558` runs `sync` under 20 s; `internal/state/state.go:2877` refreshes each forge under 10 s). Accept: the budget is 10 s under 20 s, about 6.7 s under 10 s, and 10 s with no deadline.
+- [x] 2.2 Tests: a 6 s fake `gh` comments read through `ateam state sync`'s 20 s deadline and through a stale `RefreshWithBestEffortSync` keeps the comment-only `Depends on:` line in both; a hung comments read reaches the comment-free fallback within the parent deadline. Accept: restoring the 5 s cap fails the 6 s tests (`task mutate:check`).
+  Mutation (claude, opus, medium): `ghIssueCommentBudget` returning `min(time.Until(deadline)/2, 5*time.Second)` → `detection` in `TestGitHubSyncReadsA6sCommentsCallUnderTheSyncDeadline` and `TestBestEffortRefreshReadsA6sCommentsCall` (`want issue #2 read with DependsOn [1]`); returning the whole `time.Until(deadline)` → `detection` in `TestGitHubSyncFallsBackFromAHungCommentsCallInsideTheRefreshDeadline`.
+  Generated checks: not needed. One duration splits into two shares with no stated law or history; the examples cover no deadline, the 10 s refresh, the 20 s sync (cap), a 3 s PR deadline and a hung call, and each 6 s case asserts a dependency present only in the comments read.
 - [ ] 2.3 `task verify` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
 
 ## 3. Close
