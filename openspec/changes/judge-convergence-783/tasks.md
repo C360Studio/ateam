@@ -13,6 +13,11 @@
 - [x] 2.5 Spec delta applied at close; pin test cites it; a mutation removing the fourth-rejection stop (cp + SHA-256, non-Go file) gives `detection`. Generated checks: not needed (fixed text, no input grammar). `task verify` and `ateam doctor --check` green; evidence recorded here. Gate files: none (`scripts/gate-files.sh` lists none of the paths above).
   Evidence: pin `TestInitShipsThirdRejectionJudge` (`internal/bootstrap/coordinator_test.go`); the #639 pin in `TestInitShipsJudgeContract` moves from "request a fresh review" to the new wording. Mutation: removing "A pull request gets one judged continuation: a fourth or later `Verdict: REQUEST CHANGES` on one pull request stops for the owner, never a judge." from `.agents/contracts/coordinator.md` (cp + SHA-256 restore, checksum `fdcbbd1e…` matched) failed the pin at `coordinator_test.go:303` (`detection`); restored, it passes. The spec delta is applied at close (3.1), as #759 did. `task verify` and `ateam doctor --check` results are in the PR description.
 
+## 2a. Round 1 (PR #796 comment 7636700124, REQUEST CHANGES)
+
+- [x] 2a.1 Finding 1: `coordinate/SKILL.md:50` says only a read the third-rejection judge ordered carries its continuation; an owner-picked read (third rejection with no judge, or fourth or later) needs the owner's `review-rounds-continue:` line for the current count. Accept: pin in `TestInitShipsThirdRejectionJudge`; mutation restoring the old "already wrote" clause gives `detection` (cp + SHA-256 restore matched).
+- [x] 2a.2 Finding 2: `coordinate/SKILL.md:74` hands the `--reviewer-session` line from the reviewer's notify to both ruling branches ("In either branch") and states the `record is at the head` fresh-launch fallback (`cmd/ateam/reviewlaunch.go:379-380`, `openspec/specs/model-review/spec.md:304`); `judge.md:13` reads "a reviewer still re-reviews"; `docs/model-review.md:168` names the fallback. D4 as approved scopes reuse to a round covering `<record-sha>..<head>`, so no revised ruling is needed. Accept: pins pass; mutation confining the line to the Otherwise branch gives `detection`.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record: apply the spec delta to `openspec/specs/harness/spec.md`, archive this change in a document-only commit, and arm auto-merge when the coordinator says so.

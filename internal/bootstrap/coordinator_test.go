@@ -117,7 +117,7 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"A judge's write outside the edits `.agents/contracts/judge.md` permits for its question and its ruling quotes voids that ruling",
 		},
 		".agents/skills/coordinate/SKILL.md": {
-			"the developer run fixes the findings it rules blocking, or cuts the mechanism it rules unneeded, and files the rest as follow-up issues; then request the next review",
+			"the developer run fixes the findings it rules blocking, or cuts the mechanism it rules unneeded, and files the rest as follow-up issues.",
 			"or a status-labelled issue's number with its `ateam state queue-check` finding)",
 			"After a judge removes a status label, run `ateam state sync`, so `ateam state next` can name the issue.",
 			// judge-commit-585 D1-D2.
@@ -285,12 +285,18 @@ func TestInitShipsThirdRejectionJudge(t *testing.T) {
 		".agents/contracts/judge.md": {
 			"When earlier rounds argued a mechanism's details, first ask whether that mechanism needs to exist",
 			"The judge that orders an outside read includes `review-rounds-continue: 3` in that ruling",
+			"a reviewer still re-reviews",
 			"A fourth rejection goes to the owner, never a judge.",
 		},
 		".agents/skills/coordinate/SKILL.md": {
 			"On a third `Verdict: REQUEST CHANGES`, start the judge " + pick + "; when no run qualifies, stop the unit for the owner",
 			"request no review until the revised proposal is approved and the developer run has made the approved changes",
-			"with the `--reviewer-session` line from the third record while that session is live",
+			// Round 1 of PR #796: the session handoff follows both ruling branches, and the at-head fallback is stated.
+			"In either branch, request the next review with the `ateam review request --reviewer-session` line from the third reviewer's notify while that session is live",
+			"When the head is still at the third record, as when every finding was ruled non-blocking and nothing was committed since, `ateam review request` launches a fresh reviewer instead and names `record is at the head`.",
+			// Only the judge-ordered read carries a continuation; an owner-picked read needs the owner's line.
+			"Only a read the third-rejection judge ordered carries its own continuation",
+			"A read the owner picked, at a third rejection with no judge (default mode, or Hold-my-beer Mode with no qualifying run) or at a fourth or later, needs the owner's line for that count",
 			"A fourth or later `Verdict: REQUEST CHANGES` on one pull request stops the unit for the owner, never a judge",
 		},
 	} {
