@@ -392,7 +392,7 @@ Read the task and the code it touches. List callers, tests, fixtures, config, an
 3. **Standard library or platform feature?** Prefer the project language’s standard library or native browser capabilities.
 4. **An installed dependency?** Use what is already installed; never add a dependency for a few lines.
 5. **Can it be one clear line?** Write flat, readable code.
-6. **Otherwise:** Write the minimum complete change, test every non-trivial branch with an independent oracle proven via ` + "`ateam mutate`" + ` (or ` + "`cp`" + ` + SHA-256), use generated checks (fuzz or property tests) when touching interacting inputs/laws/histories, and mark deliberate limits with ` + "`// shortcut: <the limit>, <when to upgrade>`" + `.
+6. **Otherwise:** Write the minimum complete change. Test every non-trivial branch with an independent oracle proven via ` + "`ateam mutate`" + ` (or ` + "`cp`" + ` + SHA-256). When the change touches interacting inputs, laws or histories, use generated checks (fuzz or property tests). Mark deliberate limits with ` + "`// shortcut: <the limit>, <when to upgrade>`" + `.
 
 Defensive code names the concrete failure it prevents and how that failure occurs. A defence that turns a transient fault into a safety action is itself a hazard and needs the same justification as a feature.
 `,
@@ -409,11 +409,11 @@ From [the shared protocol](../../protocol.md), read § 2 step 4 (Verify), § 3 a
 
 ## 1. Select Gates by Diff Scope
 
-Inspect ` + "`git status --short`" + ` and ` + "`git diff --stat`" + `, run ` + "`ateam test-spec`" + ` for test/spec changes (syntax and reference existence, not semantic coverage), run ` + "`ateam mutate`" + ` for non-trivial refusals/branches, and run ` + "`task verify`" + ` (via ` + "`ateam_task`" + ` or CLI) before any push or completion. Before a handoff, run ` + "`ateam state queue-check`" + ` (advice that never fails) and name any queue finding your work caused or can fix.
+Inspect ` + "`git status --short`" + ` and ` + "`git diff --stat`" + `. For test/spec changes, run ` + "`ateam test-spec`" + ` (it checks syntax and reference existence, not semantic coverage). For non-trivial refusals/branches, run ` + "`ateam mutate`" + `. Before any push or completion, run ` + "`task verify`" + ` (via ` + "`ateam_task`" + ` or CLI). Before a handoff, run ` + "`ateam state queue-check`" + ` (advice that never fails) and name any queue finding your work caused or can fix.
 
 ## 2. Record Evidence
 
-Record the exact command, exit status, tested ` + "`HEAD`" + ` SHA, and the 6-line testing block (` + "`Decision`" + `, ` + "`Rule`" + `, ` + "`Inputs`" + `, ` + "`Run`" + `, ` + "`Mutation`" + `, ` + "`Not covered`" + `) when touching parsers/laws/histories, ending with Ponytail's 1–2 line skipped/risk summary.
+Record the exact command, exit status and tested ` + "`HEAD`" + ` SHA. When the change touches parsers/laws/histories, also record the 6-line testing block (` + "`Decision`" + `, ` + "`Rule`" + `, ` + "`Inputs`" + `, ` + "`Run`" + `, ` + "`Mutation`" + `, ` + "`Not covered`" + `). End with Ponytail's 1–2 line skipped/risk summary.
 `,
 	"prepare":   embedded(".agents/skills/prepare/SKILL.md"),
 	"review-pr": embedded(".agents/skills/review-pr/SKILL.md"),

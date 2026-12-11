@@ -13,7 +13,7 @@ From [the shared protocol](../../protocol.md), read § 2 step 4 (Verify), § 3 a
 
 Inspect `git status --short` and `git diff --stat` before choosing gates:
 
-- **Test or specification changes:** `task test:spec`; review whether each reference matches the assertions, since the gate proves syntax and target existence only.
+- **Test or specification changes:** `task test:spec`. The gate proves only syntax and target existence, so check yourself that each reference matches the test's assertions.
 - **Docs or skill definitions only:** `task fmt:check`, `ateam doctor --check`, and `git diff --check`
 - **Go packages (`cmd/`, `internal/`):** `task fmt:check`, `task vet`, `task lint`, `task test:unit`, and `task mutate:check` for non-trivial refusals/branches
 - **SvelteKit UI (`ui/`):** `task ui:check`, `task ui:test`, `task ui:build`
@@ -21,7 +21,7 @@ Inspect `git status --short` and `git diff --stat` before choosing gates:
 - **Fresh checkout or worktree:** run `npm ci --prefix ui` before the first `task verify`; `test:spec` needs TypeScript from `ui/node_modules` and stops without it.
 - **Before a handoff:** `ateam state queue-check` lists queue findings (stale blocker or decision labels, unplaced issues, overloaded or finished milestones). It is advice and never fails; name any finding your work caused or can fix in the handoff.
 
-Execute gates via the `ateam_task` MCP tool (`{"target": "verify"}`) or `task verify`.
+Run gates with the `ateam_task` MCP tool (`{"target": "verify"}`) or `task verify`.
 
 ## 2. Record Evidence
 

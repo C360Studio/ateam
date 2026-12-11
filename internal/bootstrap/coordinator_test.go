@@ -549,7 +549,7 @@ func TestInitShipsGateApprovalDelegation(t *testing.T) {
 			"never apply `gate-change-approved` or post its comment, which the developer run that claimed the pull request does on the owner's own yes;",
 		},
 		".agents/skills/coordinate/SKILL.md": {
-			"or, on a PR touching a gate file, `Gate files`, which waits for the owner's approval at the end, failed,",
+			"and, on a PR touching a gate file, `Gate files`, which waits for the owner's approval at the end. When any other required check failed,",
 			"for a gate-file change, the PR's live head sha and a link to the developer run that claimed it, where the owner's yes goes, since you never post the approval",
 		},
 	} {
