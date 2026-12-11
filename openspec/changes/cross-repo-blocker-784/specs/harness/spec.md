@@ -43,3 +43,10 @@
 
 - **WHEN** an open issue carries `status:blocked` and its only dependency line is `Depends on: https://github.com/C360Studio/semengine/issues/956`
 - **THEN** `ateam state queue-check` reports the issue as naming no blocker, as it did before `<owner>/<repo>#n` was read
+
+#### Scenario: Where a blocker in another repository ends
+
+- **WHEN** an open issue carries `status:blocked` and its line reads `Depends on: o/r#9x, #5` or `Depends on: #4, o/r#9.txt, #5`
+- **THEN** the `<owner>/<repo>#n` entry ends at its digits, as `#5x` names #5, so the issue names a blocker in another repository and `ateam state queue-check` does not report it as naming no blocker
+- **AND** the list ends at the text after those digits, so `#5` is not read and `ateam state next` does not wait on it, while `#4` before it is read
+

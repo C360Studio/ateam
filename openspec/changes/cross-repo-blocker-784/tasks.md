@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [x] 1.1 Owner approves `proposal.md` and `design.md` at the digest `ateam state spec-queue` prints. History: judge codex (gpt-6.2-astra, medium) No at sha256:2bf20368e6e6 (PR #790 comment 7626481393), Yes at sha256:8bd010681d1f (comment 7626540096, committed in 7c6c29e); reopened after the round-limit read (`design.md`, 39dcd39), since D1 cuts the approved link form. Done: owner approved D1 (a) at sha256:2a1b856857a7 in the developer session, 2026-12-11.
+- [ ] 1.1 Owner approves `proposal.md` and `design.md` at the digest `ateam state spec-queue` prints. History: judge codex (gpt-6.2-astra, medium) No at sha256:2bf20368e6e6 (PR #790 comment 7626481393), Yes at sha256:8bd010681d1f (comment 7626540096, committed in 7c6c29e); reopened after the round-limit read (`design.md`, 39dcd39), since D1 cuts the approved link form; owner approved D1 (a) at sha256:2a1b856857a7 (0c9a086); reopened after the second round-limit read (95adf11) for D2. Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Fix
 
@@ -37,4 +37,13 @@
 - [x] 7.3 Docs: `docs/daily-use.md:22` and `.agents/skills/prepare/SKILL.md:27` name `<owner>/<repo>#n` only and say a link keeps the finding. The delta's scenarios are updated in the proposal commit. Accept: `task spec:check`, `task test:spec`, `ateam doctor --check`. Done.
 - [x] 7.4 Mutation evidence: restore the link alternative (7.1's Q2 case detects); drop the qualified alternative (shorthand case detects); widen L1's precondition to texts with a qualified entry, as a check that the laws are not vacuous. Accept: outcomes in the PR. Done: link alternative restored as qualified → `detection` (Q2 test and L1); qualified alternative dropped → `detection` (shorthand test); L1 without its precondition fails on `Depends on: o/r#9, #5` (base [], parsed [5]), so L1 is not vacuous and its precondition is needed.
 - [x] 7.5 Post the round-4 invariant note naming the cut and every path it leaves: shorthand, mixed lists in both orders, Q1 skip, unread precedence, both forge sync paths, `next`. Done: PR #790 comment 7630458393.
+
+## 8. Round 6 (REQUEST CHANGES at 58136de, PR #790 comment 7630712994; second round-limit read `design.md` § Round-limit read 2, 95adf11)
+
+- [ ] 8.1 One pattern for a qualified entry, ending at its digits (D2 (a)). Premises at 58136de: `dependsEntry`'s `[\w.-]+/[\w.-]+#\d+[^\s,]*` (`internal/state/next.go:64`), `qualifiedRefRE` (`:65`), the punctuation trim (`:115`) and the miss case that reads on (`:118`). The entry becomes `[\w.-]+/[\w.-]+#\d+`; `qualifiedRefRE`, the trim and the miss case go; any matched entry not starting `#` sets `qualified`. Accept: literal rows `Depends on: o/r#9x, #5` → nil, true and `Depends on: #4, o/r#9.txt, #5` → [4], true; `_Depends on: o/r#9_`, `**Depends on: o/r#9**`, and `o/r#9` followed by `/`, `"`, `'s`, `|`, `;#5` or `-` → qualified; the two lines `Depends on: o/r#9` and `Depends on: #4, o/r#9x, #5` → [4], true; `Depends on: o/r#9., #5` → nil, true.
+- [ ] 8.2 L1 stated on the result, not the text (premise `internal/state/next_test.go:689`, `:749`, the `anyQualifiedRE` substring guard): when `parseDependsOn` returns `qualified == false`, the numbers equal base's. `anyQualifiedRE` goes. Accept: L1 fails at 58136de on the checked-in seed `Depends on: o/r#9x, #5` (a mutant restoring the read-on miss case is a `detection`); `TestDependsOnBaseSeedsReachBothLaws` restated on the result; seed replay and a `-fuzz` run recorded in the PR.
+- [ ] 8.3 The literal at `internal/state/next_test.go:667` (`Depends on: other/repo#9x, #5` → [5], false) becomes nil, true.
+- [ ] 8.4 The comment at `internal/state/state.go:596-597` drops "or by URL" (round-5 non-blocking finding).
+- [ ] 8.5 Spec delta: scenario *Where a blocker in another repository ends* with both round-5 inputs, in the proposal commit. Accept: `task spec:check`.
+- [ ] 8.6 Post the round-5 invariant note naming every path of the end rule: single-line and multi-line texts, emphasis, punctuation, mixed lists in both orders, Q1 skip, both forge sync paths, `next`.
 
