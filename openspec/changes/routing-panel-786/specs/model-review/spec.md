@@ -11,13 +11,13 @@ The authenticated dashboard API SHALL expose configured developer and reviewer m
 
 #### Scenario: Configured eligible and blocked routes
 
-- **WHEN** the selected repository contains a valid review policy
+- **WHEN** the selected repository contains a valid review policy with configured routes
 - **THEN** API and UI display exact developer/reviewer model, provider and effort, with eligibility determined by the existing policy validator and a reason when blocked
 
 #### Scenario: Tiers-only policy shows the live gate
 
 - **WHEN** the selected repository's valid policy declares model tiers and no routes
-- **THEN** API and UI report `live` with each tier's models, `cross_provider`, `hold_my_beer` and `review_launch` (naming the default when a key is absent), show routes as optional and unset, and do not report unconfigured or present a route as eligible
+- **THEN** API and UI report `live` with each tier's models and the effective values of `cross_provider`, `hold_my_beer` and `review_launch` (omitted switches are off and omitted `review_launch` is manual), state "Routes are optional. This policy configures none.", and do not report unconfigured or present a route as eligible
 - **AND** a valid policy that declares routes and tiers reports its route status as above together with the same live-gate summary
 
 #### Scenario: Absent or unusable policy

@@ -10,8 +10,8 @@ Approved-by:
 Approving accepts the recommended option of each decision unless you name another.
 
 - **D1. A policy that declares tiers but no routes shows "Live gate", not "Not configured"** (recommended (a)). Today this repository, and every adopter on the default setup, is told routing was never set. After: (a) the panel's badge reads "Live gate" and it lists what the merge gate actually uses; (b) reuse "Eligible route", which would suggest a route was checked when none exists.
-- **D2. The panel lists the live gate in full** (recommended (a)). (a) Each tier with its models, whether a reviewer must come from another provider, whether a judge may approve proposals (hold-my-beer), and who starts the reviewer, with "manual (default)" or "off (default)" when the policy leaves a key out; (b) show only counts per tier. Effort bands, design paths and the gate-proposal judge switch are not shown.
-- **D3. Routes are shown as optional when absent** (recommended). The panel says routes are an optional, stricter path this policy leaves unset, and points to the model review guide instead of the setup command.
+- **D2. The panel lists the live gate** (recommended). List each tier's models and show the effective values of cross_provider, hold_my_beer and review_launch. Omitted switches are off and omitted review_launch is manual. Effort bands, design paths and the gate-proposal judge switch are not shown.
+- **D3. Routes are shown as optional when absent** (recommended). The panel says: "Routes are optional. This policy configures none."
 - **D4. "Not configured" means the policy file is missing, and nothing else** (recommended). Invalid, unavailable, eligible and blocked keep their meaning; a policy with routes shows its route cards as today, plus its tiers when it declares them.
 
 ## Why
