@@ -10,7 +10,7 @@ Approved-by:
 Approving accepts the recommended option of each decision unless you name another.
 
 - **How much of each skill changes** (recommended (a)). (a) Edit only the passages where a reader gains clarity: name the actor when responsibility moves, put a condition before the action it controls, keep warnings and exceptions beside that action, and use one term per thing. Commands, identifiers, record fields, error messages, quoted decisions and may/must/might distinctions stay exactly as written, and each skill keeps its output format. A passage that already reads clearly stays untouched. (b) Rewrite every skill end to end in one style: a larger diff that is harder to check for equal meaning.
-- **How the reviewer checks equal meaning** (recommended (a)). (a) The pull request carries, per skill, the decision points the issue names (approval, posting, review verdicts, worktree removal) with the old and new sentence for each; the independent reviewer confirms in its record that a reader reaches the same decision on the same evidence. (b) A separate review pass before the code review: one more run and one more wait.
+- **How the reviewer checks equal meaning.** The independent reviewer compares the old and new instructions for each skill in the diff and records whether the same evidence leads to the same actor, action and stop condition, including approval, posting, verdicts and worktree removal where applicable. The author writes no separate table of old and new sentences.
 - **How the fixture check is done** (recommended (a)). (a) Reuse the existing tests that build the generated skill bodies and run `ateam init` in two disposable directories, one plain and one with `review_record: aip`, recording that the files hold the new text, the adapter links resolve and `ateam doctor --check` passes; a test that asserts wording keeps asserting the behaviour it covers. (b) Add a new test that pins every skill body: it would fail on every later wording fix.
 
 ## Why
@@ -30,5 +30,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Definition of Done
 
-- The independent reviewer's record confirms equal decisions for every skill; the fixture check and `task verify` and `ateam doctor --check` pass.
-- #781 records the baseline pin `v0.6.3` (`302cba7`), the candidate pin (the v0.6.4 tag, or this pull request's merge commit until it is tagged) and the skill-file revisions of both.
+- The independent reviewer's record confirms, for every skill, that the same evidence leads to the same actor, action and stop condition; the fixture check, the existing record-parsing checks, `task verify` and `ateam doctor --check` pass.
+- #781 records the baseline pin `v0.6.3` (`302cba7`) and its skill-file revisions before the archive commit, and the candidate pin (the v0.6.4 tag, or this pull request's merge commit) and its skill-file revisions once they exist after merge.

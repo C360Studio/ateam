@@ -6,12 +6,12 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 Per decision 1, reword the nine canonical skills (premise: `.agents/skills/*/SKILL.md`, 366 lines at `302cba7`). Accept: every command, identifier, record field, error message and quoted decision present at `302cba7` is still present (checked by a word-level diff of backticked spans).
-- [ ] 2.2 Reword the ponytail and preflight adopter templates (premise: `internal/bootstrap/templates.go` `canonicalSkillBodies`) and the aip review-pr body (premise: `internal/bootstrap/reviewrecord.go` `reviewPRSkillAIP`) to match 2.1. Accept: the same backticked-span check; `go test ./internal/bootstrap/...` green.
-- [ ] 2.3 Update any test that asserts a changed sentence to the new literal, keeping its behavioural assertion. Accept: `task test:unit` green; each changed assertion named in the PR.
-- [ ] 2.4 Per decision 2, write the per-skill decision table (old and new sentence) in the PR description.
-- [ ] 2.5 Per decision 3, run `ateam init` in two disposable directories (plain and `review_record: aip`) and record that the skill bodies match, adapters resolve and `ateam doctor --check` passes. `task verify` green.
+- [ ] 2.1 Per decision 1, reword the nine canonical skills (premise: `.agents/skills/*/SKILL.md`, 366 lines at `302cba7`). Accept: Check exact commands, identifiers, fields, error messages and quoted decisions wherever they occur, and preserve distinctions between permission, obligation and uncertainty.
+- [ ] 2.2 Reword the ponytail and preflight adopter templates (premise: `internal/bootstrap/templates.go` `canonicalSkillBodies`) and the aip review-pr body (premise: `internal/bootstrap/reviewrecord.go` `reviewPRSkillAIP`) to match 2.1. Accept: Check exact commands, identifiers, fields, error messages and quoted decisions wherever they occur, and preserve distinctions between permission, obligation and uncertainty. `go test ./internal/bootstrap/...` green.
+- [ ] 2.3 Update any test that asserts a changed sentence to the new literal, retaining its behavioural coverage. Accept: `task test:unit` green.
+- [ ] 2.4 Per decision 2, the independent reviewer compares the old and new instructions for each skill in the diff and records whether the same evidence leads to the same actor, action and stop condition, including approval, posting, verdicts and worktree removal where applicable.
+- [ ] 2.5 Per decision 3, run `ateam init` in two disposable directories (plain and `review_record: aip`) and record that the skill bodies match, adapters resolve and `ateam doctor --check` passes; confirm required records still parse using the existing checks (the review-record and handoff parsing tests in `task test:unit`, and `ateam state spec-check`). `task verify` green.
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record, record the two pins and skill-file revisions on #781, and archive this change in a document-only commit.
+- [ ] 3.1 Before the archive commit, record on #781 the baseline pin `v0.6.3` (`302cba7`) and its skill-file revisions. After the approving review record, archive this change in a document-only commit. The candidate pin (the v0.6.4 tag when it exists, else this pull request's merge commit) and its skill-file revisions are recorded on #781 after merge, outside this task list: neither exists at the archive step, and the archive commit must tick every task.
