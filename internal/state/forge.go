@@ -619,21 +619,34 @@ func fetchGiteaAllIssueComments(ctx context.Context, client *http.Client, token,
 	return all, true
 }
 
-// ghCommentTimeout bounds the open-issues-with-comments call when the caller set no deadline. A variable so a test
-// can prove comment expansion without racing the bound on a loaded machine (#188).
-// shortcut: one call within 5s covers about 150 open issues at semengine's comment density, page or split the call when a repository's comments call nears 5s.
-// Measured 2.6s for 78 issues on 2026-11-29.
+// ghCommentTimeout bounds a comments call when the caller set no deadline. A variable so a test can prove comment
+// expansion without racing the bound on a loaded machine (#188).
 var ghCommentTimeout = 5 * time.Second
+
+// ghIssueCommentTimeout caps the open-issues-with-comments call, and bounds it when the caller set no deadline. A
+// variable so a test can prove comment expansion without racing the bound (#188).
+// shortcut: one call within 10s covers about 180 open issues at semengine's density (103 issues took 4.0 to 5.9s on 2026-12-10, #778), keep the last good read of an issue whose updatedAt has not changed when the call nears 10s.
+var ghIssueCommentTimeout = 10 * time.Second
+
+// ghIssueCommentBudget is the sub-timeout for the open-issues-with-comments call: two thirds of any parent deadline,
+// so the comment-free fallback (about 0.7s) keeps the other third, and never more than ghIssueCommentTimeout, so a hung
+// call under `ateam state sync`'s 20s still falls back within 10s. The best-effort refresh's 10s per forge gives it about
+// 6.7s, enough for semengine's 5.9s call that ghCommentBudget's 5s cut off (#778).
+func ghIssueCommentBudget(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return ghIssueCommentTimeout
+	}
+	return min(time.Until(deadline)*2/3, ghIssueCommentTimeout)
+}
 
 // ghListCommentCap is how many comments per issue gh issue list --json comments returns at most (its GraphQL query
 // asks for the first 100; gh 2.97.0 gave 100 for an issue gh issue view gave 231).
 const ghListCommentCap = 100
 
-// ghCommentBudget is the sub-timeout for the open-issues-with-comments call: half of any parent deadline, so the
-// comment-free fallback keeps the other half, and never more than ghCommentTimeout, so a hung call under a long
-// deadline (`ateam state sync`'s 20s) still falls back within 5s. The 2.5s cap before #507 cut off every sync on a
-// 78-issue repository whose call takes about 2.6s (its comment-free list takes about 0.7s); the 750ms cap before
-// #162 cut off this repository's 0.8s call.
+// ghCommentBudget is the sub-timeout for each open PR's comments call: half of any parent deadline, and never more
+// than ghCommentTimeout, so a hung call under a long deadline (`ateam state sync`'s 20s) still gives up within 5s. The
+// open-issues call has its own ghIssueCommentBudget (#778); the 750ms cap before #162 cut off a 0.8s call.
 func ghCommentBudget(ctx context.Context) time.Duration {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -666,7 +679,7 @@ func syncGitHubBoard(ctx context.Context, root string, cfg ForgeConfig) ([]Board
 	var cards []BoardCard
 
 	// G-06: Attempt issue fetch with comments under a bounded sub-timeout, leaving the rest for the comment-free fallback.
-	issueTimeout := ghCommentBudget(ctx)
+	issueTimeout := ghIssueCommentBudget(ctx)
 	// shortcut: open lists stop at 1000 items with no caveat, page them or record a sync caveat when a repo nears 1000 open issues or PRs.
 	const openLimit = "1000"
 	closedLimit := strconv.Itoa(closedItemCap)
@@ -829,13 +842,14 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		u = it.URL
 	}
 	var dependsOn, claims []int
+	var dependsElsewhere bool
 	rulings := it.Rulings
 	open := strings.EqualFold(it.State, "open")
 	if open && isPR {
 		claims = parseClaims(it.Body, u)
 	} else if open {
 		bodies, _ := parseIssueComments(it.Comments)
-		dependsOn = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
+		dependsOn, dependsElsewhere = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
 		rulings = judgeRulings(append(issueCommentList(it.Comments), it.IssueComments...))
 	}
 	prefix := "GH"
@@ -861,6 +875,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		// shortcut: every card copies its milestone's description, keep one per milestone if open issues reach the hundreds.
 		MilestoneDescription: msDesc,
 		DependsOn:            dependsOn,
+		DependsOnElsewhere:   dependsElsewhere,
 		Claims:               claims,
 		CommentsUnread:       open && it.CommentsUnread,
 		Review:               it.Review,
@@ -968,7 +983,7 @@ func placementRecord(line, milestone string) (isPlacement bool, marker int) {
 	for _, p := range []string{"placed in ", "placed on ", "placed at ", "scheduled in "} {
 		verb = verb || strings.HasPrefix(lead, p)
 	}
-	if !verb || !hasWord(line, words[0]) {
+	if !verb || !hasWord(rest, words[0]) {
 		return false, -1
 	}
 	if loc := rulingMarkerRe.FindStringIndex(rest); loc != nil {
@@ -983,12 +998,23 @@ func placementOnly(decision, milestone string) bool {
 	return isPlacement && marker < 0
 }
 
-// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots, so
-// "v0.4.17." holds v0.4.17 and "v0.4.170" does not.
+// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots and
+// hyphens, so "v0.4.17." holds v0.4.17 and "v0.4.170" does not, and "v0.1.0-alpha.19" holds a pre-release title
+// whole and not v0.1.0-alpha.1 (#779). A word that is only dots and hyphens, such as "-", matches only an identical
+// token, so a stray "." never stands in for it.
 func hasWord(line, word string) bool {
-	tokens := strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' })
+	tokens := strings.FieldsFunc(line, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' && r != '-'
+	})
+	want := strings.Trim(word, ".-")
 	for _, t := range tokens {
-		if strings.EqualFold(strings.Trim(t, "."), strings.Trim(word, ".")) {
+		if want == "" {
+			if t == word {
+				return true
+			}
+			continue
+		}
+		if strings.EqualFold(strings.Trim(t, ".-"), want) {
 			return true
 		}
 	}

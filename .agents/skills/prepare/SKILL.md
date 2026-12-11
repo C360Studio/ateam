@@ -24,7 +24,7 @@ Show one draft in the session, and write nothing to the forge yet:
 - each milestone: its title, description, `Order: #a -> #b` (an issue still to be created as `new-1`, `new-2`), no more open issues than the limit, and `After: <title>` naming the open milestone it follows, so every ordered milestone but the first names one;
 - each new issue: title, problem and Definition of Done, sized as one developer unit with one pull request;
 - each existing issue placed, moved or left unplaced, with its reason;
-- each `Depends on: #n` line to add, and each `status:` label to remove: a `status:blocked` issue whose `Depends on:` issues are all closed or that has none, or a `status:needs-decision` issue the draft decides.
+- each `Depends on: #n` line to add, and each `status:` label to remove: a `status:blocked` issue whose `Depends on:` issues are all closed or that has none, or a `status:needs-decision` issue the draft decides. A blocker in another repository is written `Depends on: <owner>/<repo>#n`; a pasted issue link is not read and keeps the finding. ateam does not read the other issue's state, so its label is removed by hand once it closes.
 
 Draft the next milestone in full and later ones as titles and issue lists, unless the owner asked for more. Revise the draft until the owner approves all of it with a yes.
 
@@ -36,7 +36,7 @@ Only after that yes, and in this order:
 2. Create each new issue in its milestone, with its `Depends on: #n` lines in the body (`gh issue create --milestone '<title>'`; Gitea `POST /repos/{owner}/{repo}/issues` with the milestone id).
 3. Move each existing issue (`gh issue edit <n> --milestone '<title>'`; Gitea `PATCH /repos/{owner}/{repo}/issues/{index}`), add its `Depends on: #n` lines as a comment, and remove the labels the draft listed.
 4. Write each milestone description with `new-<k>` replaced by the created issue number, ending with `Sequence written by <agent> <YYYY-MM-DD> on the owner's approval.` (`gh api -X PATCH 'repos/{owner}/{repo}/milestones/<number>' -f description=...`; Gitea `PATCH /repos/{owner}/{repo}/milestones/{id}`).
-5. Comment once on each existing issue whose milestone, order or labels changed: `Owner decision <YYYY-MM-DD> (recorded by <agent> on the owner's approval): <what changed>`.
+5. Comment once on each existing issue whose milestone, order or labels changed: `Owner decision <YYYY-MM-DD> (recorded by <agent> on the owner's approval): <what changed>`. When an issue is placed in a milestone or reordered within it, start the change description with `placed in <milestone title>` and include the position if its order changed. For a label-only edit, describe the actual label change.
 
 When a write fails, stop: tell the owner what was written and what was not, and write nothing else.
 

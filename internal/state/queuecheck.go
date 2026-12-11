@@ -247,10 +247,11 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 		case hasLabel(c.Labels, "status:blocked") && c.CommentsUnread:
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueUnread, Issue: c.Number,
 				Message: "status:blocked, but its comments were not read, so its blocker is unknown"})
-		case hasLabel(c.Labels, "status:blocked") && len(c.DependsOn) == 0:
+		case hasLabel(c.Labels, "status:blocked") && len(c.DependsOn) == 0 && !c.DependsOnElsewhere:
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueNoBlocker, Issue: c.Number,
-				Message: "status:blocked, but names no readable blocker (no Depends on: #n line)"})
-		case hasLabel(c.Labels, "status:blocked") && !anyOpen(c.DependsOn, openNums):
+				Message: "status:blocked, but names no readable blocker (no Depends on: #n or <owner>/<repo>#n line)"})
+		// A blocker in another repository has a state ateam does not read, so not every blocker is known closed (#784).
+		case hasLabel(c.Labels, "status:blocked") && !c.DependsOnElsewhere && !anyOpen(c.DependsOn, openNums):
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueBlockerClosed, Issue: c.Number,
 				Message: "status:blocked, but every Depends on: issue (" + refList(c.DependsOn) + ") is closed"})
 		}

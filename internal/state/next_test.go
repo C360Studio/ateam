@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -300,10 +301,10 @@ func TestNextParsers(t *testing.T) {
 	if got := parseAfter("Some prose.\nAfter: v0.4.6 Queue health and coordinator\nOrder: #1"); got != "v0.4.6 Queue health and coordinator" {
 		t.Errorf("After: = %q", got)
 	}
-	if got := parseDependsOn("body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
+	if got, _ := parseDependsOn("body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
 		t.Errorf("Depends on: = %v, want [418 5 6]", got)
 	}
-	if got := parseDependsOn("This depends on: #3 in prose"); got != nil {
+	if got, _ := parseDependsOn("This depends on: #3 in prose"); got != nil {
 		t.Errorf("mid-line prose read as Depends on: %v", got)
 	}
 	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5", ""); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
@@ -348,7 +349,7 @@ func TestLabelLeniencyIsShared(t *testing.T) {
 	for _, emph := range []string{"", "**", "_", "__"} {
 		order, ok := parseOrder(emph + "Order:" + emph + " #1 -> #2")
 		after := parseAfter(emph + "After:" + emph + " v1 Title")
-		depends := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
+		depends, _ := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
 		if !ok || !reflect.DeepEqual(order, []int{1, 2}) || after != "v1 Title" || !reflect.DeepEqual(depends, []int{5, 6}) {
 			t.Errorf("emphasis %q: Order %v %v, After %q, Depends on %v", emph, order, ok, after, depends)
 		}
@@ -643,6 +644,201 @@ func TestSubpathClaimSkipsIssue(t *testing.T) {
 	cards := []BoardCard{issue(1, "A", descA, otherForge), issue(2, "A", descA, otherForge), prCard}
 	if res := computeNext(cards, "gitea"); res.Number != 2 {
 		t.Errorf("next = #%d (%+v), want #2 with #1 claimed", res.Number, res)
+	}
+}
+
+// TestDependsOnQualified: each want is written by hand from the approved design D1 (a) and D2 (a): #n entries are
+// numbers, an <owner>/<repo>#n entry sets qualified and adds no number, own repository included, in either order;
+// either entry ends at its digits and any text after them ends the list, as #5x did before #784; a pasted link is no
+// entry, so the list ends before it.
+//
+// spec: harness / Queue health checks
+func TestDependsOnQualified(t *testing.T) {
+	for _, tc := range []struct {
+		text      string
+		want      []int
+		qualified bool
+	}{
+		{"Depends on: C360Studio/semengine#956", nil, true},
+		{"Depends on: #5, other/repo#9", []int{5}, true},
+		{"Depends on: other/repo#9, #5", []int{5}, true},
+		{"**Depends on:** #5, a.b/c-d#9, #6", []int{5, 6}, true},
+		{"Depends on: C360Studio/ateam#5", nil, true},
+		{"Depends on: #5, other/repo#9).", []int{5}, true},
+		{"Depends on: other/repo#9x, #5", nil, true},
+		// D2 (a): the round-5 inputs, emphasis and punctuation right after the digits, and a second line.
+		{"Depends on: o/r#9x, #5", nil, true},
+		{"Depends on: #4, o/r#9.txt, #5", []int{4}, true},
+		{"_Depends on: o/r#9_", nil, true},
+		{"**Depends on: o/r#9**", nil, true},
+		{"Depends on: o/r#9/", nil, true},
+		{`Depends on: o/r#9"`, nil, true},
+		{"Depends on: o/r#9's fix", nil, true},
+		{"Depends on: o/r#9| next", nil, true},
+		{"Depends on: o/r#9;#5", nil, true},
+		{"Depends on: o/r#9-beta", nil, true},
+		{"Depends on: o/r#9., #5", nil, true},
+		{"Depends on: o/r#9\nDepends on: #4, o/r#9x, #5", []int{4}, true},
+		{"Depends on: #5x, #6", []int{5}, false},
+		{"Depends on: #5", []int{5}, false},
+		{"Depends on: semengine 956", nil, false},
+		{"This depends on: other/repo#9 in prose", nil, false},
+		// D1 (a): a link is not read; the list ends before it, so a #n after it is not read either, as on base.
+		{"Depends on: https://github.com/C360Studio/semengine/issues/956", nil, false},
+		{"Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5", nil, false},
+		{"Depends on: #5, https://github.com/o/r/issues/9, #6", []int{5}, false},
+		{"Depends on: https://github.com/o/r/blob/main/issues/9", nil, false},
+	} {
+		got, q := parseDependsOn(tc.text)
+		if !reflect.DeepEqual(got, tc.want) || q != tc.qualified {
+			t.Errorf("parseDependsOn(%q) = %v, %v; want %v, %v", tc.text, got, q, tc.want, tc.qualified)
+		}
+	}
+}
+
+// baseDependsLineRE is the Depends on: pattern before #784 (9a54a5c internal/state/next.go:60), kept as the
+// reference model for the laws in FuzzDependsOnBase (design D1 (a)).
+var baseDependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
+
+func baseDependsOn(text string) []int {
+	var out []int
+	for _, m := range baseDependsLineRE.FindAllStringSubmatch(text, -1) {
+		for _, n := range issueRefs(m[1]) {
+			if !slices.Contains(out, n) {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// dependsOnBaseSeeds holds every link of review rounds 1-4 and the round-limit read's probe list, each alone and
+// before #5, with shorthand and plain lines on both sides of L1's precondition.
+var dependsOnBaseSeeds = func() []string {
+	links := []string{
+		"https://github.com/C360Studio/semengine/issues/956",
+		"https://github.com/o/r/issues/9#issuecomment-123",
+		"https://github.com/o/r/issues/9/",
+		"https://github.com/o/r/issues/9?q=1",
+		"https://github.com/o/r/blob/main/issues/9.md",
+		"https://github.com/o/r/blob/main/issues/9",
+		"https://github.com/o/issues/9",
+		"https://github.com/team/src/issues/9",
+		"https://github.com/o/r/issues/-9",
+		"https://github.com/o/r/issues/+9",
+		"https://forge.example/sub/team/raw/issues/9",
+		"https://github.com:443/sub/o/r/issues/9",
+		"https://raw.githubusercontent.com/o/r/main/issues/9",
+		"https://example.com/blog/2026/issues/9",
+		"https://api.github.com/repos/o/r/issues/9",
+		"https://github.com./sub/o/r/issues/9",
+		"https://gitea.example.test:443/o/r/x/y/issues/9",
+	}
+	seeds := []string{"Depends on: #5", "Depends on: #5, #6", "- **Depends on:** #1, #2", "Depends on: o/r#9, #5",
+		"Depends on: #5, o/r#9", "Depends on: o/r#9x, #5", "Depends on: #5\nDepends on: o/r#7, #8", "no line here",
+		"Depends on: #4, o/r#9.txt, #5", "Depends on: #4., #5", "Depends on: o/r#9., #5", "Depends on: #5x, #6",
+		"_Depends on: #5_", "Depends on: o/r#9\nDepends on: #4, o/r#9x, #5"}
+	for _, l := range links {
+		seeds = append(seeds, "Depends on: "+l, "Depends on: "+l+", #5", "Depends on: #5, "+l)
+	}
+	return seeds
+}()
+
+// FuzzDependsOnBase holds parseDependsOn to the pattern before #784 (design D1 (a), D2 (a)): L1, when no line is
+// flagged as naming a blocker elsewhere, the numbers equal base's; L2, any text gives every number base gives. L1
+// reads the parser's own flag, so it needs no second definition of an entry (round-limit read 2).
+//
+// spec: harness / Queue health checks
+func FuzzDependsOnBase(f *testing.F) {
+	for _, s := range dependsOnBaseSeeds {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		base := baseDependsOn(text)
+		got, qualified := parseDependsOn(text)
+		for _, n := range base {
+			if !slices.Contains(got, n) {
+				t.Fatalf("L2: parseDependsOn(%q) = %v lost #%d of base %v", text, got, n, base)
+			}
+		}
+		if !qualified && !reflect.DeepEqual(got, base) {
+			t.Fatalf("L1: parseDependsOn(%q) = %v; base %v", text, got, base)
+		}
+	})
+}
+
+// TestDependsOnBaseSeedsReachBothLaws: the seeds activate each law with a number to compare, so neither holds only
+// vacuously: an unflagged seed with a base number (L1), and a flagged one with a base number (L2 beside a blocker
+// elsewhere).
+//
+// spec: harness / Queue health checks
+func TestDependsOnBaseSeedsReachBothLaws(t *testing.T) {
+	var l1, l2 bool
+	for _, s := range dependsOnBaseSeeds {
+		if len(baseDependsOn(s)) == 0 {
+			continue
+		}
+		if _, qualified := parseDependsOn(s); qualified {
+			l2 = true
+		} else {
+			l1 = true
+		}
+	}
+	if !l1 || !l2 {
+		t.Fatalf("seeds reach L1 %v, L2 beside a blocker elsewhere %v; want both", l1, l2)
+	}
+}
+
+// TestQualifiedDependsOnAtSync: sync reads a qualified line from a body or a comment into DependsOnElsewhere and
+// keeps bare #n in DependsOn on both forges; a qualified name of this repository on an unlabelled issue leaves next's
+// choice as it was, naming the issue while #5 is open (#784 ruling); a pasted link keeps Q2 as before #784 and a
+// shorthand clears it (design D1 (a)).
+//
+// spec: harness / Queue health checks
+func TestQualifiedDependsOnAtSync(t *testing.T) {
+	fromBody := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/semengine#956"}, false, "github")
+	if !fromBody.DependsOnElsewhere || fromBody.DependsOn != nil {
+		t.Errorf("body: elsewhere %v, depends %v; want true, []", fromBody.DependsOnElsewhere, fromBody.DependsOn)
+	}
+	fromComment := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: #4",
+		CommentBodies: []string{"Depends on: C360Studio/semengine#956"}}, false, "github")
+	if !fromComment.DependsOnElsewhere || !reflect.DeepEqual(fromComment.DependsOn, []int{4}) {
+		t.Errorf("comment: elsewhere %v, depends %v; want true, [4]", fromComment.DependsOnElsewhere, fromComment.DependsOn)
+	}
+	gitea := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "open",
+		CommentBodies: []string{"Depends on: o/r#9, #5"}}, false, "gitea")
+	if !gitea.DependsOnElsewhere || !reflect.DeepEqual(gitea.DependsOn, []int{5}) {
+		t.Errorf("gitea comment: elsewhere %v, depends %v; want true, [5]", gitea.DependsOnElsewhere, gitea.DependsOn)
+	}
+	link := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN",
+		Body: "Depends on: https://github.com/o/r/issues/9#issuecomment-123, #5"}, false, "github")
+	if link.DependsOnElsewhere || link.DependsOn != nil {
+		t.Errorf("link before #5: elsewhere %v, depends %v; want false, [] as before #784", link.DependsOnElsewhere, link.DependsOn)
+	}
+	calm := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", OpenIssues: 1}}}
+	findings := func(forge, body string) []QueueFinding {
+		c := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: body}, false, forge)
+		c.Milestone, c.MilestoneDescription, c.Labels = "A", "Order: #1", []string{"status:blocked"}
+		return computeQueue([]BoardCard{c}, forge, calm, 15).Findings
+	}
+	for _, forge := range []string{"github", "gitea"} {
+		for _, body := range []string{
+			"Depends on: https://github.com/C360Studio/semengine/issues/956",
+			"Depends on: https://gitea.example.test/o/r/issues/9",
+			"Depends on: https://github.com/o/r/blob/main/issues/9",
+		} {
+			if got := findings(forge, body); len(got) != 1 || got[0].Rule != "Q2" {
+				t.Errorf("%s %q: findings = %+v; want one Q2, as before #784", forge, body, got)
+			}
+		}
+		if got := findings(forge, "Depends on: C360Studio/semengine#956"); len(got) != 0 {
+			t.Errorf("%s shorthand: findings = %+v; want none", forge, got)
+		}
+	}
+	own := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/ateam#5"}, false, "github")
+	own.Forge, own.Milestone, own.MilestoneDescription = "github", "A", "Order: #1 -> #5"
+	if got := computeNext([]BoardCard{own, issue(5, "A", "Order: #1 -> #5")}, "github"); got.Number != 1 {
+		t.Errorf("next with an own-repository qualified blocker = #%d (%s); want #1", got.Number, got.None)
 	}
 }
 
