@@ -1,36 +1,36 @@
 # Proposal: cross-repo-blocker-784
 Approved-by:
-Judged-by: codex (gpt-6.2-astra, medium) sha256:8bd010681d1f
 
 ## Track
 
-`quick`: one existing Requirement in the `harness` capability gains a scenario; no Requirement is added, no other capability changes, nothing exported outside `internal/state` changes, and no gate file is touched.
+`design`: after a fourth `Verdict: REQUEST CHANGES` on PR #790, an outside round-limit read (architect claude-fable-5-2, high) wrote `design.md` (`## Round-limit read`, commit 39dcd39) and moved the change to this track. No gate file is touched.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **A blocker in another repository counts, and is never checked** (recommended (a), the judge's 2026-12-11 scope on PR #790). A `status:blocked` issue whose `Depends on:` line names `<owner>/<repo>#n` or an issue's full URL, alone or in a comma list with `#n` in either order, no longer shows "names no readable blocker". While that issue's state is unknown, queue-check never says every blocker is closed, even after the local `#n` issues close: you remove `status:blocked` by hand when the upstream fix ships. A qualified name is never scheduled: `next` waits only on bare `#n`, exactly as today, even when the name is this same repository. Reading the other repository's state and flagging a stale label stay with #785 (Under consideration). (b) Report the issue as blocked on closed issues once its local `#n` issues close, ignoring the qualified blocker.
+- **D1. A blocker in another repository is written `<owner>/<repo>#n`; a pasted link is not read** (recommended (a); this cuts the "or the full issue URL" form approved at sha256:8bd010681d1f and named in the owner's 2026-12-11 narrowing on #784). `Depends on: C360Studio/semengine#956` clears "names no readable blocker" as approved. A line holding an issue link instead keeps that finding, exactly as before this change, and the finding's message already names the form to use. Four review rounds showed that ateam cannot tell an issue link from a file or other link by its text alone without either hiding the finding for some non-issue links or reporting it for some real issues; reading the link is #785's work. (b) Accept links only on github.com and on this repository's own forge at its own address, matched exactly; any other host keeps the finding as today; still needs host and port matching work and its tests. (c) Any link counts as a blocker, so a file link also clears the finding; overrules the judge's round-3 criterion. (d) Keep the current classifier, fix round 4, and rule which reading wins when a link reads as both an issue and a file; open-ended.
 
 ## Why
 
-#784 (v0.6.3 State and queue correctness): SemMachina's five issues blocked on SemEngine fixes (#52–#56 on C360Studio/semengine #956–#960) each carry a standing Q2 finding, so their milestone can never check clean under `prepare`.
+#784 (v0.6.3 State and queue correctness): SemMachina's five issues blocked on SemEngine fixes (#52–#56 on C360Studio/semengine #956–#960) each carry a standing Q2 finding, so their milestone can never check clean under `prepare`. All five use the `<owner>/<repo>#n` form; no reported issue uses a link (`design.md` § Context). Every finding of rounds 1–4 was in the link classifier; none in the shorthand, the cached flag, the Q1 skip, the Q2 condition or `next` (`design.md` § Round-limit read).
 
 ## What Changes
 
-1. `internal/state/next.go`: the `Depends on:` line also accepts `<owner>/<repo>#n` and issue URLs in its comma list; bare `#n` are returned as today, and a qualified entry adds no number but reports that a qualified blocker is present.
-2. `internal/state/forge.go`, `internal/state/state.go`: the card caches one boolean, `depends_on_elsewhere`, beside `depends_on`.
-3. `internal/state/queuecheck.go`: Q2 passes with the boolean; Q1 is skipped while it is set; the unread-comments finding is unchanged; the Q2 message names both forms.
-4. `openspec/specs/harness/spec.md` *Queue health checks*; `docs/daily-use.md` and `.agents/skills/prepare/SKILL.md` name the qualified form.
-5. Tests in `internal/state` with literal expectations.
+1. `internal/state/next.go`: the `Depends on:` list takes `#n` and `<owner>/<repo>#n`; the link alternative, the link classifier and its own-URL parameter go. Bare `#n` are returned as before; a qualified entry adds no number and sets the flag.
+2. `internal/state/forge.go`, `internal/state/state.go`: the card caches one boolean, `depends_on_elsewhere` (unchanged since approval).
+3. `internal/state/queuecheck.go`: Q2 passes with the boolean; Q1 is skipped while it is set; the unread-comments finding is unchanged (unchanged since approval).
+4. `openspec/specs/harness/spec.md` *Queue health checks*: the shorthand clears Q2; a link line is reported as before. `docs/daily-use.md` and `.agents/skills/prepare/SKILL.md` name the shorthand only.
+5. Tests in `internal/state`: literal cases, and a generated check holding the parser to base's pattern (`design.md` D1 (a)).
 
 ## Scope & Non-Goals
 
 - **In-bounds:** the files above and this change.
-- **Non-goals:** reading another repository's issue state or flagging a stale label (#785); scheduling on a qualified name; comparing a qualified name with this repository; the board UI.
+- **Non-goals:** reading another repository's issue, or accepting links by reading them (#785); flagging a stale label (#785); scheduling on a qualified name; reading a list past an entry that is not `#n` or `<owner>/<repo>#n` (as on base); the board UI.
 
 ## Definition of Done
 
-- The #784 reproduction (`status:blocked`, `Depends on: C360Studio/semengine#956`) and its URL form give no Q2 finding; `#5, other/repo#9` and `other/repo#9, #5` with #5 closed give no Q1; `Depends on: #5` alone with #5 closed still gives Q1; an unlabelled issue with `Depends on: C360Studio/ateam#5`, #5 open, is still named by `next`.
-- Mutation checks: dropping the qualified match, and dropping the Q1 skip, are each a `detection`.
+- The #784 reproduction (`status:blocked`, `Depends on: C360Studio/semengine#956`) gives no Q2; `#5, other/repo#9` and `other/repo#9, #5` with #5 closed give no Q1; `Depends on: #5` alone with #5 closed still gives Q1; `Depends on: C360Studio/ateam#5` on an unlabelled issue with #5 open is still named by `next`; a blocked issue whose only line is an issue link gives Q2, as on base.
+- Generated check: for a text with no `<owner>/<repo>#n` entry the parsed numbers equal base's; for any text every number base returns is returned.
+- Mutation checks: restoring the link alternative, and dropping the qualified alternative, are each a `detection`.
 - `task verify` and `ateam doctor --check` green.
