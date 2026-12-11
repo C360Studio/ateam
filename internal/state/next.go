@@ -112,7 +112,7 @@ func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 				if !strings.HasPrefix(e, "#") {
 					// Sentence punctuation after the entry is not part of it: "Depends on: o/r#9." names o/r#9.
 					e = strings.TrimRight(e, ".;:!?)]")
-					if base, _ := urlEndpoint(e, issueEndpointRE); base != "" || qualifiedRefRE.MatchString(e) {
+					if isIssueURL(e) || qualifiedRefRE.MatchString(e) {
 						qualified = true
 					}
 					continue
@@ -124,6 +124,43 @@ func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 		}
 	}
 	return nums, qualified
+}
+
+// repoRouteSegments are the path words GitHub and Gitea use under a repository for files, commits and other views,
+// plus GitLab's "-" separator; none can be a forge subpath or the owner/repo of an issue URL (#790 R1).
+var repoRouteSegments = map[string]bool{
+	"-": true, "blame": true, "blob": true, "commit": true, "commits": true, "compare": true, "edit": true,
+	"issues": true, "media": true, "pull": true, "pulls": true, "raw": true, "releases": true, "src": true,
+	"tree": true, "wiki": true,
+}
+
+// isIssueURL reports whether raw is an http(s) issue page: a path of <owner>/<repo>/issues/<n> with an optional
+// trailing slash, query or fragment. On github.com nothing precedes <owner>; another host may serve the forge under
+// a subpath, but no segment before issues may be a repository route, so a file view such as
+// <owner>/<repo>/blob/main/issues/9 or Gitea's <owner>/<repo>/src/branch/main/issues/9 is not an issue (#790 R1).
+func isIssueURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	segs := strings.Split(strings.TrimPrefix(strings.TrimSuffix(u.Path, "/"), "/"), "/")
+	n := len(segs)
+	if n < 4 || segs[n-2] != "issues" {
+		return false
+	}
+	if _, err := strconv.Atoi(segs[n-1]); err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if (host == "github.com" || host == "www.github.com") && n != 4 {
+		return false
+	}
+	for _, s := range segs[:n-2] {
+		if s == "" || repoRouteSegments[strings.ToLower(s)] {
+			return false
+		}
+	}
+	return true
 }
 
 // parseClaims returns the issues a PR body names with a closing keyword or Addresses. prURL is the PR's own web

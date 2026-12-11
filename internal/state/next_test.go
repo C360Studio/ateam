@@ -675,10 +675,58 @@ func TestDependsOnQualified(t *testing.T) {
 		{"Depends on: https://github.com/o/r/blob/main/issues/9.md, #5", []int{5}, false},
 		{"Depends on: other/repo#9x, #5", []int{5}, false},
 		{"Depends on: #5, other/repo#9).", []int{5}, true},
+		// #790 R2: a numeric file path and a path with no repository are not issues.
+		{"Depends on: https://github.com/o/r/blob/main/issues/9", nil, false},
+		{"Depends on: https://github.com/o/issues/9", nil, false},
+		{"Depends on: https://github.com/o/r/blob/main/issues/9, #5", []int{5}, false},
 	} {
 		got, q := parseDependsOn(tc.text)
 		if !reflect.DeepEqual(got, tc.want) || q != tc.qualified {
 			t.Errorf("parseDependsOn(%q) = %v, %v; want %v, %v", tc.text, got, q, tc.want, tc.qualified)
+		}
+	}
+}
+
+// TestIsIssueURL: each want is decided by hand from the URL's shape on its forge (#790 R2): GitHub issues are
+// exactly /<owner>/<repo>/issues/<n>; Gitea or GitHub Enterprise may sit under a subpath; file, commit and other
+// repository views ending in issues/<n> are not issues.
+//
+// spec: harness / Queue health checks
+func TestIsIssueURL(t *testing.T) {
+	for _, tc := range []struct {
+		url  string
+		want bool
+	}{
+		{"https://github.com/o/r/issues/9", true},
+		{"https://GitHub.com/o/r/issues/9/", true},
+		{"https://github.com/o/r/issues/9?q=1#issuecomment-2", true},
+		{"http://www.github.com/o/r/issues/9", true},
+		{"https://gitea.example.test/o/r/issues/3", true},
+		{"https://gitea.example.test/sub/o/r/issues/3", true},
+		{"https://ghe.example.test/deep/sub/o/r/issues/3/#c", true},
+		{"https://github.com/o/r/blob/main/issues/9", false},
+		{"https://github.com/o/issues/9", false},
+		{"https://github.com/sub/o/r/issues/9", false},
+		{"https://github.com/o/r/tree/main/issues/9", false},
+		{"https://github.com/o/r/blob/main/issues/9.md", false},
+		{"https://github.com/o/r/pull/9", false},
+		{"https://github.com/o/r/issues/new", false},
+		{"https://github.com/o/r/issues", false},
+		{"https://gitea.example.test/o/r/src/branch/main/issues/9", false},
+		{"https://gitea.example.test/o/r/raw/branch/main/issues/9", false},
+		{"https://gitea.example.test/o/r/media/branch/main/issues/9", false},
+		{"https://gitea.example.test/o/r/src/commit/abc/issues/9", false},
+		{"https://gitea.example.test/o/r/blame/branch/main/issues/9", false},
+		{"https://gitea.example.test/o/r/pulls/9", false},
+		{"https://gitlab.example.test/g/p/-/blob/main/issues/9", false},
+		{"https://gitea.example.test//r/issues/9", false},
+		{"https://gitea.example.test/r/issues/9", false},
+		{"https://gitea.example.test/o/r/issues/issues/9", false},
+		{"ftp://github.com/o/r/issues/9", false},
+		{"https:///o/r/issues/9", false},
+	} {
+		if got := isIssueURL(tc.url); got != tc.want {
+			t.Errorf("isIssueURL(%q) = %v; want %v", tc.url, got, tc.want)
 		}
 	}
 }
@@ -715,12 +763,19 @@ func TestQualifiedDependsOnAtSync(t *testing.T) {
 	if !gitea.DependsOnElsewhere || !reflect.DeepEqual(gitea.DependsOn, []int{5}) {
 		t.Errorf("gitea comment: elsewhere %v, depends %v; want true, [5]", gitea.DependsOnElsewhere, gitea.DependsOn)
 	}
-	// #790 R1: a file URL is no blocker, so a blocked issue naming only one still gets Q2.
-	file := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: https://github.com/o/r/blob/main/issues/9.md"}, false, "github")
-	file.Forge, file.Milestone, file.MilestoneDescription, file.Labels = "github", "A", "Order: #1", []string{"status:blocked"}
+	// #790 R1, R2: a URL that is not an issue page is no blocker, so a blocked issue naming only one still gets Q2.
 	calm := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", OpenIssues: 1}}}
-	if got := computeQueue([]BoardCard{file}, "github", calm, 15).Findings; len(got) != 1 || got[0].Rule != "Q2" {
-		t.Errorf("file URL blocker findings = %+v; want one Q2", got)
+	for _, u := range []string{
+		"https://github.com/o/r/blob/main/issues/9.md",
+		"https://github.com/o/r/blob/main/issues/9",
+		"https://github.com/o/issues/9",
+		"https://gitea.example.test/o/r/src/branch/main/issues/9",
+	} {
+		file := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: " + u}, false, "github")
+		file.Forge, file.Milestone, file.MilestoneDescription, file.Labels = "github", "A", "Order: #1", []string{"status:blocked"}
+		if got := computeQueue([]BoardCard{file}, "github", calm, 15).Findings; len(got) != 1 || got[0].Rule != "Q2" {
+			t.Errorf("%s: findings = %+v; want one Q2", u, got)
+		}
 	}
 	own := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/ateam#5"}, false, "github")
 	own.Forge, own.Milestone, own.MilestoneDescription = "github", "A", "Order: #1 -> #5"
