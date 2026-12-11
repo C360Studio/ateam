@@ -17,6 +17,16 @@ type ModelRouting struct {
 	Developer    *ConfiguredModel `json:"developer,omitempty"`
 	Reviewer     *ConfiguredModel `json:"reviewer,omitempty"`
 	PolicyDigest string           `json:"policy_digest,omitempty"`
+	Gate         *LiveGate        `json:"gate,omitempty"`
+}
+
+// LiveGate is the tier-and-band merge gate a policy declares (ADR 0002), with
+// effective values: omitted switches are off and omitted review_launch is manual.
+type LiveGate struct {
+	Tiers         review.ModelTiers `json:"tiers"`
+	CrossProvider bool              `json:"cross_provider"`
+	HoldMyBeer    bool              `json:"hold_my_beer"`
+	ReviewLaunch  string            `json:"review_launch"`
 }
 
 // ConfiguredModel keeps model identity and reasoning effort separate.
@@ -52,14 +62,23 @@ func readModelRouting(repoRoot string) ModelRouting {
 	if err != nil {
 		return ModelRouting{Status: "invalid", Reason: "Invalid model routing policy: " + err.Error()}
 	}
+	var gate *LiveGate
+	if policy.HasTiers() {
+		launch := policy.ReviewLaunch
+		if launch == "" {
+			launch = review.LaunchManual
+		}
+		gate = &LiveGate{Tiers: policy.ModelTiers, CrossProvider: policy.CrossProvider, HoldMyBeer: policy.HoldMyBeer, ReviewLaunch: launch}
+	}
 	if !policy.HasRoutes() {
-		return ModelRouting{Status: "unconfigured", Reason: "The policy declares model tiers only; no model routes are configured."}
+		// ValidatePolicy accepts a policy without routes only when it declares tiers.
+		return ModelRouting{Status: "live", Reason: "Routes are optional. This policy configures none.", Gate: gate}
 	}
 	configured := func(route review.Route) *ConfiguredModel {
 		model, _ := policy.Model(route.Model)
 		return &ConfiguredModel{Model: model.ID, Provider: model.Provider, Effort: route.Effort}
 	}
-	result := ModelRouting{Status: "eligible", Developer: configured(policy.Routes.Developer), Reviewer: configured(policy.Routes.Reviewer), PolicyDigest: review.PolicyDigest(data)}
+	result := ModelRouting{Status: "eligible", Developer: configured(policy.Routes.Developer), Reviewer: configured(policy.Routes.Reviewer), PolicyDigest: review.PolicyDigest(data), Gate: gate}
 	if err := policy.ValidateRouting(); err != nil {
 		result.Status = "blocked"
 		result.Reason = err.Error()
