@@ -7,7 +7,7 @@
 ## 2. Fix
 
 - [ ] 2.1 Whole word keeps inner hyphens (premise `internal/state/forge.go:988-996`, `hasWord` splits on every rune but letter, digit, `.`). Accept: `TestPlacementRecord` cases `placed in v0.1.0-alpha.19, position 2 of 7.` and ``placed in `v0.1.0-beta.2`.`` true for their milestones; `v0.1.0-alpha.19` false for `v0.1.0-alpha.1`; `pilot-run` false for `pilot`; existing cases unchanged.
-- [ ] 2.2 Prepare skill wording (premise `.agents/skills/prepare/SKILL.md:39`). Accept: step 5 gives `placed in <milestone title>` as the text after the colon; a queue-check test with that wording and a `status:needs-decision` label reports no Q3.
+- [ ] 2.2 Prepare skill wording (premise `.agents/skills/prepare/SKILL.md:39`). Step 5 reads: "When an issue is placed in a milestone or reordered within it, start the change description with `placed in <milestone title>` and include the position if its order changed. For a label-only edit, describe the actual label change." Accept: a queue-check test with `status:needs-decision` and rows 4–5 as prepare will emit them (`placed in v0.1.0-alpha.19, position 2 of 7.` in `v0.1.0-alpha.19`; `placed in later.` in `later`) reports no Q3; a `moved from` note keeps its Q3 finding.
 - [ ] 2.3 Spec delta for *Recorded decision lines* (premise `openspec/specs/harness/spec.md:1852-1903`). Accept: `task spec:check`, `task test:spec`.
 - [ ] 2.4 Mutation evidence (protocol § 3): restore the hyphen split; drop the edge trim. Accept: outcomes in the PR.
 

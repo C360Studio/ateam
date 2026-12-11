@@ -9,7 +9,7 @@ Approved-by:
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **The prepare skill names the exact words of a placement note** (recommended (a)). When prepare moves or reorders an issue, its comment says `placed in <milestone title>` (with the position when the order changed), so queue-check never reads it as an answer to an open question. Placement notes already written with other words, such as "moved to", still show as decided until reworded by hand. (b) Also teach queue-check the words "moved to", "moved from" and "ordered", so old notes stop showing; a real owner ruling worded as a move, on an issue still marked as needing a decision, would then be missed.
+- **The prepare skill names the exact words of a placement note** (recommended (a)). When prepare places an issue in a milestone or reorders it there, its comment starts `placed in <milestone title>` (with the position when the order changed), so queue-check never reads it as an answer to an open question; a comment for a label-only edit describes the label change. Placement notes already written with other words, such as "moved to", still show as decided until reworded by hand. (b) Also teach queue-check the words "moved to", "moved from" and "ordered", so old notes stop showing; a real owner ruling worded as a move, on an issue still marked as needing a decision, would then be missed.
 - **A hyphenated milestone name must match whole** (recommended (a)). A note naming `v0.1.0-alpha.19` counts as a placement in that milestone, and no longer in `v0.1.0-alpha.1`; a milestone whose first word is `pilot` is no longer found inside `pilot-run`. (b) Split names at hyphens as today and compare only the part before the first hyphen, so `v0.1.0-alpha.19` and `v0.1.0-beta.2` look alike.
 
 ## Why
@@ -19,7 +19,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 ## What Changes
 
 1. `internal/state/forge.go`: `hasWord` keeps inner hyphens in a word and trims them at its ends.
-2. `.agents/skills/prepare/SKILL.md` § 4 step 5: the comment's text after the colon starts `placed in <milestone title>`, then the position and any other change.
+2. `.agents/skills/prepare/SKILL.md` § 4 step 5: when an issue is placed in a milestone or reordered within it, the change description starts `placed in <milestone title>` with the position if its order changed; a label-only edit describes the actual label change.
 3. `openspec/specs/harness/spec.md` *Recorded decision lines*: the whole-word definition and a pre-release scenario.
 4. `internal/state/forge_test.go`: the issue's reproduction rows as `TestPlacementRecord` cases with literal expectations, and a queue-check case.
 
@@ -30,6 +30,6 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Definition of Done
 
-- Rows 2–4 of #779's table give no Q3 finding with the milestone given; row 5 does once reworded `placed in later.`; the control row is unchanged.
+- With each row's stated milestone, the control and rows 2–3 of #779's table produce no Q3 finding as written. For rows 4–5, the equivalent notes prepare will emit, beginning `placed in v0.1.0-alpha.19` and `placed in later`, both produce no Q3 finding. Historical `moved from` notes keep their current classification.
 - Mutation check: splitting at hyphens again is a `detection`.
 - `task verify` and `ateam doctor --check` green.
