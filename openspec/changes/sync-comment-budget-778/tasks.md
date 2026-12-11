@@ -7,8 +7,8 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 Per decision 1, `ghCommentBudget` returns half the parent deadline with no cap and `ghCommentTimeout` is 10 s (premise: `internal/state/forge.go:637` caps at 5 s; `cmd/ateam/main.go:558` runs `sync` under 20 s). Accept: a 6 s comments call under a 20 s deadline is read with its `Depends on:` line; restoring the 5 s cap fails that test (`task mutate:check`).
-- [ ] 2.2 Per decision 2, `RefreshWithBestEffortSync` gives each forge 20 s (premise: `internal/state/state.go:2877` uses 10 s). Accept: the budget test covers a 20 s per-forge deadline.
+- [ ] 2.1 Give the GitHub open-issues comment read two thirds of the remaining deadline, at most 10 s (10 s with no deadline), leaving `ghCommentBudget` for the PR comment reads (premise: `internal/state/forge.go:669` uses `ghCommentBudget`, half capped at 5 s; `cmd/ateam/main.go:558` runs `sync` under 20 s; `internal/state/state.go:2877` refreshes each forge under 10 s). Accept: the budget is 10 s under 20 s, about 6.7 s under 10 s, and 10 s with no deadline.
+- [ ] 2.2 Tests: a 6 s fake `gh` comments read through `ateam state sync`'s 20 s deadline and through a stale `RefreshWithBestEffortSync` keeps the comment-only `Depends on:` line in both; a hung comments read reaches the comment-free fallback within the parent deadline. Accept: restoring the 5 s cap fails the 6 s tests (`task mutate:check`).
 - [ ] 2.3 `task verify` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
 
 ## 3. Close
