@@ -1,0 +1,16 @@
+# Tasks: judge-freeze-782
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves `proposal.md`. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Implementation
+
+- [ ] 2.1 Delete the freeze sentence from `.agents/contracts/judge.md` (premise: line 7 carries it; `ateam init` ships the file through `judgeContract` in `internal/bootstrap/embedded.go`). Accept: no shipped file contains `Under consideration`.
+- [ ] 2.2 Add the § 3 `review` row from proposal § What Changes 2 to `AGENTS.md` and `.agents/rules-index.md` (premise: root `AGENTS.md` is not embedded by `templates.go`; init writes `defaultAgentsMD`). Accept: `ateam doctor --check` row parity green; `AGENTS.md` under 24,000 bytes.
+- [ ] 2.3 `internal/bootstrap/coordinator_test.go`: drop the literal from `TestInitShipsJudgeContract`; add a test that a fresh init writes no file containing `Under consideration` and that the root `AGENTS.md` carries the row. Accept: restoring the sentence to the judge contract, and deleting the row, each fail it (cp + SHA-256, non-destructive). Generated checks: not needed, no input grammar, law or history.
+- [ ] 2.4 `task verify`, `ateam doctor --check`; quote `scripts/gate-files.sh <pr> <sha>` in the handoff. Touches no gate file.
+
+## 3. Close
+
+- [ ] 3.1 After the approving review record: archive this change in a document-only commit, hand off `holding`, and arm auto-merge when the coordinator says so.
