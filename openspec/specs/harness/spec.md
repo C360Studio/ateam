@@ -1873,7 +1873,15 @@ An issue's recorded decision SHALL be the first matching line of its newest comm
 - **WHEN** a `status:needs-decision` issue in milestone `v0.4.17 Cleanup` has only the comment line `Owner decision 2026-12-03 (recorded by claude on the owner's approval): placed in v0.4.17 Cleanup.`
 - **THEN** that line is the issue's recorded decision and the session-start summary lists it
 - **AND** `ateam state queue-check` does not report the issue as decided
-- **AND** a line is a placement record when its text after its first `:`, trimmed of whitespace, `*` and `_`, starts, ignoring case, with `placed in`, `placed on`, `placed at` or `scheduled in`, and it contains the first word of the issue's milestone title as a whole word; it is placement-only when it has no `Decision:` or `Ruling:` after that first `:`
+- **AND** a line is a placement record when its text after its first `:`, trimmed of whitespace, `*` and `_`, starts, ignoring case, with `placed in`, `placed on`, `placed at` or `scheduled in`, and it contains the first word of the issue's milestone title as a whole word
+- **AND** a placement record is placement-only when it has no `Decision:` or `Ruling:` after that first `:`
+- **AND** a whole word keeps its inner `.` and `-` and ends at any other character that is not a letter or digit
+
+#### Scenario: A pre-release milestone title matches whole
+
+- **WHEN** a `status:needs-decision` issue in milestone `v0.1.0-alpha.19` has only the comment line ``Owner decision 2026-12-10 (recorded by claude on the owner's approval): placed in `v0.1.0-alpha.19`, position 2 of 7.``
+- **THEN** that line is a placement-only record and `ateam state queue-check` does not report the issue as decided
+- **AND** in milestone `v0.1.0-alpha.1` the same line is not a placement record, and `pilot` is not found as a whole word in `pilot-run`
 
 #### Scenario: A substantive ruling wins over a newer placement
 
