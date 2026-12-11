@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md`. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md`.
 
 ## 2. Implementation
 
