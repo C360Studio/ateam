@@ -300,10 +300,10 @@ func TestNextParsers(t *testing.T) {
 	if got := parseAfter("Some prose.\nAfter: v0.4.6 Queue health and coordinator\nOrder: #1"); got != "v0.4.6 Queue health and coordinator" {
 		t.Errorf("After: = %q", got)
 	}
-	if got := parseDependsOn("body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
+	if got, _ := parseDependsOn("body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
 		t.Errorf("Depends on: = %v, want [418 5 6]", got)
 	}
-	if got := parseDependsOn("This depends on: #3 in prose"); got != nil {
+	if got, _ := parseDependsOn("This depends on: #3 in prose"); got != nil {
 		t.Errorf("mid-line prose read as Depends on: %v", got)
 	}
 	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5", ""); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
@@ -348,7 +348,7 @@ func TestLabelLeniencyIsShared(t *testing.T) {
 	for _, emph := range []string{"", "**", "_", "__"} {
 		order, ok := parseOrder(emph + "Order:" + emph + " #1 -> #2")
 		after := parseAfter(emph + "After:" + emph + " v1 Title")
-		depends := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
+		depends, _ := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
 		if !ok || !reflect.DeepEqual(order, []int{1, 2}) || after != "v1 Title" || !reflect.DeepEqual(depends, []int{5, 6}) {
 			t.Errorf("emphasis %q: Order %v %v, After %q, Depends on %v", emph, order, ok, after, depends)
 		}
@@ -643,5 +643,56 @@ func TestSubpathClaimSkipsIssue(t *testing.T) {
 	cards := []BoardCard{issue(1, "A", descA, otherForge), issue(2, "A", descA, otherForge), prCard}
 	if res := computeNext(cards, "gitea"); res.Number != 2 {
 		t.Errorf("next = #%d (%+v), want #2 with #1 claimed", res.Number, res)
+	}
+}
+
+// TestDependsOnQualified: each want is written by hand from the #784 ruling: #n entries are numbers, any
+// <owner>/<repo>#n or issue-URL entry sets qualified and adds no number, own repository included, in either order.
+//
+// spec: harness / Queue health checks
+func TestDependsOnQualified(t *testing.T) {
+	for _, tc := range []struct {
+		text      string
+		want      []int
+		qualified bool
+	}{
+		{"Depends on: C360Studio/semengine#956", nil, true},
+		{"Depends on: https://github.com/C360Studio/semengine/issues/956", nil, true},
+		{"Depends on: http://gitea.example.test/sub/o/r/issues/3.", nil, true},
+		{"Depends on: #5, other/repo#9", []int{5}, true},
+		{"Depends on: other/repo#9, #5", []int{5}, true},
+		{"**Depends on:** #5, https://github.com/o/r/issues/9, #6", []int{5, 6}, true},
+		{"Depends on: C360Studio/ateam#5", nil, true},
+		{"Depends on: #5", []int{5}, false},
+		{"Depends on: semengine 956", nil, false},
+		{"Depends on: https://github.com/o/r/pull/9", nil, false},
+		{"This depends on: other/repo#9 in prose", nil, false},
+	} {
+		got, q := parseDependsOn(tc.text)
+		if !reflect.DeepEqual(got, tc.want) || q != tc.qualified {
+			t.Errorf("parseDependsOn(%q) = %v, %v; want %v, %v", tc.text, got, q, tc.want, tc.qualified)
+		}
+	}
+}
+
+// TestQualifiedDependsOnAtSync: sync reads a qualified line from a body or a comment into DependsOnElsewhere and
+// keeps bare #n in DependsOn; a qualified name of this repository on an unlabelled issue leaves next's choice as it
+// was, naming the issue while #5 is open (#784 ruling).
+//
+// spec: harness / Queue health checks
+func TestQualifiedDependsOnAtSync(t *testing.T) {
+	fromBody := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/semengine#956"}, false, "github")
+	if !fromBody.DependsOnElsewhere || fromBody.DependsOn != nil {
+		t.Errorf("body: elsewhere %v, depends %v; want true, []", fromBody.DependsOnElsewhere, fromBody.DependsOn)
+	}
+	fromComment := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: #4",
+		CommentBodies: []string{"Depends on: https://github.com/C360Studio/semengine/issues/956"}}, false, "github")
+	if !fromComment.DependsOnElsewhere || !reflect.DeepEqual(fromComment.DependsOn, []int{4}) {
+		t.Errorf("comment: elsewhere %v, depends %v; want true, [4]", fromComment.DependsOnElsewhere, fromComment.DependsOn)
+	}
+	own := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", Body: "Depends on: C360Studio/ateam#5"}, false, "github")
+	own.Forge, own.Milestone, own.MilestoneDescription = "github", "A", "Order: #1 -> #5"
+	if got := computeNext([]BoardCard{own, issue(5, "A", "Order: #1 -> #5")}, "github"); got.Number != 1 {
+		t.Errorf("next with an own-repository qualified blocker = #%d (%s); want #1", got.Number, got.None)
 	}
 }

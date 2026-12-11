@@ -24,7 +24,7 @@ Show one draft in the session, and write nothing to the forge yet:
 - each milestone: its title, description, `Order: #a -> #b` (an issue still to be created as `new-1`, `new-2`), no more open issues than the limit, and `After: <title>` naming the open milestone it follows, so every ordered milestone but the first names one;
 - each new issue: title, problem and Definition of Done, sized as one developer unit with one pull request;
 - each existing issue placed, moved or left unplaced, with its reason;
-- each `Depends on: #n` line to add, and each `status:` label to remove: a `status:blocked` issue whose `Depends on:` issues are all closed or that has none, or a `status:needs-decision` issue the draft decides.
+- each `Depends on: #n` line to add, and each `status:` label to remove: a `status:blocked` issue whose `Depends on:` issues are all closed or that has none, or a `status:needs-decision` issue the draft decides. A blocker in another repository is written `Depends on: <owner>/<repo>#n` or as the issue's URL; ateam does not read its state, so its label is removed by hand once it closes.
 
 Draft the next milestone in full and later ones as titles and issue lists, unless the owner asked for more. Revise the draft until the owner approves all of it with a yes.
 

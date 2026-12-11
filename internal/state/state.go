@@ -593,11 +593,13 @@ type BoardCard struct {
 	Spec      string   `json:"spec,omitempty"`
 	Milestone string   `json:"milestone,omitempty"`
 	// MilestoneDescription carries the milestone's Order: and After: lines; DependsOn is an open issue's
-	// Depends on: issues and Claims the issues an open PR closes or addresses; CommentsUnread means the sync did not
+	// Depends on: #n issues, DependsOnElsewhere whether a Depends on: line also names an issue as <owner>/<repo>#n or
+	// by URL (#784), and Claims the issues an open PR closes or addresses; CommentsUnread means the sync did not
 	// read the item's comments in full, so an issue's DependsOn may be short (#418) and a PR keeps its cached review
 	// fields (#611).
 	MilestoneDescription string `json:"milestone_description,omitempty"`
 	DependsOn            []int  `json:"depends_on,omitempty"`
+	DependsOnElsewhere   bool   `json:"depends_on_elsewhere,omitempty"`
 	Claims               []int  `json:"claims,omitempty"`
 	CommentsUnread       bool   `json:"comments_unread,omitempty"`
 	HoldReason           string `json:"hold_reason,omitempty"`

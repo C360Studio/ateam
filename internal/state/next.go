@@ -56,8 +56,10 @@ var (
 	// leading _ of _Order:_.
 	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])order` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
 	// After: names a milestone title, which has spaces, so it must own its line.
-	afterLineRE   = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
-	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(#\d+(?:\s*,\s*#\d+)*)`)
+	afterLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
+	// A Depends on: entry is #n, <owner>/<repo>#n or an issue URL (#784); only #n is scheduled.
+	dependsEntry  = `(?:#\d+|[\w.-]+/[\w.-]+#\d+|https?://[^\s,]+/issues/\d+)`
+	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(` + dependsEntry + `(?:\s*,\s*` + dependsEntry + `)*)`)
 	// A claim names its issue as #n, <owner>/<repo>#n or the issue's URL (#623 D2).
 	claimRE    = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+(?:#(\d+)|([\w.-]+)/([\w.-]+)#(\d+)|(https?://\S*/issues/\d+))\b`)
 	issueRefRE = regexp.MustCompile(`#(\d+)`)
@@ -96,19 +98,25 @@ func parseAfter(desc string) string {
 	return strings.TrimRight(m[1], ".")
 }
 
-// parseDependsOn returns the issues every Depends on: line across texts names.
-func parseDependsOn(texts ...string) []int {
-	var out []int
+// parseDependsOn returns the issues every Depends on: line across texts names as #n, and whether any line also names
+// an issue as <owner>/<repo>#n or by URL. A qualified entry adds no number, even when it names this repository: it
+// tells queue-check a blocker exists whose state ateam does not read, and never makes next wait (#784).
+func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 	for _, t := range texts {
 		for _, m := range dependsLineRE.FindAllStringSubmatch(t, -1) {
-			for _, n := range issueRefs(m[1]) {
-				if !slices.Contains(out, n) {
-					out = append(out, n)
+			for _, e := range strings.Split(m[1], ",") {
+				e = strings.TrimSpace(e)
+				if !strings.HasPrefix(e, "#") {
+					qualified = true
+					continue
+				}
+				if n, err := strconv.Atoi(e[1:]); err == nil && !slices.Contains(nums, n) {
+					nums = append(nums, n)
 				}
 			}
 		}
 	}
-	return out
+	return nums, qualified
 }
 
 // parseClaims returns the issues a PR body names with a closing keyword or Addresses. prURL is the PR's own web

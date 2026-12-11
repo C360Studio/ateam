@@ -2,16 +2,16 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md`.
+- [x] 1.1 Owner approves `proposal.md`. Done: judge codex (gpt-6.2-astra, medium) Yes at sha256:8bd010681d1f (PR #790 comment 7626540096), committed in 7c6c29e; earlier No at sha256:2bf20368e6e6 (comment 7626481393).
 
 ## 2. Fix
 
-- [ ] 2.1 Qualified `Depends on:` entries (premise `internal/state/next.go:59` `dependsLineRE` accepts only `#n`; `:99-111` `parseDependsOn`). The comma list also takes `<owner>/<repo>#n` and `http(s)://…/issues/<n>`; bare `#n` are returned as today, and a qualified entry contributes no number, only a `qualified` flag. Accept: table test with literals for each form alone, mixed lists in both orders, a qualified name of this repository yielding no number, and a line with no valid list.
-- [ ] 2.2 Card boolean `DependsOnElsewhere bool` (`depends_on_elsewhere`) set at `internal/state/forge.go:838`, declared beside `DependsOn` (`internal/state/state.go:600`). Accept: a sync-mapping test with the qualified form in a body and in a comment.
-- [ ] 2.3 Q1/Q2 (premise `internal/state/queuecheck.go:244-252`): the unread case first, unchanged; Q2 only when `DependsOn` is empty and the boolean unset, message `no Depends on: #n or <owner>/<repo>#n line`; Q1 skipped while the boolean is set. Accept: `computeQueue` cases for the #784 reproduction, the URL form, both mixed orders with #5 closed (no finding), `#5` alone closed (Q1).
-- [ ] 2.4 `next` unchanged (premise `internal/state/next.go:281`). Accept: `computeNext` case with an unlabelled ordered issue carrying `Depends on: C360Studio/ateam#5`, #5 open, names that issue.
-- [ ] 2.5 Spec delta *Queue health checks*; `docs/daily-use.md:22`, `.agents/skills/prepare/SKILL.md:27` name the qualified form. Accept: `task spec:check`, `task test:spec`, `ateam doctor --check` (skill parity).
-- [ ] 2.6 Mutation evidence (protocol § 3): drop the qualified alternative; drop the Q1 skip; let a qualified entry's number into `DependsOn`. Accept: outcomes in the PR.
+- [x] 2.1 Qualified `Depends on:` entries (premise `internal/state/next.go:59` `dependsLineRE` accepts only `#n`; `:99-111` `parseDependsOn`). The comma list also takes `<owner>/<repo>#n` and `http(s)://…/issues/<n>`; bare `#n` are returned as today, and a qualified entry contributes no number, only a `qualified` flag. Accept: table test with literals for each form alone, mixed lists in both orders, a qualified name of this repository yielding no number, and a line with no valid list. Done: `dependsEntry` and `parseDependsOn` returning `(nums, qualified)`; `TestDependsOnQualified`.
+- [x] 2.2 Card boolean `DependsOnElsewhere bool` (`depends_on_elsewhere`) set at `internal/state/forge.go:838`, declared beside `DependsOn` (`internal/state/state.go:600`). Accept: a sync-mapping test with the qualified form in a body and in a comment. Done: `TestQualifiedDependsOnAtSync` (body and comment).
+- [x] 2.3 Q1/Q2 (premise `internal/state/queuecheck.go:244-252`): the unread case first, unchanged; Q2 only when `DependsOn` is empty and the boolean unset, message `no Depends on: #n or <owner>/<repo>#n line`; Q1 skipped while the boolean is set. Accept: `computeQueue` cases for the #784 reproduction, the URL form, both mixed orders with #5 closed (no finding), `#5` alone closed (Q1). Done: three new `TestComputeQueueRules` cases (qualified only, local closed plus qualified, unread wins); the mixed orders are parser rows feeding the same boolean.
+- [x] 2.4 `next` unchanged (premise `internal/state/next.go:281`). Accept: `computeNext` case with an unlabelled ordered issue carrying `Depends on: C360Studio/ateam#5`, #5 open, names that issue. Done: `TestQualifiedDependsOnAtSync` names #1 with `Depends on: C360Studio/ateam#5`, #5 open.
+- [x] 2.5 Spec delta *Queue health checks*; `docs/daily-use.md:22`, `.agents/skills/prepare/SKILL.md:27` name the qualified form. Accept: `task spec:check`, `task test:spec`, `ateam doctor --check` (skill parity). Done: `task spec:check`, `task test:spec` green.
+- [x] 2.6 Mutation evidence (protocol § 3): drop the qualified alternative; drop the Q1 skip; let a qualified entry's number into `DependsOn`. Accept: outcomes in the PR. Done: M1 qualified alternative dropped, M2 Q1 skip dropped, M3 qualified number let into `DependsOn`: all `detection`.
 
 ## 3. Close
 

@@ -30,6 +30,7 @@ func TestComputeQueueRules(t *testing.T) {
 	unread := func(c *BoardCard) { c.CommentsUnread = true }
 	closed := func(c *BoardCard) { c.Column = "done" }
 	decided := func(c *BoardCard) { c.Decision = "Decision: ship it" }
+	elsewhere := func(c *BoardCard) { c.DependsOnElsewhere = true }
 	cases := []struct {
 		name  string
 		cards []BoardCard
@@ -56,7 +57,23 @@ func TestComputeQueueRules(t *testing.T) {
 			name:  "Q2 hit: blocked with no Depends on line",
 			cards: []BoardCard{issue(1, "A", desc, withLabels("status:blocked"))},
 			ms:    calm,
-			want:  []QueueFinding{{Rule: "Q2", Issue: 1, Message: "status:blocked, but names no readable blocker (no Depends on: #n line)"}},
+			want:  []QueueFinding{{Rule: "Q2", Issue: 1, Message: "status:blocked, but names no readable blocker (no Depends on: #n or <owner>/<repo>#n line)"}},
+		},
+		{
+			name:  "Q2 miss: the only blocker is in another repository (#784)",
+			cards: []BoardCard{issue(1, "A", desc, withLabels("status:blocked"), elsewhere)},
+			ms:    calm,
+		},
+		{
+			name:  "Q1 miss: local blocker closed, another repository's state unknown (#784)",
+			cards: []BoardCard{issue(1, "A", desc, withLabels("status:blocked"), dependsOn(5), elsewhere), issue(5, "A", desc, closed)},
+			ms:    calm,
+		},
+		{
+			name:  "unread comments still win over a qualified blocker",
+			cards: []BoardCard{issue(1, "A", desc, withLabels("status:blocked"), elsewhere, unread)},
+			ms:    calm,
+			want:  []QueueFinding{{Rule: "unread", Issue: 1, Message: "status:blocked, but its comments were not read, so its blocker is unknown"}},
 		},
 		{
 			name:  "Q2 miss: not blocked and no Depends on",

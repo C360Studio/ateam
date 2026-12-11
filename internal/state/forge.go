@@ -829,13 +829,14 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		u = it.URL
 	}
 	var dependsOn, claims []int
+	var dependsElsewhere bool
 	rulings := it.Rulings
 	open := strings.EqualFold(it.State, "open")
 	if open && isPR {
 		claims = parseClaims(it.Body, u)
 	} else if open {
 		bodies, _ := parseIssueComments(it.Comments)
-		dependsOn = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
+		dependsOn, dependsElsewhere = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
 		rulings = judgeRulings(append(issueCommentList(it.Comments), it.IssueComments...))
 	}
 	prefix := "GH"
@@ -861,6 +862,7 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		// shortcut: every card copies its milestone's description, keep one per milestone if open issues reach the hundreds.
 		MilestoneDescription: msDesc,
 		DependsOn:            dependsOn,
+		DependsOnElsewhere:   dependsElsewhere,
 		Claims:               claims,
 		CommentsUnread:       open && it.CommentsUnread,
 		Review:               it.Review,
