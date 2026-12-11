@@ -917,3 +917,42 @@ func TestCountedAfterLine(t *testing.T) {
 		t.Errorf("milestone 39: %q", got)
 	}
 }
+
+// TestReviewRound1Lines: the three cases PR #792's first review found (comment 7631894223). Wrong behaviours caught: an
+// empty After: takes the next line's quoted title; a > quote after a list marker counts; a lossy line hides a conflict
+// from Q8 (queue side in TestComputeQueueRules).
+//
+// spec: harness / Shared computed next issue
+func TestReviewRound1Lines(t *testing.T) {
+	for _, tc := range []struct{ desc, want string }{
+		{"After:\n> After: Old\nAfter: A", "A"},
+		{"After:   \nAfter: A", "A"},
+		{"**After:**\n\nAfter: A", "A"},
+		{"- > After: Old\nAfter: A", "A"},
+	} {
+		if got := parseAfter(tc.desc); got != tc.want {
+			t.Errorf("parseAfter(%q) = %q, want %q", tc.desc, got, tc.want)
+		}
+		if got := afterTitles(tc.desc); !reflect.DeepEqual(got, []string{tc.want}) {
+			t.Errorf("afterTitles(%q) = %q, want [%q]", tc.desc, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		name, desc string
+		want       []int
+		ok         bool
+	}{
+		{"quote after a - marker only", "- > Order: #1", nil, false},
+		{"quote after a * marker, emphasised", "* > **Order:** #1", nil, false},
+		{"quoted list item beside a prose fallback", "- > Order: #1\nOld plan. Order: #2", []int{2}, true},
+		{"quoted list item beside a current line", "* > Order: #1 -> #2\n- Order: #2 -> #1", []int{2, 1}, true},
+		{"lossy third line refuses at the leading rank", "Order: #1\nOrder: #2\nOrder: #3 > #4", nil, false},
+		{"lossy line beside identical lists refuses", "Order: #1 -> #2\nOrder: #1 -> #2\nOrder: #3 > #4", nil, false},
+		{"lossy prose line refuses at the prose rank", "A. Order: #1\nB. Order: #3 > #4", nil, false},
+	} {
+		got, ok := parseOrder(tc.desc)
+		if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: parseOrder = %v, %v; want %v, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}

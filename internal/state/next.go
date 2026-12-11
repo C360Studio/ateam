@@ -55,8 +55,9 @@ var (
 	// anywhere, but only when an issue list follows it. The letter class stands in for \b, which would refuse a
 	// leading _ of _Order:_.
 	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(order)` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
-	// After: names a milestone title, which has spaces, so it must own its line; a > quote is not the current line (#789).
-	afterLineRE = regexp.MustCompile(`(?im)^[ \t*_-]*after` + labelTail + `(.+?)\s*$`)
+	// After: names a milestone title, which has spaces, so it must own its line: the title never starts on a later
+	// line, and a > quote is not the current line (#789).
+	afterLineRE = regexp.MustCompile(`(?im)^[ \t*_-]*after:[*_]*[ \t]*(.+?)[ \t]*$`)
 	// A Depends on: entry is #n or <owner>/<repo>#n (#784), each ending at its digits, so #5x names #5 and o/r#9x
 	// names o/r#9, and text after the digits ends the list (design D2 (a)). Only #n is scheduled. A pasted link is no
 	// entry, as before #784, so its line still gets Q2 (design D1 (a)).
@@ -81,61 +82,63 @@ func issueRefs(s string) []int {
 // when one is lossy (an issue reference follows the list on its line: Order: #1 > #2 would otherwise read as #1 alone,
 // #610 D2), or when counted lines list different issues (#789 D2).
 func parseOrder(desc string) ([]int, bool) {
-	lists, ok := countedOrders(desc)
-	if !ok || len(lists) == 0 {
+	lists, lossy := countedOrders(desc)
+	if lossy || len(lists) == 0 || orderConflict(lists) {
 		return nil, false
-	}
-	for _, l := range lists[1:] {
-		if !slices.Equal(l, lists[0]) {
-			return nil, false
-		}
 	}
 	return lists[0], true
 }
 
 // countedOrders returns the issue lists of the Order: lines that count (#789 D1): those starting their line (after
-// spaces, a list marker or emphasis), else those inside prose; a line quoted with > never counts. ok is false when a
-// counted line is lossy.
-func countedOrders(desc string) (lists [][]int, ok bool) {
+// spaces, a list marker or emphasis), else those inside prose; a line quoted with >, after any list marker, never
+// counts. A lossy counted line adds no list, since its list is partial, and sets lossy.
+func countedOrders(desc string) (lists [][]int, lossy bool) {
 	var leading, prose [][]int
-	lossy := map[bool]bool{}
+	lossyAt := map[bool]bool{}
 	for _, m := range orderLineRE.FindAllStringSubmatchIndex(desc, -1) {
 		lineStart := strings.LastIndex(desc[:m[2]], "\n") + 1
 		prefix := desc[lineStart:m[2]]
-		if strings.HasPrefix(strings.TrimLeft(prefix, " \t"), ">") {
+		if strings.HasPrefix(strings.TrimLeft(prefix, " \t*_-"), ">") {
 			continue
 		}
 		atStart := strings.Trim(prefix, " \t*_-") == ""
 		rest, _, _ := strings.Cut(desc[m[1]:], "\n")
-		if issueRefRE.MatchString(rest) {
-			lossy[atStart] = true
-		}
-		if atStart {
+		switch {
+		case issueRefRE.MatchString(rest):
+			lossyAt[atStart] = true
+		case atStart:
 			leading = append(leading, issueRefs(desc[m[4]:m[5]]))
-		} else {
+		default:
 			prose = append(prose, issueRefs(desc[m[4]:m[5]]))
 		}
 	}
-	if len(leading) > 0 {
-		return leading, !lossy[true]
+	if len(leading) > 0 || lossyAt[true] {
+		return leading, lossyAt[true]
 	}
-	return prose, !lossy[false]
+	return prose, lossyAt[false]
+}
+
+// orderConflict reports whether counted Order: lists differ.
+func orderConflict(lists [][]int) bool {
+	return slices.ContainsFunc(lists, func(l []int) bool { return !slices.Equal(l, lists[0]) })
 }
 
 // parseAfter returns the milestone title a description's first After: line names, or "".
 func parseAfter(desc string) string {
-	m := afterLineRE.FindStringSubmatch(desc)
-	if m == nil {
-		return ""
+	if titles := afterTitles(desc); len(titles) > 0 {
+		return titles[0]
 	}
-	return strings.TrimRight(m[1], ".")
+	return ""
 }
 
-// afterTitles returns every title a description's After: lines name, as parseAfter reads each.
+// afterTitles returns the title every After: line names, skipping a line whose title is blank. The title is trimmed
+// of emphasis the label's [*_]* gave back, so **After:** alone is blank, not "*".
 func afterTitles(desc string) []string {
 	var out []string
 	for _, m := range afterLineRE.FindAllStringSubmatch(desc, -1) {
-		out = append(out, strings.TrimRight(m[1], "."))
+		if t := strings.TrimRight(strings.TrimSpace(strings.TrimLeft(m[1], "*_")), "."); t != "" {
+			out = append(out, t)
+		}
 	}
 	return out
 }

@@ -291,7 +291,7 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueDanglingAfter, Milestone: m.Title,
 				Message: fmt.Sprintf("After: names %q, which matches no milestone, open or closed", after)})
 		}
-		if lists, ok := countedOrders(m.Description); ok && slices.ContainsFunc(lists, func(l []int) bool { return !slices.Equal(l, lists[0]) }) {
+		if lists, _ := countedOrders(m.Description); orderConflict(lists) {
 			parts := make([]string, len(lists))
 			for i, l := range lists {
 				parts[i] = refList(l)
