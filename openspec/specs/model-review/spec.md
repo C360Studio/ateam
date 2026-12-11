@@ -123,7 +123,7 @@ ATeam SHALL install owner-approved model policy and portable role instructions o
 
 ### Requirement: Read-only dashboard model routing
 
-The authenticated dashboard API SHALL expose configured developer and reviewer model IDs, providers and reasoning efforts separately from model strength, Ponytail discipline mode, runtime identity and PR approval. The UI SHALL render eligible, blocked, unconfigured, invalid and unavailable states with textual reasons.
+The authenticated dashboard API SHALL expose configured developer and reviewer model IDs, providers and reasoning efforts separately from model strength, Ponytail discipline mode, runtime identity and PR approval. It SHALL also expose the live merge gate a policy's tiers declare. The UI SHALL render live, eligible, blocked, unconfigured (policy file absent), invalid and unavailable states with textual reasons.
 
 #### Scenario: Safe routing reads
 
@@ -132,8 +132,14 @@ The authenticated dashboard API SHALL expose configured developer and reviewer m
 
 #### Scenario: Configured eligible and blocked routes
 
-- **WHEN** the selected repository contains a valid review policy
+- **WHEN** the selected repository contains a valid review policy with configured routes
 - **THEN** API and UI display exact developer/reviewer model, provider and effort, with eligibility determined by the existing policy validator and a reason when blocked
+
+#### Scenario: Tiers-only policy shows the live gate
+
+- **WHEN** the selected repository's valid policy declares model tiers and no routes
+- **THEN** API and UI report `live` with each tier's models and the effective values of `cross_provider`, `hold_my_beer` and `review_launch` (omitted switches are off and omitted `review_launch` is manual), state "Routes are optional. This policy configures none.", and do not report unconfigured or present a route as eligible
+- **AND** a valid policy that declares routes and tiers reports its route status as above together with the same live-gate summary
 
 #### Scenario: Absent or unusable policy
 
@@ -158,7 +164,7 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 
 - **WHEN** `.agents/review-policy.json` declares only `version`, `model_tiers`, `effort_bands` and `cross_provider`
 - **THEN** the policy parses, `ateam doctor --check` reports no review violations, and `ateam review route` exits non-zero stating that the policy declares model tiers only
-- **AND** the policy configures no routes: `review route` and `review check` fail closed naming the missing routes, setup and doctor install and expect no route cards, and the dashboard reports `unconfigured`
+- **AND** the policy configures no routes: `review route` and `review check` fail closed naming the missing routes, setup and doctor install and expect no route cards, and the dashboard reports the live gate (`live`), not `unconfigured`
 
 #### Scenario: Malformed tiers
 

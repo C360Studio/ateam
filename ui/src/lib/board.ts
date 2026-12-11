@@ -205,12 +205,20 @@ export interface ConfiguredModel {
 	effort: string;
 }
 
+export interface LiveGate {
+	tiers: { frontier?: string[]; workhorse?: string[]; light?: string[] };
+	cross_provider: boolean;
+	hold_my_beer: boolean;
+	review_launch: string;
+}
+
 export interface ModelRouting {
-	status: 'eligible' | 'blocked' | 'unconfigured' | 'invalid' | 'unavailable';
+	status: 'live' | 'eligible' | 'blocked' | 'unconfigured' | 'invalid' | 'unavailable';
 	reason?: string;
 	developer?: ConfiguredModel;
 	reviewer?: ConfiguredModel;
 	policy_digest?: string;
+	gate?: LiveGate;
 }
 
 export interface RepoEntry {
