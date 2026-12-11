@@ -103,8 +103,9 @@ func parseAfter(desc string) string {
 
 // parseDependsOn returns the issues every Depends on: line across texts names as #n, and whether any line also names
 // an issue as <owner>/<repo>#n or by URL. A qualified entry adds no number, even when it names this repository: it
-// tells queue-check a blocker exists whose state ateam does not read, and never makes next wait (#784).
-func parseDependsOn(texts ...string) (nums []int, qualified bool) {
+// tells queue-check a blocker exists whose state ateam does not read, and never makes next wait (#784). ownURL is the
+// issue's own web URL, which gives its forge's host and mount path for isIssueURL.
+func parseDependsOn(ownURL string, texts ...string) (nums []int, qualified bool) {
 	for _, t := range texts {
 		for _, m := range dependsLineRE.FindAllStringSubmatch(t, -1) {
 			for _, e := range strings.Split(m[1], ",") {
@@ -112,7 +113,7 @@ func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 				if !strings.HasPrefix(e, "#") {
 					// Sentence punctuation after the entry is not part of it: "Depends on: o/r#9." names o/r#9.
 					e = strings.TrimRight(e, ".;:!?)]")
-					if isIssueURL(e) || qualifiedRefRE.MatchString(e) {
+					if isIssueURL(e, ownURL) || qualifiedRefRE.MatchString(e) {
 						qualified = true
 					}
 					continue
@@ -126,41 +127,59 @@ func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 	return nums, qualified
 }
 
-// repoRouteSegments are the path words GitHub and Gitea use under a repository for files, commits and other views,
-// plus GitLab's "-" separator; none can be a forge subpath or the owner/repo of an issue URL (#790 R1).
+// repoRouteSegments are the path words GitHub and Gitea use right after <owner>/<repo> for files, commits and other
+// views, plus GitLab's "-" separator.
 var repoRouteSegments = map[string]bool{
 	"-": true, "blame": true, "blob": true, "commit": true, "commits": true, "compare": true, "edit": true,
 	"issues": true, "media": true, "pull": true, "pulls": true, "raw": true, "releases": true, "src": true,
 	"tree": true, "wiki": true,
 }
 
-// isIssueURL reports whether raw is an http(s) issue page: a path of <owner>/<repo>/issues/<n> with an optional
-// trailing slash, query or fragment. On github.com nothing precedes <owner>; another host may serve the forge under
-// a subpath, but no segment before issues may be a repository route, so a file view such as
-// <owner>/<repo>/blob/main/issues/9 or Gitea's <owner>/<repo>/src/branch/main/issues/9 is not an issue (#790 R1).
-func isIssueURL(raw string) bool {
+// isIssueURL reports whether raw is an http(s) issue page, <root>/<owner>/<repo>/issues/<n> with n in decimal digits
+// and an optional trailing slash, query or fragment (#790 R1-R3). The root is empty on github.com and, on ownURL's
+// host, ownURL's mount path; there the path must match exactly, so any owner or repository name counts. On another
+// host the mount is unknown: a route word marks a file view such as <owner>/<repo>/src/branch/main/issues/9 only
+// where it could follow an owner and repository, at the third segment or later, so a mount like /wiki, an owner
+// named tree or a repository named raw still count.
+func isIssueURL(raw, ownURL string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return false
 	}
-	segs := strings.Split(strings.TrimPrefix(strings.TrimSuffix(u.Path, "/"), "/"), "/")
+	segs := pathSegments(u.Path)
 	n := len(segs)
-	if n < 4 || segs[n-2] != "issues" {
+	if n < 4 || segs[n-2] != "issues" || !decimal(segs[n-1]) || slices.Contains(segs, "") {
 		return false
 	}
-	if _, err := strconv.Atoi(segs[n-1]); err != nil {
-		return false
+	host := strings.ToLower(u.Host)
+	if host == "github.com" || host == "www.github.com" {
+		return n == 4
 	}
-	host := strings.ToLower(u.Hostname())
-	if (host == "github.com" || host == "www.github.com") && n != 4 {
-		return false
+	if own, err := url.Parse(ownURL); err == nil && strings.EqualFold(own.Host, u.Host) && len(pathSegments(own.Path)) >= 4 {
+		ownSegs := pathSegments(own.Path)
+		mount := ownSegs[:len(ownSegs)-4]
+		return n == len(mount)+4 && slices.EqualFunc(mount, segs[:len(mount)], strings.EqualFold)
 	}
-	for _, s := range segs[:n-2] {
-		if s == "" || repoRouteSegments[strings.ToLower(s)] {
+	for _, s := range segs[2 : n-2] {
+		if repoRouteSegments[strings.ToLower(s)] {
 			return false
 		}
 	}
 	return true
+}
+
+func pathSegments(p string) []string {
+	return strings.Split(strings.TrimPrefix(strings.TrimSuffix(p, "/"), "/"), "/")
+}
+
+// decimal reports whether s is one or more ASCII digits; strconv.Atoi would also take a sign (#790 R3).
+func decimal(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // parseClaims returns the issues a PR body names with a closing keyword or Addresses. prURL is the PR's own web

@@ -300,10 +300,10 @@ func TestNextParsers(t *testing.T) {
 	if got := parseAfter("Some prose.\nAfter: v0.4.6 Queue health and coordinator\nOrder: #1"); got != "v0.4.6 Queue health and coordinator" {
 		t.Errorf("After: = %q", got)
 	}
-	if got, _ := parseDependsOn("body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
+	if got, _ := parseDependsOn("", "body without one", "Depends on: #418 (shared next). Related: #411.", "- **Depends on:** #5, #6"); !reflect.DeepEqual(got, []int{418, 5, 6}) {
 		t.Errorf("Depends on: = %v, want [418 5 6]", got)
 	}
-	if got, _ := parseDependsOn("This depends on: #3 in prose"); got != nil {
+	if got, _ := parseDependsOn("", "This depends on: #3 in prose"); got != nil {
 		t.Errorf("mid-line prose read as Depends on: %v", got)
 	}
 	if got := parseClaims("Closes #418\nfixes #2, resolved #3 and Addresses: #4; see #5", ""); !reflect.DeepEqual(got, []int{418, 2, 3, 4}) {
@@ -348,7 +348,7 @@ func TestLabelLeniencyIsShared(t *testing.T) {
 	for _, emph := range []string{"", "**", "_", "__"} {
 		order, ok := parseOrder(emph + "Order:" + emph + " #1 -> #2")
 		after := parseAfter(emph + "After:" + emph + " v1 Title")
-		depends, _ := parseDependsOn(emph + "Depends on:" + emph + " #5, #6")
+		depends, _ := parseDependsOn("", emph+"Depends on:"+emph+" #5, #6")
 		if !ok || !reflect.DeepEqual(order, []int{1, 2}) || after != "v1 Title" || !reflect.DeepEqual(depends, []int{5, 6}) {
 			t.Errorf("emphasis %q: Order %v %v, After %q, Depends on %v", emph, order, ok, after, depends)
 		}
@@ -675,58 +675,132 @@ func TestDependsOnQualified(t *testing.T) {
 		{"Depends on: https://github.com/o/r/blob/main/issues/9.md, #5", []int{5}, false},
 		{"Depends on: other/repo#9x, #5", []int{5}, false},
 		{"Depends on: #5, other/repo#9).", []int{5}, true},
+		// #790 R3: a signed number is not an issue number; a route word used as a name still is.
+		{"Depends on: https://github.com/o/r/issues/-9, #5", []int{5}, false},
+		{"Depends on: https://github.com/team/src/issues/9, #5", []int{5}, true},
 		// #790 R2: a numeric file path and a path with no repository are not issues.
 		{"Depends on: https://github.com/o/r/blob/main/issues/9", nil, false},
 		{"Depends on: https://github.com/o/issues/9", nil, false},
 		{"Depends on: https://github.com/o/r/blob/main/issues/9, #5", []int{5}, false},
 	} {
-		got, q := parseDependsOn(tc.text)
+		got, q := parseDependsOn("", tc.text)
 		if !reflect.DeepEqual(got, tc.want) || q != tc.qualified {
 			t.Errorf("parseDependsOn(%q) = %v, %v; want %v, %v", tc.text, got, q, tc.want, tc.qualified)
 		}
 	}
 }
 
-// TestIsIssueURL: each want is decided by hand from the URL's shape on its forge (#790 R2): GitHub issues are
-// exactly /<owner>/<repo>/issues/<n>; Gitea or GitHub Enterprise may sit under a subpath; file, commit and other
-// repository views ending in issues/<n> are not issues.
+// TestIsIssueURL: each want is decided by hand from the URL's shape on its forge (#790 R2, R3): GitHub issues are
+// exactly /<owner>/<repo>/issues/<n>; on the issue's own forge host the mount comes from its own URL and the path
+// must match exactly; on another host a route word marks a file view only after an owner and repository. The
+// number is ASCII digits only.
 //
 // spec: harness / Queue health checks
 func TestIsIssueURL(t *testing.T) {
+	const ownSub = "https://gitea.example.test/sub/me/mine/issues/1"
 	for _, tc := range []struct {
-		url  string
-		want bool
+		url, own string
+		want     bool
 	}{
-		{"https://github.com/o/r/issues/9", true},
-		{"https://GitHub.com/o/r/issues/9/", true},
-		{"https://github.com/o/r/issues/9?q=1#issuecomment-2", true},
-		{"http://www.github.com/o/r/issues/9", true},
-		{"https://gitea.example.test/o/r/issues/3", true},
-		{"https://gitea.example.test/sub/o/r/issues/3", true},
-		{"https://ghe.example.test/deep/sub/o/r/issues/3/#c", true},
-		{"https://github.com/o/r/blob/main/issues/9", false},
-		{"https://github.com/o/issues/9", false},
-		{"https://github.com/sub/o/r/issues/9", false},
-		{"https://github.com/o/r/tree/main/issues/9", false},
-		{"https://github.com/o/r/blob/main/issues/9.md", false},
-		{"https://github.com/o/r/pull/9", false},
-		{"https://github.com/o/r/issues/new", false},
-		{"https://github.com/o/r/issues", false},
-		{"https://gitea.example.test/o/r/src/branch/main/issues/9", false},
-		{"https://gitea.example.test/o/r/raw/branch/main/issues/9", false},
-		{"https://gitea.example.test/o/r/media/branch/main/issues/9", false},
-		{"https://gitea.example.test/o/r/src/commit/abc/issues/9", false},
-		{"https://gitea.example.test/o/r/blame/branch/main/issues/9", false},
-		{"https://gitea.example.test/o/r/pulls/9", false},
-		{"https://gitlab.example.test/g/p/-/blob/main/issues/9", false},
-		{"https://gitea.example.test//r/issues/9", false},
-		{"https://gitea.example.test/r/issues/9", false},
-		{"https://gitea.example.test/o/r/issues/issues/9", false},
-		{"ftp://github.com/o/r/issues/9", false},
-		{"https:///o/r/issues/9", false},
+		{"https://github.com/o/r/issues/9", "", true},
+		{"https://GitHub.com/o/r/issues/9/", "", true},
+		{"https://github.com/o/r/issues/9?q=1#issuecomment-2", "", true},
+		{"http://www.github.com/o/r/issues/9", "", true},
+		{"https://github.com/team/src/issues/9", "", true},
+		{"https://github.com/tree/r/issues/9", "", true},
+		{"https://github.com/o/raw/issues/9", "", true},
+		{"https://github.com/wiki/issues/issues/9", "", true},
+		{"https://github.com/o/r/issues/007", "", true},
+		{"https://gitea.example.test/o/r/issues/3", "", true},
+		{"https://gitea.example.test/o/raw/issues/9", "", true},
+		{"https://gitea.example.test/tree/r/issues/9", "", true},
+		{"https://gitea.example.test/wiki/o/r/issues/3", "", true},
+		{"https://gitea.example.test/sub/o/r/issues/3", "", true},
+		{"https://ghe.example.test/deep/sub/o/r/issues/3/#c", "", true},
+		{"https://gitea.example.test/sub/o/raw/issues/9", ownSub, true},
+		{"https://gitea.example.test/sub/src/tree/issues/9", ownSub, true},
+		{"https://GITEA.example.test/Sub/o/r/issues/9", ownSub, true},
+		{"https://gitea.example.test/wiki/o/r/issues/3", "https://gitea.example.test/wiki/me/mine/issues/1", true},
+		{"https://gitea.example.test/o/raw/issues/9", "https://gitea.example.test/me/mine/issues/1", true},
+		{"https://gitea.example.test/o/r/issues/9", "not a url \x7f", true},
+		{"https://github.com/o/r/issues/-9", "", false},
+		{"https://github.com/o/r/issues/+9", "", false},
+		{"https://gitea.example.test/o/r/issues/+9", "", false},
+		{"https://gitea.example.test/sub/o/r/issues/-9", ownSub, false},
+		{"https://github.com/o/r/issues/9a", "", false},
+		{"https://github.com/o/r/issues/٩", "", false},
+		{"https://github.com/o/r/blob/main/issues/9", "", false},
+		{"https://github.com/o/issues/9", "", false},
+		{"https://github.com/sub/o/r/issues/9", "", false},
+		{"https://github.com/o/r/tree/main/issues/9", "", false},
+		{"https://github.com/o/r/blob/main/issues/9.md", "", false},
+		{"https://github.com/o/r/pull/9", "", false},
+		{"https://github.com/o/r/issues/new", "", false},
+		{"https://github.com/o/r/issues", "", false},
+		{"https://gitea.example.test/o/r/src/branch/main/issues/9", "", false},
+		{"https://gitea.example.test/o/r/raw/branch/main/issues/9", "", false},
+		{"https://gitea.example.test/o/r/media/branch/main/issues/9", "", false},
+		{"https://gitea.example.test/o/r/src/commit/abc/issues/9", "", false},
+		{"https://gitea.example.test/o/r/blame/branch/main/issues/9", "", false},
+		{"https://gitea.example.test/o/r/issues/issues/9", "", false},
+		{"https://gitea.example.test/sub/o/r/src/branch/main/issues/9", ownSub, false},
+		{"https://gitea.example.test/o/r/issues/9", ownSub, false},
+		{"https://gitea.example.test/other/o/r/issues/9", ownSub, false},
+		{"https://gitea.example.test/o/r/pulls/9", "", false},
+		{"https://gitlab.example.test/g/p/-/blob/main/issues/9", "", false},
+		{"https://gitea.example.test//r/issues/9", "", false},
+		{"https://gitea.example.test/r/issues/9", "", false},
+		{"ftp://github.com/o/r/issues/9", "", false},
+		{"https:///o/r/issues/9", "", false},
 	} {
-		if got := isIssueURL(tc.url); got != tc.want {
-			t.Errorf("isIssueURL(%q) = %v; want %v", tc.url, got, tc.want)
+		if got := isIssueURL(tc.url, tc.own); got != tc.want {
+			t.Errorf("isIssueURL(%q, %q) = %v; want %v", tc.url, tc.own, got, tc.want)
+		}
+	}
+}
+
+// TestIssueURLQueueOutcomes: a status:blocked issue naming only the URL gets Q2 exactly when the URL is not an issue
+// page, and a URL clears Q2 exactly as its <owner>/<repo>#n shorthand does (#790 R3 ruling, comment 7628587020).
+//
+// spec: harness / Queue health checks
+func TestIssueURLQueueOutcomes(t *testing.T) {
+	calm := &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", OpenIssues: 1}}}
+	findings := func(forge, own, body string) []QueueFinding {
+		c := mapForgeItemToCard(forgeIssuePayload{Number: 1, Title: "t", State: "OPEN", HTMLURL: own, Body: body}, false, forge)
+		c.Milestone, c.MilestoneDescription, c.Labels = "A", "Order: #1", []string{"status:blocked"}
+		return computeQueue([]BoardCard{c}, forge, calm, 15).Findings
+	}
+	const ghOwn = "https://github.com/me/mine/issues/1"
+	const gtOwn = "https://gitea.example.test/me/mine/issues/1"
+	for _, tc := range []struct {
+		forge, own, url, shorthand string
+	}{
+		{"github", ghOwn, "https://github.com/team/src/issues/9", "team/src#9"},
+		{"github", ghOwn, "https://github.com/tree/r/issues/9", "tree/r#9"},
+		{"gitea", gtOwn, "https://github.com/team/src/issues/9", "team/src#9"},
+		{"gitea", gtOwn, "https://gitea.example.test/o/raw/issues/9", "o/raw#9"},
+		{"gitea", "https://gitea.example.test/wiki/me/mine/issues/1", "https://gitea.example.test/wiki/o/r/issues/3", "o/r#3"},
+		{"gitea", gtOwn, "https://other.example.test/wiki/o/r/issues/3", "o/r#3"},
+		{"github", ghOwn, "https://upstream.example.test/o/raw/issues/9", "o/raw#9"},
+	} {
+		if got := findings(tc.forge, tc.own, "Depends on: "+tc.shorthand); len(got) != 0 {
+			t.Errorf("shorthand %s: findings = %+v; want none", tc.shorthand, got)
+		}
+		if got := findings(tc.forge, tc.own, "Depends on: "+tc.url); len(got) != 0 {
+			t.Errorf("%s: findings = %+v; want none, as its shorthand %s", tc.url, got, tc.shorthand)
+		}
+	}
+	for _, tc := range []struct{ forge, own, url string }{
+		{"github", ghOwn, "https://github.com/o/r/issues/-9"},
+		{"github", ghOwn, "https://github.com/o/r/issues/+9"},
+		{"gitea", gtOwn, "https://gitea.example.test/o/r/issues/+9"},
+		{"github", ghOwn, "https://github.com/o/r/blob/main/issues/9"},
+		{"github", ghOwn, "https://github.com/o/issues/9"},
+		{"gitea", gtOwn, "https://gitea.example.test/o/r/src/branch/main/issues/9"},
+		{"github", ghOwn, "https://upstream.example.test/o/r/src/branch/main/issues/9"},
+	} {
+		if got := findings(tc.forge, tc.own, "Depends on: "+tc.url); len(got) != 1 || got[0].Rule != "Q2" {
+			t.Errorf("%s: findings = %+v; want one Q2", tc.url, got)
 		}
 	}
 }
