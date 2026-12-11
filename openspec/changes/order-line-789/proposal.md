@@ -1,5 +1,6 @@
 # Proposal: order-line-789
 Approved-by: cglusky (2026-12-11) sha256:34a290549fe8
+Judged-by: codex (gpt-6.2-astra, medium) sha256:0adc85b0c7d0
 
 ## Track
 
