@@ -57,13 +57,11 @@ var (
 	orderLineRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])order` + labelTail + `(#\d+(?:\s*(?:->|→|,)\s*#\d+)*)`)
 	// After: names a milestone title, which has spaces, so it must own its line.
 	afterLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*after` + labelTail + `(.+?)\s*$`)
-	// A Depends on: entry is #n or <owner>/<repo>#n (#784); only #n is scheduled. A qualified entry runs to the next
-	// comma or space, so trailing text cannot end the list before a following #n (#790 R1); parseDependsOn then
-	// decides whether it names an issue. A pasted link is no entry, as before #784, so its line still gets Q2
-	// (design D1 (a)).
-	dependsEntry   = `(?:#\d+|[\w.-]+/[\w.-]+#\d+[^\s,]*)`
-	qualifiedRefRE = regexp.MustCompile(`^[\w.-]+/[\w.-]+#\d+$`)
-	dependsLineRE  = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(` + dependsEntry + `(?:\s*,\s*` + dependsEntry + `)*)`)
+	// A Depends on: entry is #n or <owner>/<repo>#n (#784), each ending at its digits, so #5x names #5 and o/r#9x
+	// names o/r#9, and text after the digits ends the list (design D2 (a)). Only #n is scheduled. A pasted link is no
+	// entry, as before #784, so its line still gets Q2 (design D1 (a)).
+	dependsEntry  = `(?:#\d+|[\w.-]+/[\w.-]+#\d+)`
+	dependsLineRE = regexp.MustCompile(`(?im)^[\s>*_-]*depends on` + labelTail + `(` + dependsEntry + `(?:\s*,\s*` + dependsEntry + `)*)`)
 	// A claim names its issue as #n, <owner>/<repo>#n or the issue's URL (#623 D2).
 	claimRE    = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|addresses):?\s+(?:#(\d+)|([\w.-]+)/([\w.-]+)#(\d+)|(https?://\S*/issues/\d+))\b`)
 	issueRefRE = regexp.MustCompile(`#(\d+)`)
@@ -111,10 +109,7 @@ func parseDependsOn(texts ...string) (nums []int, qualified bool) {
 			for _, e := range strings.Split(m[1], ",") {
 				e = strings.TrimSpace(e)
 				if !strings.HasPrefix(e, "#") {
-					// Sentence punctuation after the entry is not part of it: "Depends on: o/r#9." names o/r#9.
-					if qualifiedRefRE.MatchString(strings.TrimRight(e, ".;:!?)]")) {
-						qualified = true
-					}
+					qualified = true
 					continue
 				}
 				if n, err := strconv.Atoi(e[1:]); err == nil && !slices.Contains(nums, n) {
