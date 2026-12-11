@@ -16,7 +16,7 @@
 ## 3. Close
 
 - [x] 3.1 `task verify`, `ateam doctor --check` green; evidence in the PR. Done: green at f081022 (task verify exit 0, ateam doctor --check exit 0); evidence in PR #790.
-- [ ] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`.
+- [x] 3.2 After the approving review record, archive this change in a document-only commit and hand off `holding`. Done: archived after the approving record (codex (gpt-6.2-astra, medium), APPROVE at 2d8f4d8, PR #790 comment 7631334020); the coordinator released the PR to arm directly.
 
 ## 4. Review round 1 (REQUEST CHANGES at 3d84e97, PR #790 comment 7627898641)
 
