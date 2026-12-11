@@ -181,6 +181,68 @@ func TestComputeQueueRules(t *testing.T) {
 			want: []QueueFinding{{Rule: "Q7", Milestone: "B", Message: `After: names "v0.6.0 Watch", which matches no milestone, open or closed`}},
 		},
 		{
+			name:  "Q8 hit: Order: lines list different issues, After: lines name different titles",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "Order: #1 -> #2\nOrder: #2 -> #1", OpenIssues: 2},
+				{Title: "C", Description: "Order: #5\nAfter: A\nAfter: line moved to A by claude", OpenIssues: 1},
+			}},
+			want: []QueueFinding{
+				{Rule: "Q8", Milestone: "B", Message: "Order: lines list different issues (#1, #2; #2, #1), so next reads no order"},
+				{Rule: "Q8", Milestone: "C", Message: `After: lines name different titles (["A" "line moved to A by claude"]), so next reads the first`},
+			},
+		},
+		{
+			name:  "Q8 miss: a repeat, a case change, and lines outside the counted rank",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "Order: #1 -> #2\n**Order:** #1 -> #2\nOld. Order: #2 -> #1\n> Order: #9\nAfter: a\nAfter: A\n> After: Gone", OpenIssues: 2},
+			}},
+		},
+		{
+			name:  "Q8 hit: a lossy line does not hide a conflict, at either rank",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "Order: #1\nOrder: #2\nOrder: #3 > #4", OpenIssues: 2},
+				{Title: "C", Description: "X. Order: #1\nY. Order: #2\nZ. Order: #3 > #4", OpenIssues: 2},
+			}},
+			want: []QueueFinding{
+				{Rule: "Q8", Milestone: "B", Message: "Order: lines list different issues (#1; #2), so next reads no order"},
+				{Rule: "Q8", Milestone: "C", Message: "Order: lines list different issues (#1; #2), so next reads no order"},
+			},
+		},
+		{
+			name:  "Q8 miss: empty After: above a quote, quoted list items, a lower-rank conflict, a lossy line beside identical lists",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "B", Description: "After:\n> After: Old\nAfter: A", OpenIssues: 1},
+				{Title: "C", Description: "- > Order: #1\nOrder: #2\n* > **Order:** #3", OpenIssues: 1},
+				{Title: "D", Description: "Order: #1\nOld. Order: #2", OpenIssues: 1},
+				{Title: "E", Description: "Order: #1 -> #2\nOrder: #1 -> #2\nOrder: #3 > #4", OpenIssues: 1},
+			}},
+		},
+		{
+			name:  "Q7 miss and Q8 hit: titles with a leading _ or * are read as written",
+			cards: []BoardCard{issue(1, "A", desc)},
+			ms: &MilestoneSnapshot{Items: []MilestoneCount{
+				{Title: "A", OpenIssues: 3},
+				{Title: "_Alpha", OpenIssues: 1},
+				{Title: "Alpha", OpenIssues: 1},
+				{Title: "B", Description: "After: _Alpha", OpenIssues: 1},
+				{Title: "C", Description: "After: *_Alpha\nAfter: __", OpenIssues: 1},
+				{Title: "D", Description: "After: _Alpha\nAfter: Alpha", OpenIssues: 1},
+			}},
+			want: []QueueFinding{
+				{Rule: "Q7", Milestone: "C", Message: `After: names "*_Alpha", which matches no milestone, open or closed`},
+				{Rule: "Q8", Milestone: "C", Message: `After: lines name different titles (["*_Alpha" "__"]), so next reads the first`},
+				{Rule: "Q8", Milestone: "D", Message: `After: lines name different titles (["_Alpha" "Alpha"]), so next reads the first`},
+			},
+		},
+		{
 			name:  "Q7 miss: no After line",
 			cards: []BoardCard{issue(1, "A", desc)},
 			ms:    &MilestoneSnapshot{Items: []MilestoneCount{{Title: "A", Description: "Order: #1 -> #2", OpenIssues: 3}}},

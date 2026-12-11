@@ -192,6 +192,9 @@ const (
 	QueueOverloaded       = "Q5"
 	QueueFinished         = "Q6"
 	QueueDanglingAfter    = "Q7"
+	// QueueConflictingLines is a milestone whose counted Order: lines list different issues, or whose After: lines
+	// name different titles (#789).
+	QueueConflictingLines = "Q8"
 	// QueueUnread is a status:blocked issue whose comments were not read, so Q1 and Q2 cannot be decided.
 	QueueUnread = "unread"
 )
@@ -287,6 +290,18 @@ func computeQueue(cards []BoardCard, forge string, ms *MilestoneSnapshot, maxOpe
 			!slices.ContainsFunc(ms.Closed, func(t string) bool { return strings.EqualFold(t, after) }) {
 			res.Findings = append(res.Findings, QueueFinding{Rule: QueueDanglingAfter, Milestone: m.Title,
 				Message: fmt.Sprintf("After: names %q, which matches no milestone, open or closed", after)})
+		}
+		if lists, _ := countedOrders(m.Description); orderConflict(lists) {
+			parts := make([]string, len(lists))
+			for i, l := range lists {
+				parts[i] = refList(l)
+			}
+			res.Findings = append(res.Findings, QueueFinding{Rule: QueueConflictingLines, Milestone: m.Title,
+				Message: "Order: lines list different issues (" + strings.Join(parts, "; ") + "), so next reads no order"})
+		}
+		if titles := afterTitles(m.Description); slices.ContainsFunc(titles, func(t string) bool { return !strings.EqualFold(t, titles[0]) }) {
+			res.Findings = append(res.Findings, QueueFinding{Rule: QueueConflictingLines, Milestone: m.Title,
+				Message: fmt.Sprintf("After: lines name different titles (%q), so next reads the first", titles)})
 		}
 	}
 	return res
