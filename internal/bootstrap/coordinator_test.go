@@ -85,8 +85,6 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"Never write a review record or turn a rejection into an approval",
 			"Never apply `gate-change-approved`, tag or release",
 			"comment on each issue you move with the old and new line",
-			// feature-freeze-705 D1-D4.
-			"Until v1, place an unplaced issue that is not a bug in the milestone `Under consideration`, and never move an issue out of it, which is the owner's: a bug is ateam doing something other than its docs or specs say, or a supported host or flow being blocked, while a new setting, flag, policy field, command, host or language is a feature, and an issue that is both is placed as a bug with your ruling naming the new mechanism it leaves out.",
 			// status-label-route-443 D1-D4.
 			"put your answer on a line starting `Ruling:` in your comment, and remove that label",
 			"every issue its `Depends on:` lines name is closed and every pull request they name is merged",
@@ -150,6 +148,45 @@ func TestInitShipsJudgeContract(t *testing.T) {
 	}
 	if v := CheckParity(dir); len(v) != 0 {
 		t.Fatalf("fresh init has violations: %v", v)
+	}
+}
+
+// spec: harness / Judge approvals under the hold-my-beer opt-in
+func TestAteamFreezeIsNotShipped(t *testing.T) {
+	// judge-freeze-782 D1-D4: ateam's own freeze (#705) binds ateam's judges through its root
+	// AGENTS.md, which init does not ship, and no file init writes names ateam's milestone.
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	shipped := 0
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		shipped++
+		if strings.Contains(string(data), "Under consideration") {
+			t.Errorf("init ships ateam's own milestone in %s", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shipped == 0 {
+		t.Fatal("init wrote no files: the check would prove nothing")
+	}
+	agents, err := os.ReadFile(filepath.Join(repoRoot(t), "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rule = "Until v1 (#705), a judge placing an unplaced issue that is not a bug puts it in the milestone `Under consideration`, and never moves an issue out of it, which is the owner's: a bug is ateam doing something other than its docs or specs say, or a supported host or flow being blocked, while a new setting, flag, policy field, command, host or language is a feature, and an issue that is both is placed as a bug with the ruling naming the new mechanism it leaves out"
+	if !strings.Contains(string(agents), rule) {
+		t.Errorf("root AGENTS.md lacks ateam's freeze rule %q", rule)
 	}
 }
 

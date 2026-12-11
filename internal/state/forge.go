@@ -981,7 +981,7 @@ func placementRecord(line, milestone string) (isPlacement bool, marker int) {
 	for _, p := range []string{"placed in ", "placed on ", "placed at ", "scheduled in "} {
 		verb = verb || strings.HasPrefix(lead, p)
 	}
-	if !verb || !hasWord(line, words[0]) {
+	if !verb || !hasWord(rest, words[0]) {
 		return false, -1
 	}
 	if loc := rulingMarkerRe.FindStringIndex(rest); loc != nil {
@@ -996,12 +996,23 @@ func placementOnly(decision, milestone string) bool {
 	return isPlacement && marker < 0
 }
 
-// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots, so
-// "v0.4.17." holds v0.4.17 and "v0.4.170" does not.
+// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots and
+// hyphens, so "v0.4.17." holds v0.4.17 and "v0.4.170" does not, and "v0.1.0-alpha.19" holds a pre-release title
+// whole and not v0.1.0-alpha.1 (#779). A word that is only dots and hyphens, such as "-", matches only an identical
+// token, so a stray "." never stands in for it.
 func hasWord(line, word string) bool {
-	tokens := strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' })
+	tokens := strings.FieldsFunc(line, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' && r != '-'
+	})
+	want := strings.Trim(word, ".-")
 	for _, t := range tokens {
-		if strings.EqualFold(strings.Trim(t, "."), strings.Trim(word, ".")) {
+		if want == "" {
+			if t == word {
+				return true
+			}
+			continue
+		}
+		if strings.EqualFold(strings.Trim(t, ".-"), want) {
 			return true
 		}
 	}
