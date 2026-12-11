@@ -117,7 +117,7 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			"A judge's write outside the edits `.agents/contracts/judge.md` permits for its question and its ruling quotes voids that ruling",
 		},
 		".agents/skills/coordinate/SKILL.md": {
-			"the developer run fixes the findings it rules blocking and files the rest as follow-up issues, then request a fresh review",
+			"the developer run fixes the findings it rules blocking, or cuts the mechanism it rules unneeded, and files the rest as follow-up issues; then request the next review",
 			"or a status-labelled issue's number with its `ateam state queue-check` finding)",
 			"After a judge removes a status label, run `ateam state sync`, so `ateam state next` can name the issue.",
 			// judge-commit-585 D1-D2.
@@ -254,6 +254,44 @@ func TestInitShipsJudgeRoundLimit(t *testing.T) {
 		".agents/contracts/architect.md": {
 			"after a third judge ruling of No on one change the owner may",
 			"every judge ruling of No on the change",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(data), w) {
+				t.Errorf("shipped %s lacks %q", rel, w)
+			}
+		}
+	}
+}
+
+// spec: harness / Judge approvals under the hold-my-beer opt-in
+func TestInitShipsThirdRejectionJudge(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the judged proposal (#783): the third-rejection judge is neither run's model, one judged
+	// continuation per pull request, the mechanism-cut question, the outside-read continue line, and the same reviewer.
+	pick := "on a provider different from both the implementer and the reviewer when your host offers one, otherwise on a model different from both runs' models, on a provider other than the implementer's while `cross_provider` is `true`"
+	for rel, want := range map[string][]string{
+		".agents/contracts/coordinator.md": {
+			"Start the judge for a third `Verdict: REQUEST CHANGES` " + pick + ", and when no run qualifies, stop for the owner.",
+			"a fourth or later `Verdict: REQUEST CHANGES` on one pull request stops for the owner, never a judge.",
+		},
+		".agents/contracts/judge.md": {
+			"When earlier rounds argued a mechanism's details, first ask whether that mechanism needs to exist",
+			"The judge that orders an outside read includes `review-rounds-continue: 3` in that ruling",
+			"A fourth rejection goes to the owner, never a judge.",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"On a third `Verdict: REQUEST CHANGES`, start the judge " + pick + "; when no run qualifies, stop the unit for the owner",
+			"request no review until the revised proposal is approved and the developer run has made the approved changes",
+			"with the `--reviewer-session` line from the third record while that session is live",
+			"A fourth or later `Verdict: REQUEST CHANGES` on one pull request stops the unit for the owner, never a judge",
 		},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
