@@ -45,5 +45,5 @@
 - [x] 8.3 The literal at `internal/state/next_test.go:667` (`Depends on: other/repo#9x, #5` → [5], false) becomes nil, true. Done.
 - [x] 8.4 The comment at `internal/state/state.go:596-597` drops "or by URL" (round-5 non-blocking finding). Done.
 - [x] 8.5 Spec delta: scenario *Where a blocker in another repository ends* with both round-5 inputs, in the proposal commit. Accept: `task spec:check`. Done in b16f675.
-- [ ] 8.6 Post the round-5 invariant note naming every path of the end rule: single-line and multi-line texts, emphasis, punctuation, mixed lists in both orders, Q1 skip, both forge sync paths, `next`.
+- [x] 8.6 Post the round-5 invariant note naming every path of the end rule: single-line and multi-line texts, emphasis, punctuation, mixed lists in both orders, Q1 skip, both forge sync paths, `next`. Done: PR #790 comment 7631139698.
 
