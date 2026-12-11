@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [x] 1.1 Owner approves `proposal.md`. Done: owner "approved per your recommendations" (decisions 1(a), 2(a), 3(a)) at sha256:34a290549fe8, in the developer session.
+- [x] 1.1 Owner approves `proposal.md`. Done: owner "approved per your recommendations" (decisions 1(a), 2(a), 3(a)) at sha256:34a290549fe8, in the developer session. Re-approved after merging main (#790) rebased the spec delta: owner "approve #789 at sha256:0adc85b0c7d0" (said in the coordinator session on 2026-12-11, relayed unchanged by the coordinator), after the judge's Yes (PR #792 comment 7631650736).
 
 ## 2. Implementation
 
