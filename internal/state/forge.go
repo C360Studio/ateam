@@ -983,12 +983,15 @@ func placementOnly(decision, milestone string) bool {
 	return isPlacement && marker < 0
 }
 
-// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots, so
-// "v0.4.17." holds v0.4.17 and "v0.4.170" does not.
+// hasWord reports whether word appears in line as a whole token, ignoring case; a token keeps its inner dots and
+// hyphens, so "v0.4.17." holds v0.4.17 and "v0.4.170" does not, and "v0.1.0-alpha.19" holds a pre-release title
+// whole and not v0.1.0-alpha.1 (#779).
 func hasWord(line, word string) bool {
-	tokens := strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' })
+	tokens := strings.FieldsFunc(line, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' && r != '-'
+	})
 	for _, t := range tokens {
-		if strings.EqualFold(strings.Trim(t, "."), strings.Trim(word, ".")) {
+		if strings.EqualFold(strings.Trim(t, ".-"), strings.Trim(word, ".-")) {
 			return true
 		}
 	}

@@ -36,7 +36,7 @@ Only after that yes, and in this order:
 2. Create each new issue in its milestone, with its `Depends on: #n` lines in the body (`gh issue create --milestone '<title>'`; Gitea `POST /repos/{owner}/{repo}/issues` with the milestone id).
 3. Move each existing issue (`gh issue edit <n> --milestone '<title>'`; Gitea `PATCH /repos/{owner}/{repo}/issues/{index}`), add its `Depends on: #n` lines as a comment, and remove the labels the draft listed.
 4. Write each milestone description with `new-<k>` replaced by the created issue number, ending with `Sequence written by <agent> <YYYY-MM-DD> on the owner's approval.` (`gh api -X PATCH 'repos/{owner}/{repo}/milestones/<number>' -f description=...`; Gitea `PATCH /repos/{owner}/{repo}/milestones/{id}`).
-5. Comment once on each existing issue whose milestone, order or labels changed: `Owner decision <YYYY-MM-DD> (recorded by <agent> on the owner's approval): <what changed>`.
+5. Comment once on each existing issue whose milestone, order or labels changed: `Owner decision <YYYY-MM-DD> (recorded by <agent> on the owner's approval): <what changed>`. When an issue is placed in a milestone or reordered within it, start the change description with `placed in <milestone title>` and include the position if its order changed. For a label-only edit, describe the actual label change.
 
 When a write fails, stop: tell the owner what was written and what was not, and write nothing else.
 
