@@ -1,5 +1,6 @@
 # Proposal: hook-latency-warn-800
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, medium) sha256:f3ed852d7089
 
 ## Track
 
