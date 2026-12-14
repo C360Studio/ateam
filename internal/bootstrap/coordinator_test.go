@@ -99,7 +99,9 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			// judge-simplicity-532 D1-D5.
 			"When `ateam state mode` reports `on` (the default), a ruling on a proposal, a design question or a developer's question answers two questions: is it correct, and is it the simplest correct design.",
 			"walk the Ponytail decision ladder in `AGENTS.md` for each decision and name every mechanism that no binding rule, owner ruling or accepted design requires, with replacement wording that removes it.",
-			"While one remains, answer No with that wording and write no `Judged-by:` line;",
+			"While one remains, answer No with that wording and write no `Judged-by:` line,",
+			// judge-yes-with-edits-799 D2: the veto is qualified, so it cannot contradict the later-round rule.
+			"except for a later round's new point the edit did not introduce and no real input reaches, which the next paragraph lists as non-blocking;",
 			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
 			"With the mode `off`, rule on correctness only.",
 			// judge-gate-proposal-608 D2.
@@ -280,7 +282,9 @@ func TestInitShipsJudgeYesWithEdits(t *testing.T) {
 		".agents/contracts/judge.md": {
 			"answer `Ruling: Yes, with these edits` only for a correct, simplest design whose every remaining change is wording",
 			"give each as an exact old/new pair in the change's documents under `openspec/changes/<id>/`, and write nothing",
+			"Stay open while the developer run applies exactly those pairs and pauses again",
 			"check the full diff from the head you ruled at to the new head against the pairs",
+			"When it matches, write `Judged-by:` at the resulting digest and remove the hold as above, and post a comment quoting the line;",
 			"on any mismatch, answer No naming it and write nothing",
 			"first check that each change they required was made",
 			"A new point blocks only when the edit introduced it or a real input reaches it",
@@ -310,6 +314,38 @@ func TestInitShipsJudgeYesWithEdits(t *testing.T) {
 			if !strings.Contains(string(data), w) {
 				t.Errorf("shipped %s lacks %q", rel, w)
 			}
+		}
+	}
+}
+
+// spec: harness / Judge approval with edits and later judge rounds
+func TestInitShipsJudgeLaterRoundCases(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".agents", "contracts", "judge.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	judge := string(data)
+	// One example, four rounds (#802 review, finding 1): a proposal keeps an unneeded retry wrapper that no binding
+	// rule requires. Each case names the outcome and the shipped clause that decides it; the veto's qualification and
+	// the later-round rule must both be present, or the later rounds get opposite instructions.
+	for _, tc := range []struct{ name, outcome, clause string }{
+		{"first round names the wrapper", "No",
+			"While one remains, answer No with that wording and write no `Judged-by:` line,"},
+		{"later round finds the unchanged wrapper, no input reaches it", "Non-blocking, Yes stands",
+			"except for a later round's new point the edit did not introduce and no real input reaches, which the next paragraph lists as non-blocking;"},
+		{"later round finds the unchanged wrapper, no input reaches it", "Non-blocking, Yes stands",
+			"list any other, a missed simplicity point included, under `Non-blocking:`, which does not stop a Yes"},
+		{"the round-one edit added a second wrapper", "No",
+			"A new point blocks only when the edit introduced it"},
+		{"a real input reaches a failure in the unchanged text", "No",
+			"or a real input reaches it"},
+	} {
+		if !strings.Contains(judge, tc.clause) {
+			t.Errorf("%s (%s): shipped judge.md lacks %q", tc.name, tc.outcome, tc.clause)
 		}
 	}
 }

@@ -16,7 +16,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Why
 
-#799: in one semengine milestone (ateam v0.6.5, hold-my-beer on) the proposal gate gave 19 No rulings, all with the replacement wording attached, and 5 pull requests stopped for the owner at the third No. Three of those No rulings called the design correct and asked only for wording or a line count the spec check had already warned about. Each still cost a full judge round, and fresh judges raised points earlier rounds had not, so rounds did not converge. Code review over the same pull requests did converge.
+#799: in one semengine milestone (ateam v0.6.5, hold-my-beer on) the proposal gate gave 19 No rulings, all with the replacement wording attached, and 5 pull requests reached two or three No rulings and stopped for the owner. Three of those No rulings called the design correct and asked only for wording or a line count the spec check had already warned about. Each still cost a full judge round, and fresh judges raised points earlier rounds had not, so rounds did not converge. Code review over the same pull requests did converge.
 
 ## What Changes
 

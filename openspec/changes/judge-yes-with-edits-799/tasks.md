@@ -15,6 +15,12 @@
 - [x] 2.6 Tests in `internal/bootstrap/coordinator_test.go` citing the new Requirement; `task mutate:check`-style cp + SHA-256 mutants on the contract text, outcomes recorded.
   Evidence: `TestInitShipsJudgeYesWithEdits`. cp + SHA-256 mutants, each restored with a matching hash: judge.md later-round clause cut, coordinate skill spec-check clause replaced, developer.md hand-off rule weakened, coordinator.md counting rule inverted; each failed the test with `shipped <file> lacks <clause>`: detection (4/4).
 
-## 3. Close
+## 3. Review round 1 (REQUEST CHANGES, https://github.com/C360Studio/ateam/pull/802#issuecomment-7699267434)
 
-- [ ] 3.1 `task verify`, `ateam doctor --check`; archive this change.
+- [x] 3.1 Qualify the judge's simplicity veto for the D2 later-round exception (premise: `.agents/contracts/judge.md:9`), and the Requirement "Judge approvals under the hold-my-beer opt-in" and its "Init ships the simplicity question" scenario by a MODIFIED delta rebuilt from `origin/main` (579e7ef). Check: `TestInitShipsJudgeContract` pins the qualification beside the veto; `TestInitShipsJudgeLaterRoundCases` walks one example through first round, unchanged unreachable later point, edit-introduced point and reachable failure.
+- [x] 3.2 Pin the yes-with-edits success path: staying open across the edit, and on a match writing `Judged-by:` at the resulting digest and removing the hold (premise: `.agents/contracts/judge.md:11`). Check: cp + SHA-256 mutants on `judge.md`, each restored with a matching hash, run with `go test ./internal/bootstrap -run TestInitShipsJudge`: success clause replaced by "When it matches, do nothing" (the reviewer's survivor), stay-open clause cut, Judged-by/hold removal cut, veto qualification cut, later-round block rule inverted: detection (5/5).
+- [x] 3.3 Non-blocking: proposal Why now says the five stops came at two or three Nos. The approved digest changed (spec delta and proposal), so the proposal needs re-approval at the digest `ateam state spec-queue` prints.
+
+## 4. Close
+
+- [ ] 4.1 `task verify`, `ateam doctor --check`; archive this change.
