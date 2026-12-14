@@ -735,16 +735,33 @@ const (
 	hookLatencyMaxUs    = 100000
 )
 
-// hookLatencyFindings maps a measured hook latency to a doctor warning (above the target budget) and a --check
-// violation (above the hard ceiling); empty strings mean no finding.
-func hookLatencyFindings(hookUs int64) (warning, violation string) {
-	if hookUs > hookLatencyBudgetUs {
-		warning = fmt.Sprintf("hook latency %d us exceeds <%dms (%d us) target budget", hookUs, hookLatencyBudgetUs/1000, hookLatencyBudgetUs)
-	}
+// hookLatencyFindings maps a measured hook latency to a doctor warning (above the target budget, naming the ceiling
+// above it); empty means none. Latency never fails --check: host load alone crossed the ceiling in an adopter (#800),
+// so ateam's own timing tests in internal/hook guard the ceiling instead.
+func hookLatencyFindings(hookUs int64) string {
 	if hookUs > hookLatencyMaxUs {
-		violation = fmt.Sprintf("hook latency %d us exceeded %d us hard ceiling (target budget <%d us)", hookUs, hookLatencyMaxUs, hookLatencyBudgetUs)
+		return fmt.Sprintf("hook latency %d us exceeds the %d us (%dms) ceiling and the <%dms (%d us) target budget", hookUs, hookLatencyMaxUs, hookLatencyMaxUs/1000, hookLatencyBudgetUs/1000, hookLatencyBudgetUs)
 	}
-	return warning, violation
+	if hookUs > hookLatencyBudgetUs {
+		return fmt.Sprintf("hook latency %d us exceeds <%dms (%d us) target budget", hookUs, hookLatencyBudgetUs/1000, hookLatencyBudgetUs)
+	}
+	return ""
+}
+
+// measureHookLatency is doctor's warm best-of-3 session-start timing in microseconds, after one warm-up run. It is a
+// variable so a test can classify a fixed reading through runDoctor's own report path (#800).
+var measureHookLatency = func(repoRoot string) int64 {
+	_, _ = hook.Probe(repoRoot, "session-start")
+	var hookUs int64
+	for i := 0; i < 3; i++ {
+		t0 := time.Now()
+		_, _ = hook.Probe(repoRoot, "session-start")
+		d := time.Since(t0).Microseconds()
+		if i == 0 || d < hookUs {
+			hookUs = d
+		}
+	}
+	return hookUs
 }
 
 func runDoctor(repoRoot string, args []string) int {
@@ -760,16 +777,7 @@ func runDoctor(repoRoot string, args []string) int {
 	if tokens >= mcpserver.MaxSchemaTokens {
 		violations = append(violations, fmt.Sprintf("MCP schema budget exceeded: %d tokens >= %d", tokens, mcpserver.MaxSchemaTokens))
 	}
-	_, _ = hook.Probe(repoRoot, "session-start")
-	var hookUs int64
-	for i := 0; i < 3; i++ {
-		t0 := time.Now()
-		_, _ = hook.Probe(repoRoot, "session-start")
-		d := time.Since(t0).Microseconds()
-		if i == 0 || d < hookUs {
-			hookUs = d
-		}
-	}
+	hookUs := measureHookLatency(repoRoot)
 	_, fullRev, _ := state.BuildRevision()
 	_, headSHA := state.ReadFastGitHead(repoRoot)
 	buildProvenance, warnings := bootstrap.BuildProvenanceStatus(context.Background(), repoRoot, fullRev, headSHA, bootstrap.RunningBinaryPath())
@@ -779,12 +787,8 @@ func runDoctor(repoRoot string, args []string) int {
 	warnings = append(warnings, bootstrap.CheckHostConfigModels(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckRelativeCommandPaths(repoRoot)...)
 	warnings = append(warnings, checkHostManifests(repoRoot)...)
-	latencyWarning, latencyViolation := hookLatencyFindings(hookUs)
-	if latencyWarning != "" {
+	if latencyWarning := hookLatencyFindings(hookUs); latencyWarning != "" {
 		warnings = append(warnings, latencyWarning)
-	}
-	if latencyViolation != "" {
-		violations = append(violations, latencyViolation)
 	}
 	servePIDs, procWarnings := bootstrap.InspectRunningServeProcesses(context.Background())
 	warnings = append(warnings, procWarnings...)

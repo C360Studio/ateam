@@ -13,7 +13,13 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 #### Scenario: Warm hook latency thresholds
 
 - **WHEN** doctor evaluates hook latency
-- **THEN** `ateam doctor` SHALL measure warm best-of-3 hook latency, emit a warning when latency exceeds `10000 us` (`<10ms` target budget), and fail `--check` only above `100000 us` (`100ms` hard ceiling).
+- **THEN** `ateam doctor` SHALL measure warm best-of-3 hook latency and emit a warning when latency exceeds `10000 us` (`<10ms` target budget), whose text also names the `100000 us` (`100ms`) ceiling when latency exceeds it
+- **AND** no hook latency, however high, SHALL fail `ateam doctor --check`, in any repository
+
+#### Scenario: ateam's own tests guard hook speed
+
+- **WHEN** `task test:unit` runs in ateam's CI
+- **THEN** a test that times `before-prompt` and `turn-end`, and one that times `session-start` with many worktrees, SHALL fail when their average exceeds `100ms`, so a hook regression in ateam's code fails CI where it is made
 
 #### Scenario: Mode switch and Ponytail ladder injection
 
