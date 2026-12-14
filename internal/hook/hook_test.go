@@ -279,8 +279,8 @@ func TestHookLatencyBudget(t *testing.T) {
 		}
 	}
 	avg := time.Since(start) / (iterations * 2)
-	// Same gate as doctor: 10ms is the target, 100ms the hard ceiling. A wall-clock
-	// average under -race on a shared CI runner drifts past 10ms (#137, #241).
+	// ateam's CI speed guard on the hook: 10ms is the target, 100ms the ceiling this test fails on. doctor only
+	// warns above either (#800). A wall-clock average under -race on a shared CI runner drifts past 10ms (#137, #241).
 	if avg > 100*time.Millisecond {
 		t.Errorf("average hook latency %v exceeds 100ms hard ceiling (target <10ms)", avg)
 	} else if avg > 10*time.Millisecond {
