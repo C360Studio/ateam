@@ -735,16 +735,17 @@ const (
 	hookLatencyMaxUs    = 100000
 )
 
-// hookLatencyFindings maps a measured hook latency to a doctor warning (above the target budget) and a --check
-// violation (above the hard ceiling); empty strings mean no finding.
-func hookLatencyFindings(hookUs int64) (warning, violation string) {
-	if hookUs > hookLatencyBudgetUs {
-		warning = fmt.Sprintf("hook latency %d us exceeds <%dms (%d us) target budget", hookUs, hookLatencyBudgetUs/1000, hookLatencyBudgetUs)
-	}
+// hookLatencyFindings maps a measured hook latency to a doctor warning (above the target budget, naming the ceiling
+// above it); empty means none. Latency never fails --check: host load alone crossed the ceiling in an adopter (#800),
+// so ateam's own timing tests in internal/hook guard the ceiling instead.
+func hookLatencyFindings(hookUs int64) string {
 	if hookUs > hookLatencyMaxUs {
-		violation = fmt.Sprintf("hook latency %d us exceeded %d us hard ceiling (target budget <%d us)", hookUs, hookLatencyMaxUs, hookLatencyBudgetUs)
+		return fmt.Sprintf("hook latency %d us exceeds the %d us (%dms) ceiling and the <%dms (%d us) target budget", hookUs, hookLatencyMaxUs, hookLatencyMaxUs/1000, hookLatencyBudgetUs/1000, hookLatencyBudgetUs)
 	}
-	return warning, violation
+	if hookUs > hookLatencyBudgetUs {
+		return fmt.Sprintf("hook latency %d us exceeds <%dms (%d us) target budget", hookUs, hookLatencyBudgetUs/1000, hookLatencyBudgetUs)
+	}
+	return ""
 }
 
 func runDoctor(repoRoot string, args []string) int {
@@ -779,12 +780,8 @@ func runDoctor(repoRoot string, args []string) int {
 	warnings = append(warnings, bootstrap.CheckHostConfigModels(repoRoot)...)
 	warnings = append(warnings, bootstrap.CheckRelativeCommandPaths(repoRoot)...)
 	warnings = append(warnings, checkHostManifests(repoRoot)...)
-	latencyWarning, latencyViolation := hookLatencyFindings(hookUs)
-	if latencyWarning != "" {
+	if latencyWarning := hookLatencyFindings(hookUs); latencyWarning != "" {
 		warnings = append(warnings, latencyWarning)
-	}
-	if latencyViolation != "" {
-		violations = append(violations, latencyViolation)
 	}
 	servePIDs, procWarnings := bootstrap.InspectRunningServeProcesses(context.Background())
 	warnings = append(warnings, procWarnings...)

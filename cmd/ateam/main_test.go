@@ -346,24 +346,29 @@ func TestInitNextStepsCodexTrustInMainCheckout(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 func TestHookLatencyFindings(t *testing.T) {
+	// No reading fails --check (#800): hookLatencyFindings returns only a warning, and above 100 ms it names the ceiling.
 	tests := []struct {
-		name          string
-		us            int64
-		wantWarning   bool
-		wantViolation bool
+		name        string
+		us          int64
+		wantWarning bool
+		wantCeiling bool
 	}{
 		{"within target", 10000, false, false},
 		{"just over target", 10001, true, false},
 		{"old 5ms target no longer warns", 6000, false, false},
-		{"old 25ms ceiling no longer fails", 25001, true, false},
+		{"old 25ms ceiling only warns", 25001, true, false},
 		{"at ceiling", 100000, true, false},
-		{"over ceiling", 100001, true, true},
+		{"over ceiling still only warns", 100001, true, true},
+		{"far over ceiling", 506028, true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			warning, violation := hookLatencyFindings(tc.us)
-			if (warning != "") != tc.wantWarning || (violation != "") != tc.wantViolation {
-				t.Fatalf("hookLatencyFindings(%d) = (%q, %q), want warning=%v violation=%v", tc.us, warning, violation, tc.wantWarning, tc.wantViolation)
+			warning := hookLatencyFindings(tc.us)
+			if (warning != "") != tc.wantWarning {
+				t.Fatalf("hookLatencyFindings(%d) = %q, want warning=%v", tc.us, warning, tc.wantWarning)
+			}
+			if got := strings.Contains(warning, "100000 us (100ms) ceiling"); got != tc.wantCeiling {
+				t.Fatalf("hookLatencyFindings(%d) = %q, names ceiling=%v, want %v", tc.us, warning, got, tc.wantCeiling)
 			}
 		})
 	}

@@ -104,7 +104,7 @@ Run `/coordinate` in a fresh session to have one agent move a milestone along fo
 
 ## What to expect day to day
 
-- **Fast hooks and small schemas:** `ateam hook` runs in under 10ms (100ms `--check` limit), and `ateam mcp` stays under 300 schema tokens (`ateam doctor` prints `mcp_schema_tokens`; [MCP guide](mcp.md)).
+- **Fast hooks and small schemas:** `ateam hook` targets under 10ms (`ateam doctor` warns above it, never fails), and `ateam mcp` stays under 300 schema tokens (`ateam doctor` prints `mcp_schema_tokens`; [MCP guide](mcp.md)).
 - **Explicit blind-spot lines:** At the end of each task conclusion and each handoff, the agent states what it skipped and what risk remains in one or two lines. Acknowledgements and progress updates skip this, but still name blockers, failed or unavailable checks, and changed risks.
 - **Advisory hooks versus hard CI gates:** `ateam hook` and Ponytail modes inject prompt guidance; they do not block edits, enforce obedience, or run tests automatically.
 - **OpenSpec track versus Ponytail mode:** `quick` versus `design` sets pre-code planning depth and OpenSpec artifacts; `/ponytail` (`on`, `off`) toggles the injected code-scope reminder during implementation without changing OpenSpec requirements.
