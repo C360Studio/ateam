@@ -99,7 +99,9 @@ func TestInitShipsJudgeContract(t *testing.T) {
 			// judge-simplicity-532 D1-D5.
 			"When `ateam state mode` reports `on` (the default), a ruling on a proposal, a design question or a developer's question answers two questions: is it correct, and is it the simplest correct design.",
 			"walk the Ponytail decision ladder in `AGENTS.md` for each decision and name every mechanism that no binding rule, owner ruling or accepted design requires, with replacement wording that removes it.",
-			"While one remains, answer No with that wording and write no `Judged-by:` line;",
+			"While one remains, answer No with that wording and write no `Judged-by:` line,",
+			// judge-yes-with-edits-799 D2: the veto is qualified, so it cannot contradict the later-round rule.
+			"except for a later round's new point the edit did not introduce and no real input reaches, which the next paragraph lists as non-blocking;",
 			"When earlier rulings on the same change argued a mechanism's details, first ask whether that mechanism needs to exist.",
 			"With the mode `off`, rule on correctness only.",
 			// judge-gate-proposal-608 D2.
@@ -264,6 +266,86 @@ func TestInitShipsJudgeRoundLimit(t *testing.T) {
 			if !strings.Contains(string(data), w) {
 				t.Errorf("shipped %s lacks %q", rel, w)
 			}
+		}
+	}
+}
+
+// spec: harness / Judge approval with edits and later judge rounds
+func TestInitShipsJudgeYesWithEdits(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the judged proposal (#799, D1 B, D2 A, D3 A): the judge quotes pairs and stays open, the developer
+	// applies them, the same judge checks the diff; a later round rules on the edit; spec-check runs before a judge.
+	for rel, want := range map[string][]string{
+		".agents/contracts/judge.md": {
+			"answer `Ruling: Yes, with these edits` only for a correct, simplest design whose every remaining change is wording",
+			"give each as an exact old/new pair in the change's documents under `openspec/changes/<id>/`, and write nothing",
+			"Stay open while the developer run applies exactly those pairs and pauses again",
+			"check the full diff from the head you ruled at to the new head against the pairs",
+			"When it matches, write `Judged-by:` at the resulting digest and remove the hold as above, and post a comment quoting the line;",
+			"on any mismatch, answer No naming it and write nothing",
+			"first check that each change they required was made",
+			"A new point blocks only when the edit introduced it or a real input reaches it",
+			"under `Non-blocking:`, which does not stop a Yes",
+		},
+		".agents/contracts/coordinator.md": {
+			"A `Ruling: Yes, with these edits` is not a No: only the approval its judge completes",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"except one whose `Ruling: Yes, with these edits` awaits the developer's edit",
+			"run `ateam state spec-check` in the developer's worktree; when it fails or prints a `warning:` line naming `openspec/changes/<id>/`, message the developer run to clear it and start no judge",
+			"the link of every earlier judge ruling on that change",
+			"keep that judge session open, message the developer run to apply exactly the quoted pairs",
+			"record its new clean head as the baseline before you message the same judge",
+		},
+		".agents/contracts/developer.md": {
+			"apply exactly the old/new pairs it quotes and nothing else, in one commit whose message links the ruling",
+			"hand off with the reason `holding`; when a pair does not apply as quoted, commit nothing",
+			"Hand off at the proposal hold only once `ateam state spec-check` prints no warning naming your change",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(data), w) {
+				t.Errorf("shipped %s lacks %q", rel, w)
+			}
+		}
+	}
+}
+
+// spec: harness / Judge approval with edits and later judge rounds
+func TestInitShipsJudgeLaterRoundCases(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".agents", "contracts", "judge.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	judge := string(data)
+	// One example, four rounds (#802 review, finding 1): a proposal keeps an unneeded retry wrapper that no binding
+	// rule requires. Each case names the outcome and the shipped clause that decides it; the veto's qualification and
+	// the later-round rule must both be present, or the later rounds get opposite instructions.
+	for _, tc := range []struct{ name, outcome, clause string }{
+		{"first round names the wrapper", "No",
+			"While one remains, answer No with that wording and write no `Judged-by:` line,"},
+		{"later round finds the unchanged wrapper, no input reaches it", "Non-blocking, Yes stands",
+			"except for a later round's new point the edit did not introduce and no real input reaches, which the next paragraph lists as non-blocking;"},
+		{"later round finds the unchanged wrapper, no input reaches it", "Non-blocking, Yes stands",
+			"list any other, a missed simplicity point included, under `Non-blocking:`, which does not stop a Yes"},
+		{"the round-one edit added a second wrapper", "No",
+			"A new point blocks only when the edit introduced it"},
+		{"a real input reaches a failure in the unchanged text", "No",
+			"or a real input reaches it"},
+	} {
+		if !strings.Contains(judge, tc.clause) {
+			t.Errorf("%s (%s): shipped judge.md lacks %q", tc.name, tc.outcome, tc.clause)
 		}
 	}
 }
