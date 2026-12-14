@@ -748,6 +748,22 @@ func hookLatencyFindings(hookUs int64) string {
 	return ""
 }
 
+// measureHookLatency is doctor's warm best-of-3 session-start timing in microseconds, after one warm-up run. It is a
+// variable so a test can classify a fixed reading through runDoctor's own report path (#800).
+var measureHookLatency = func(repoRoot string) int64 {
+	_, _ = hook.Probe(repoRoot, "session-start")
+	var hookUs int64
+	for i := 0; i < 3; i++ {
+		t0 := time.Now()
+		_, _ = hook.Probe(repoRoot, "session-start")
+		d := time.Since(t0).Microseconds()
+		if i == 0 || d < hookUs {
+			hookUs = d
+		}
+	}
+	return hookUs
+}
+
 func runDoctor(repoRoot string, args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	check := fs.Bool("check", false, "exit 1 if any parity check fails; without it doctor reports and exits 0")
@@ -761,16 +777,7 @@ func runDoctor(repoRoot string, args []string) int {
 	if tokens >= mcpserver.MaxSchemaTokens {
 		violations = append(violations, fmt.Sprintf("MCP schema budget exceeded: %d tokens >= %d", tokens, mcpserver.MaxSchemaTokens))
 	}
-	_, _ = hook.Probe(repoRoot, "session-start")
-	var hookUs int64
-	for i := 0; i < 3; i++ {
-		t0 := time.Now()
-		_, _ = hook.Probe(repoRoot, "session-start")
-		d := time.Since(t0).Microseconds()
-		if i == 0 || d < hookUs {
-			hookUs = d
-		}
-	}
+	hookUs := measureHookLatency(repoRoot)
 	_, fullRev, _ := state.BuildRevision()
 	_, headSHA := state.ReadFastGitHead(repoRoot)
 	buildProvenance, warnings := bootstrap.BuildProvenanceStatus(context.Background(), repoRoot, fullRev, headSHA, bootstrap.RunningBinaryPath())

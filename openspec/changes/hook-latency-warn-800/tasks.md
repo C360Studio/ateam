@@ -13,6 +13,12 @@
   Done: the grep finds them only in this change's own documents; `.agents/README.md` item 9 already listed latency as a never-failing warning.
 - [x] 2.4 Spec delta for *Lifecycle hook normalization under 10ms* (premise `openspec/specs/harness/spec.md:9-55`). Accept: `task spec:check`, `task test:spec`. Done in the proposal commit.
 
-## 3. Close
+## 3. Review round 1 (comment 7699175224, REQUEST CHANGES)
 
-- [ ] 3.1 `task verify`, `ateam doctor --check`; archive this change.
+- [x] 3.1 Restored-violation regression check through the doctor report path (premise `cmd/ateam/main.go:764-772` measurement inline in `runDoctor`; `TestHookLatencyFindings` never reached the caller). Accept: a fixed reading over the ceiling through `runDoctor --check` on this repository exits 0, passes, has no latency violation and warns naming the ceiling; the restored-violation mutant is `detection`.
+  Done: the measurement moves to `measureHookLatency`, a variable `TestDoctorHookLatencyOverCeilingOnlyWarns` replaces with 506028 us. Mutants (`ateam mutate`, overlay): re-adding `violations = append(violations, "hook latency exceeded ceiling")` above the ceiling in `runDoctor` `detection` (`doctor reports a hook latency violation`); dropping the warning append `detection` (`want one containing`). Invariant note: comment 7699208896.
+- [x] 3.2 Non-blocking wording: stray "and" in `.agents/protocol.md:41` Gate 2; stale comment at `cmd/ateam/main_test.go:39-42`. Done.
+
+## 4. Close
+
+- [ ] 4.1 `task verify`, `ateam doctor --check`; archive this change.

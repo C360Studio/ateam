@@ -41,10 +41,9 @@ func TestCLISubcommands(t *testing.T) {
 	if code := run([]string{"version"}); code != 0 {
 		t.Fatalf("run(version) = %d, want 0", code)
 	}
-	// Doctor measures hook wall time internally. Measuring the race-instrumented
-	// test binary adds instrumentation cost to that production latency gate.
-	// Build/startup time is outside doctor's measurement; parity and its original
-	// threshold still run against this repository, without relaxing the gate.
+	// Doctor measures hook wall time internally and only warns on it (#800). A native
+	// build keeps race instrumentation out of that reading; parity still runs against
+	// this repository and --check must pass.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	binary := filepath.Join(t.TempDir(), "ateam-doctor")
@@ -371,6 +370,51 @@ func TestHookLatencyFindings(t *testing.T) {
 				t.Fatalf("hookLatencyFindings(%d) = %q, names ceiling=%v, want %v", tc.us, warning, got, tc.wantCeiling)
 			}
 		})
+	}
+}
+
+// spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
+func TestDoctorHookLatencyOverCeilingOnlyWarns(t *testing.T) {
+	// #800: a reading over the 100 ms ceiling, taken through runDoctor's own report path, warns and names the
+	// ceiling but adds no violation, so --check passes on this otherwise valid repository. 506028 us is the worst
+	// reading SemEngine recorded.
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := measureHookLatency
+	t.Cleanup(func() { measureHookLatency = orig })
+	measureHookLatency = func(string) int64 { return 506028 }
+
+	code, out := captureStdout(t, func() int { return runDoctor(repoRoot, []string{"--check"}) })
+	var report struct {
+		Passed        bool     `json:"passed"`
+		HookLatencyUs int64    `json:"hook_latency_us"`
+		Warnings      []string `json:"warnings"`
+		Violations    []string `json:"violations"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("doctor output: %v\n%s", err, out)
+	}
+	// Assertion activation: the fixed reading reached the report.
+	if report.HookLatencyUs != 506028 {
+		t.Fatalf("hook_latency_us = %d, want the fixed 506028", report.HookLatencyUs)
+	}
+	for _, v := range report.Violations {
+		if strings.Contains(v, "hook latency") {
+			t.Errorf("doctor reports a hook latency violation: %q", v)
+		}
+	}
+	if code != 0 || !report.Passed {
+		t.Errorf("doctor --check = %d, passed=%v, violations=%q; want 0 and passed", code, report.Passed, report.Violations)
+	}
+	want := "hook latency 506028 us exceeds the 100000 us (100ms) ceiling"
+	found := false
+	for _, w := range report.Warnings {
+		found = found || strings.Contains(w, want)
+	}
+	if !found {
+		t.Errorf("warnings = %q, want one containing %q", report.Warnings, want)
 	}
 }
 
