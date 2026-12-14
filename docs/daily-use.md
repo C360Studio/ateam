@@ -114,8 +114,8 @@ flowchart TD
     halt -->|"named milestone has no order"| gOrder{{"GATE: milestone scope or order"}}
     gOrder --> measure
     halt -->|no| capDev{"Host capacity admits a developer?<br/>free disk over the floor,<br/>sessions under the cap with one slot spare"}
-    capDev -->|no| held["Launch held, named to the owner,<br/>retried at the next wake-up"]
-    held -.->|retry| capDev
+    capDev -->|no| heldDev["Launch held and named to the owner,<br/>retried at the next wake-up.<br/>A capacity deadlock waits for the owner's answer<br/>or for a session to end"]
+    heldDev -.->|retry| capDev
     capDev -->|yes| dev["Start a developer run for the issue next names<br/>own worktree, draft PR that closes the issue"]
     dev --> prop["Developer writes the OpenSpec proposal<br/>and stops at its hold"]
     prop --> gProp{{"GATE: proposal approval"}}
@@ -125,9 +125,12 @@ flowchart TD
     impl --> order{"Does an earlier PR in the merge order<br/>share a file and remain unmerged?"}
     order -->|yes| waitOrder["Developer waits, then merges main<br/>and hands off ready again"]
     waitOrder --> order
-    order -->|no| capRev{"Required checks green, and<br/>capacity admits a reviewer?"}
-    capRev -->|no| held
-    held -.->|retry| capRev
+    order -->|no| checks{"Required checks green at the PR head?<br/>Merge check is left aside, and Gate files too<br/>on a gate-file PR: both report after review"}
+    checks -->|"one failed, is running<br/>or has not reported"| fixChecks["Coordinator messages the developer<br/>with the check and its state"]
+    fixChecks --> impl
+    checks -->|yes| capRev{"Host capacity admits a reviewer?"}
+    capRev -->|no| heldRev["Review held and named to the owner,<br/>retried at the next wake-up"]
+    heldRev -.->|retry| capRev
     capRev -->|yes| review["ateam review request<br/>independent reviewer, not weaker than the implementer"]
     review --> verdict{"Verdict"}
     verdict -->|"REQUEST CHANGES, round 1 or 2"| fix["Developer fixes,<br/>same reviewer re-reviews"]
@@ -148,7 +151,7 @@ flowchart TD
 
 ### Who answers a gate
 
-With `hold_my_beer` absent or false, every gate goes to you. With it on, the gates in the second list go to a judge, and come back to you when no judge qualifies, on a third judge ruling of No, or when the judge cannot decide.
+With `hold_my_beer` absent or false, every gate goes to you. With it on, the gates in the second list go to a judge, and come back to you when no judge qualifies, on a third judge ruling of No, or when the judge cannot decide. A judge or architect launch passes the same host capacity check as the developer and reviewer launches above, and is held the same way.
 
 ```mermaid
 flowchart TD
@@ -156,7 +159,10 @@ flowchart TD
     kind -->|"gate-file approval at the live head<br/>release<br/>fix or disclose as unsupported<br/>4th rejected review<br/>3rd judge No on one change<br/>status:blocked with an open dependency"| owner
     kind -->|"proposal and its design<br/>design or developer question<br/>3rd rejected review<br/>milestone scope or order<br/>status:needs-decision<br/>status:blocked, every dependency closed"| mode{"hold_my_beer in<br/>.agents/review-policy.json<br/>on the default branch?"}
     mode -->|"absent or false (default)"| owner["Coordinator asks the owner once:<br/>one message listing every waiting gate,<br/>owner-prompts +1 on each PR asked about"]
-    mode -->|true| pre{"Judge allowed?<br/>review compare passes: not weaker than every run it rules on<br/>host capacity admits it<br/>proposal: spec-check clean, and no gate file<br/>unless judge_gate_proposals is also true"}
+    mode -->|true| spec{"Proposal: does spec-check<br/>fail or warn about the change?"}
+    spec -->|yes| clear["Developer clears it first.<br/>No judge starts, and it counts as no ruling"]
+    clear --> spec
+    spec -->|"no, or not a proposal"| pre{"Judge allowed?<br/>review compare passes: not weaker than every run it rules on<br/>proposal: no gate file,<br/>unless judge_gate_proposals is also true"}
     pre -->|"no qualifying run, or gate-file proposal"| owner
     pre -->|yes| judge["Judge run: one question, read-only,<br/>at most 20 tool calls,<br/>posts a Ruling: comment"]
     judge -->|"Yes (on a proposal: writes Judged-by:,<br/>the developer commits it)"| resume
@@ -169,7 +175,8 @@ flowchart TD
     no -->|yes| owner
     judge -->|"3rd rejection: rules which findings block,<br/>or cuts an unneeded mechanism"| round["Developer fixes what blocks,<br/>files the rest as follow-up issues.<br/>One more review round,<br/>review-rounds-continue: 3 in the ruling"]
     judge -->|"3rd rejection: orders an outside design read<br/>(ruling carries review-rounds-continue: 3)"| arch
-    owner -->|"3rd rejection or 3rd judge No:<br/>owner picks an outside design read<br/>(next review needs the owner's<br/>review-rounds-continue line)"| arch["Architect run, on a provider outside<br/>the implementer and reviewer pair<br/>when the host has one:<br/>writes a design.md section"]
+    owner -->|"3rd judge No:<br/>owner picks an outside design read"| arch
+    owner -->|"3rd or later rejected review:<br/>owner picks an outside design read<br/>(the next review needs the owner's<br/>review-rounds-continue line)"| arch["Architect run, on a provider outside<br/>the implementer and reviewer pair<br/>when the host has one:<br/>writes a design.md section"]
     arch --> reprop["Developer updates proposal and tasks<br/>to the read"]
     reprop -->|"new digest needs approval"| gate
     judge -->|"cannot decide"| ownerEnd["Question goes to the owner,<br/>coordinator ends the run"]
