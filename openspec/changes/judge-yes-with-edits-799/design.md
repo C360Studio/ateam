@@ -19,27 +19,29 @@ Goal: a correct design with a wording fix costs one judge run, later rounds conv
 
 ## Decisions
 
-**D1: who applies the judge's wording (recommended A).**
-Option A (recommended): the judge applies its own quoted edits in the developer's worktree, then writes `Judged-by:` at the resulting digest and removes the hold, all uncommitted, as approvals work today. The cheap check already exists: the coordinator's pre/post diff (`coordinate/SKILL.md:76`) and the developer's pre-commit diff (`developer.md:11`) widen from two lines to two lines plus each quoted old/new pair. One judge run, contract text only, no code. Cost: the judge writes into the change's documents, which today it never does; bounded to `openspec/changes/<id>/` and to text it quoted, so any other edit voids the ruling as now. Forecloses nothing: a judge can still answer No.
-Option B: the developer applies the wording; a judge (the same session if live, else a fresh one) then only writes `Judged-by:` at the new digest. Matches the issue's wording, but needs a second judge run or a live judge session held across a developer turn (a capacity slot), or someone other than the judge writing the judge's line, which `judge.md:7` and the Requirement "Judge approvals under the hold-my-beer opt-in" do not allow.
-Option C: add a `spec-queue` or `review` subcommand that verifies a diff against quoted pairs. New exported surface for a check two contracts already do by reading `git diff`.
+**D1: who applies the judge's wording (judge ruling: B).**
+Ruling: https://github.com/C360Studio/ateam/pull/802#issuecomment-7698868405 (codex, gpt-6.3-astra, medium). Its wording, which the contracts take: "Only for a correct, simplest design with wording-only changes, the judge supplies exact old/new pairs in the change's documents. Keep that judge session open while the developer applies exactly those pairs, then pauses again. Check the full diff against the pairs before the same judge writes the resulting digest's `Judged-by:` line and removes the hold. Any mismatch leaves the proposal unapproved."
+Option B (ruled): the judge posts `Ruling: Yes, with these edits` with the pairs and writes nothing. The coordinator keeps its session open (it already keeps helpers across fixes, `coordinate/SKILL.md:26`) and messages the developer run, which applies exactly the pairs in one commit, pushes and hands off `holding`. The coordinator then messages the same judge, which checks the full diff since the head it ruled at against the pairs and, on a match, writes `Judged-by:` and removes the hold uncommitted, as today, posting a comment that quotes the line; on a mismatch it posts a No naming it. The existing coordinator pre/post check (`:76`) and developer commit check (`developer.md:11`) apply unchanged to that last step. Only the completed approval counts as yes with edits. Cost: one live judge slot held across the developer's edit; if that session ends first, a fresh judge rules at the new digest under D2.
+Option A: the judge applies its own pairs. One step fewer, but widens judge writes beyond the two edits `judge.md:5,7` allow and departs from #799 item 1, which assigns the edit to the developer.
+Option C: a new subcommand verifying a diff against pairs. New surface for a check the judge does by reading `git diff`.
+Either way the judge is the author of the words; a diff check establishes fidelity, never meaning, so a change of behaviour, scope or design needing judgment stays a No.
 Adopter seam: an adopter's coordinator and judge pick up the new text on their next `ateam init` refresh; with the old contracts, judges keep answering Yes or No and nothing breaks.
 
-**D2: what a later judge rules on (recommended A).**
-Option A (recommended): when the evidence names earlier rulings on the change, the judge first checks each change they named was made; a new point blocks only when the edit introduced it or a real input reaches it (the fix-or-disclose test `judge.md:9` already uses); any other new point goes under `Non-blocking:` and does not stop a Yes. The coordinator lists earlier ruling links in the prompt. Cost: a later round can no longer block on an unneeded mechanism round one missed; the simplicity bar rests on the first ruling.
+**D2: what a later judge rules on (judge ruling: A).**
+Option A (ruled): when the evidence names earlier rulings on the change, the judge first checks each change they named was made; a new point blocks only when the edit introduced it or a real input reaches it (the fix-or-disclose test `judge.md:9` already uses); any other new point goes under `Non-blocking:` and does not stop a Yes. The coordinator lists earlier ruling links in the prompt. Cost: a later round can no longer block on an unneeded mechanism round one missed; the simplicity bar rests on the first ruling.
 Option B: give the later judge only the diff since the last ruling. Cheaper to read, but it cannot tell whether the edit fits the rest of the change, and a correctness error a real input reaches would go unseen.
 Option C: no rule; the three-No cap already bounds it. That is today's behaviour, which #799 measured not converging.
 Adopter seam: none beyond D1's.
 
-**D3: where the mechanical check sits (recommended A).**
-Option A (recommended): the coordinator runs `ateam state spec-check` in the developer's worktree before a proposal judge; a non-zero exit or a `warning:` line naming the change's directory goes back to the developer run, starts no judge and counts as no ruling. The developer contract also asks for a warning-free check at the proposal hold, so the round trip rarely happens. Contract text only.
+**D3: where the mechanical check sits (judge ruling: A).**
+Option A (ruled): the coordinator runs `ateam state spec-check` in the developer's worktree before a proposal judge; a non-zero exit or a `warning:` line naming the change's directory goes back to the developer run, starts no judge and counts as no ruling. The developer contract also asks for a warning-free check at the proposal hold, so the round trip rarely happens. Contract text only.
 Option B: make `spec-check` fail past 60 or 120 lines. A Go change that also hits the owner path and every adopter's `task verify`, where the warning was chosen on purpose.
 Option C: let the judge bounce it. Still spends a judge run, which is the cost #799 names.
 Adopter seam: none beyond D1's.
 
 ## Risks / Trade-offs
 
-- D1 lets a judge approve text it wrote; the coordinator's diff check and the developer's are the only guard that it wrote nothing else. Both already exist and void a ruling on any other difference.
+- D1 holds a judge slot across the developer's edit, and the judge approves wording it supplied; its diff check proves the developer applied the pairs, not that they mean what the judge intended.
 - A judge may label a design change as "wording". The bar is the same as today's Yes: correct and simplest; edits needing the developer's judgment stay a No.
 - D2 can let a missed unneeded mechanism through a later round; review of the code still applies.
 
@@ -49,6 +51,4 @@ None. Changes in flight keep their rulings; the next judge started reads the new
 
 ## Open Questions
 
-- D1 (owner ruling): the judge applies its own quoted edits (A), or the developer applies them and a judge writes the line after (B)? Recommended: A.
-- D2 (owner ruling): may a later judge still block on a new unneeded mechanism the earlier rounds missed? Recommended: no, list it as non-blocking (A).
-- D3 (owner ruling): coordinator check plus developer rule (A), or make the line limits fail `spec-check` (B)? Recommended: A.
+None open. All three were ruled by the judge on 2026-12-14 (https://github.com/C360Studio/ateam/pull/802#issuecomment-7698868405): D1 B with the same judge, D2 A, D3 A. Proposal approval stays a separate ruling.
