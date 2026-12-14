@@ -268,6 +268,52 @@ func TestInitShipsJudgeRoundLimit(t *testing.T) {
 	}
 }
 
+// spec: harness / Judge approval with edits and later judge rounds
+func TestInitShipsJudgeYesWithEdits(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	// Literals from the judged proposal (#799, D1 B, D2 A, D3 A): the judge quotes pairs and stays open, the developer
+	// applies them, the same judge checks the diff; a later round rules on the edit; spec-check runs before a judge.
+	for rel, want := range map[string][]string{
+		".agents/contracts/judge.md": {
+			"answer `Ruling: Yes, with these edits` only for a correct, simplest design whose every remaining change is wording",
+			"give each as an exact old/new pair in the change's documents under `openspec/changes/<id>/`, and write nothing",
+			"check the full diff from the head you ruled at to the new head against the pairs",
+			"on any mismatch, answer No naming it and write nothing",
+			"first check that each change they required was made",
+			"A new point blocks only when the edit introduced it or a real input reaches it",
+			"under `Non-blocking:`, which does not stop a Yes",
+		},
+		".agents/contracts/coordinator.md": {
+			"A `Ruling: Yes, with these edits` is not a No: only the approval its judge completes",
+		},
+		".agents/skills/coordinate/SKILL.md": {
+			"except one whose `Ruling: Yes, with these edits` awaits the developer's edit",
+			"run `ateam state spec-check` in the developer's worktree; when it fails or prints a `warning:` line naming `openspec/changes/<id>/`, message the developer run to clear it and start no judge",
+			"the link of every earlier judge ruling on that change",
+			"keep that judge session open, message the developer run to apply exactly the quoted pairs",
+			"record its new clean head as the baseline before you message the same judge",
+		},
+		".agents/contracts/developer.md": {
+			"apply exactly the old/new pairs it quotes and nothing else, in one commit whose message links the ruling",
+			"hand off with the reason `holding`; when a pair does not apply as quoted, commit nothing",
+			"Hand off at the proposal hold only once `ateam state spec-check` prints no warning naming your change",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(data), w) {
+				t.Errorf("shipped %s lacks %q", rel, w)
+			}
+		}
+	}
+}
+
 // spec: harness / Judge approvals under the hold-my-beer opt-in
 func TestInitShipsThirdRejectionJudge(t *testing.T) {
 	dir := t.TempDir()
