@@ -102,6 +102,81 @@ Run `/coordinate` in a fresh session to have one agent move a milestone along fo
 3. **What stops it.** Every decision that is yours: a proposal awaiting `Approved-by:`, a developer's question on its PR, a change touching a gate file, an issue labelled `status:needs-decision` or `status:blocked`, a third rejected review, a fourth rejected review (even in hold-my-beer mode, which judges only the third), a third judge ruling of No on one change (even in hold-my-beer mode; you pick an outside design read, one more judge round, or cutting the change to what the rulings accept), any question of milestone scope or order (an unplaced issue included), and a release. It asks you once for all of them and records `owner-prompts: <n>`, the count of those messages, in the body of each PR it moves. It ends the whole run when `main` CI is red or `ateam state next` names nothing.
 4. **Hold-my-beer mode.** To hand some of those decisions to a judge instead, set `"hold_my_beer": true` in `.agents/review-policy.json` (a gate-file change you approve). The coordinator then starts a judge ([judge contract](../.agents/contracts/judge.md)) for a proposal and its design, a developer's or design question, a third rejected review, milestone scope or order, `status:needs-decision`, and a `status:blocked` issue whose `Depends on:` issues are all closed. See [hold-my-beer mode](model-review.md#hold-my-beer-mode-hold_my_beer). Gate-file approval and releases stay yours; so does a gate-file change's proposal unless you also set `"judge_gate_proposals": true`.
 
+### The coordinated flow
+
+The lifecycle is the same in both modes. A hexagon is a gate where the mode decides who answers; the two `in both modes` boxes are always yours. The diagrams summarise the [coordinator contract](../.agents/contracts/coordinator.md) and the [judge contract](../.agents/contracts/judge.md), which stay the authority.
+
+```mermaid
+flowchart TD
+    start(["/coordinate on a milestone"]) --> measure["Measure the queue<br/>ateam state sync, next, queue-check"]
+    measure --> halt{"main CI red, or<br/>next names nothing?"}
+    halt -->|yes| done(["Hand off and end the run"])
+    halt -->|"named milestone has no order"| gOrder{{"GATE: milestone scope or order"}}
+    gOrder --> measure
+    halt -->|no| capDev{"Host capacity admits a developer?<br/>free disk over the floor,<br/>sessions under the cap with one slot spare"}
+    capDev -->|no| held["Launch held, named to the owner,<br/>retried at the next wake-up"]
+    held -.->|retry| capDev
+    capDev -->|yes| dev["Start a developer run for the issue next names<br/>own worktree, draft PR that closes the issue"]
+    dev --> prop["Developer writes the OpenSpec proposal<br/>and stops at its hold"]
+    prop --> gProp{{"GATE: proposal approval"}}
+    gProp -->|approved| impl["Developer implements, runs task verify,<br/>hands off ready"]
+    impl -.->|asks| gQ{{"GATE: developer or design question"}}
+    gQ -.->|answer| impl
+    impl --> order{"Does an earlier PR in the merge order<br/>share a file and remain unmerged?"}
+    order -->|yes| waitOrder["Developer waits, then merges main<br/>and hands off ready again"]
+    waitOrder --> order
+    order -->|no| capRev{"Required checks green, and<br/>capacity admits a reviewer?"}
+    capRev -->|no| held
+    held -.->|retry| capRev
+    capRev -->|yes| review["ateam review request<br/>independent reviewer, not weaker than the implementer"]
+    review --> verdict{"Verdict"}
+    verdict -->|"REQUEST CHANGES, round 1 or 2"| fix["Developer fixes,<br/>same reviewer re-reviews"]
+    fix --> review
+    verdict -->|"REQUEST CHANGES, round 3"| gR3{{"GATE: third rejection"}}
+    gR3 -->|"one more round allowed"| fix
+    verdict -->|"REQUEST CHANGES, round 4 or later"| owner4["Owner decides<br/>in both modes"]
+    verdict -->|APPROVE| archive["Developer archives the OpenSpec change"]
+    archive --> rel{"First approved PR in the merge order?<br/>A gate-file PR goes last"}
+    rel -->|no| waitRel["Holds until the earlier PRs merge,<br/>then merges main into its branch"]
+    waitRel --> rel
+    rel -->|yes| gf{"PR touches a gate file?"}
+    gf -->|yes| gGate["Owner's yes at the live head<br/>in both modes"]
+    gGate --> merge
+    gf -->|no| merge["Squash auto-merge,<br/>worktree and branch removed"]
+    merge --> measure
+```
+
+### Who answers a gate
+
+With `hold_my_beer` absent or false, every gate goes to you. With it on, the gates in the second list go to a judge, and come back to you when no judge qualifies, on a third judge ruling of No, or when the judge cannot decide.
+
+```mermaid
+flowchart TD
+    gate{{"A unit reaches a GATE"}} --> kind{"Which gate?"}
+    kind -->|"gate-file approval at the live head<br/>release<br/>fix or disclose as unsupported<br/>4th rejected review<br/>3rd judge No on one change<br/>status:blocked with an open dependency"| owner
+    kind -->|"proposal and its design<br/>design or developer question<br/>3rd rejected review<br/>milestone scope or order<br/>status:needs-decision<br/>status:blocked, every dependency closed"| mode{"hold_my_beer in<br/>.agents/review-policy.json<br/>on the default branch?"}
+    mode -->|"absent or false (default)"| owner["Coordinator asks the owner once:<br/>one message listing every waiting gate,<br/>owner-prompts +1 on each PR asked about"]
+    mode -->|true| pre{"Judge allowed?<br/>review compare passes: not weaker than every run it rules on<br/>host capacity admits it<br/>proposal: spec-check clean, and no gate file<br/>unless judge_gate_proposals is also true"}
+    pre -->|"no qualifying run, or gate-file proposal"| owner
+    pre -->|yes| judge["Judge run: one question, read-only,<br/>at most 20 tool calls,<br/>posts a Ruling: comment"]
+    judge -->|"Yes (on a proposal: writes Judged-by:,<br/>the developer commits it)"| resume
+    judge -->|"Yes, with these edits"| edits["Developer applies the exact pairs,<br/>same judge checks the diff"]
+    edits -->|matches| resume
+    edits -->|mismatch| no
+    judge -->|No| no{"Third No<br/>on this change?"}
+    no -->|no| revise["Developer revises.<br/>A later judge rules on the edit:<br/>were the earlier rulings' changes made?<br/>A new point blocks only if the edit introduced it<br/>or a real input reaches it"]
+    revise --> judge
+    no -->|yes| owner
+    judge -->|"3rd rejection: rules which findings block,<br/>or cuts an unneeded mechanism"| round["Developer fixes what blocks,<br/>files the rest as follow-up issues.<br/>One more review round,<br/>review-rounds-continue: 3 in the ruling"]
+    judge -->|"3rd rejection: orders an outside design read<br/>(ruling carries review-rounds-continue: 3)"| arch
+    owner -->|"3rd rejection or 3rd judge No:<br/>owner picks an outside design read<br/>(next review needs the owner's<br/>review-rounds-continue line)"| arch["Architect run, on a provider outside<br/>the implementer and reviewer pair<br/>when the host has one:<br/>writes a design.md section"]
+    arch --> reprop["Developer updates proposal and tasks<br/>to the read"]
+    reprop -->|"new digest needs approval"| gate
+    judge -->|"cannot decide"| ownerEnd["Question goes to the owner,<br/>coordinator ends the run"]
+    owner -->|"owner's own words"| resume(["Developer run resumes from the answer"])
+    round --> resume
+```
+
 ## What to expect day to day
 
 - **Fast hooks and small schemas:** `ateam hook` targets under 10ms (`ateam doctor` warns above it, never fails), and `ateam mcp` stays under 300 schema tokens (`ateam doctor` prints `mcp_schema_tokens`; [MCP guide](mcp.md)).
