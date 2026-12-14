@@ -21,4 +21,4 @@
 
 ## 4. Close
 
-- [ ] 4.1 `task verify`, `ateam doctor --check`; archive this change.
+- [x] 4.1 `task verify`, `ateam doctor --check`; archive this change. Done: both green at cff7a8c; round-2 `Verdict: APPROVE` (comment 7699527570).
