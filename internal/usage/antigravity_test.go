@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -48,27 +49,70 @@ func TestParseAntigravityRecordedOutput(t *testing.T) {
 }
 
 // spec: harness / Subscription usage readings
+func TestParseAntigravityDisabledBucket(t *testing.T) {
+	out, err := os.ReadFile("testdata/agy-usage-disabled.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Expected values copied by hand from testdata/agy-usage-disabled.json (agy 1.6.1, recorded 2026-12-19). The
+	// used-up weekly limit is a real 0; the disabled five-hour limit, sent with remaining_fraction 1, has no figure.
+	recorded := `[` +
+		`{"group":"Gemini Models","window":"weekly","remaining_fraction":0.41184136271476746,"resets_at":"2026-12-20T11:08:50Z"},` +
+		`{"group":"Gemini Models","window":"5h","remaining_fraction":0.9799966812133789,"resets_at":"2026-12-19T19:49:29Z"},` +
+		`{"group":"Claude and GPT models","window":"weekly","remaining_fraction":0,"resets_at":"2026-12-19T22:28:20Z"},` +
+		`{"group":"Claude and GPT models","window":"5h","disabled":true}]`
+	cases := []struct{ name, in, want string }{
+		{"recorded output", string(out), recorded},
+		{"valid reset_time supplied",
+			`{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"5h","disabled":true,"remaining_fraction":0.5,"reset_time":"2026-12-19T22:28:20Z"}]}]}}}`,
+			`[{"group":"G","window":"5h","disabled":true}]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			windows, err := parseAntigravity([]byte(tc.in))
+			if err != nil {
+				t.Fatalf("parseAntigravity: %v", err)
+			}
+			got, err := json.Marshal(windows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Fatalf("windows =\n%s\nwant\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+// spec: harness / Subscription usage readings
 func TestParseAntigravityRejectsMalformed(t *testing.T) {
 	bucket := func(fields string) string {
 		return `{"command":{"data":{"groups":[{"name":"G","buckets":[` + fields + `]}]}}}`
 	}
 	cases := map[string]string{
-		"not JSON":           `agy: not logged in`,
-		"no command":         `{"status":"SUCCESS"}`,
-		"no data":            `{"command":{"name":"usage"}}`,
-		"no groups":          `{"command":{"data":{"groups":[]}}}`,
-		"missing buckets":    `{"command":{"data":{"groups":[{"name":"A","buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]},{"name":"G"}]}}}`,
-		"empty buckets":      `{"command":{"data":{"groups":[{"name":"G","buckets":[]}]}}}`,
-		"group without name": `{"command":{"data":{"groups":[{"buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]}]}}}`,
-		"fraction above 1":   bucket(`{"window":"5h","remaining_fraction":1.2,"reset_time":"2026-12-08T22:36:29Z"}`),
-		"fraction below 0":   bucket(`{"window":"5h","remaining_fraction":-0.1,"reset_time":"2026-12-08T22:36:29Z"}`),
-		"fraction missing":   bucket(`{"window":"5h","reset_time":"2026-12-08T22:36:29Z"}`),
-		"fraction as string": bucket(`{"window":"5h","remaining_fraction":"0.5","reset_time":"2026-12-08T22:36:29Z"}`),
-		"window missing":     bucket(`{"remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}`),
-		"reset_time missing": bucket(`{"window":"5h","remaining_fraction":0.5}`),
-		"reset_time not RFC": bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"in 18 minutes"}`),
-		"reset_time +24:00":  bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29+24:00"}`),
-		"one bad among good": bucket(`{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-13T11:08:50Z"},{"window":"5h","remaining_fraction":2,"reset_time":"2026-12-08T22:36:29Z"}`),
+		"not JSON":                     `agy: not logged in`,
+		"no command":                   `{"status":"SUCCESS"}`,
+		"no data":                      `{"command":{"name":"usage"}}`,
+		"no groups":                    `{"command":{"data":{"groups":[]}}}`,
+		"missing buckets":              `{"command":{"data":{"groups":[{"name":"A","buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]},{"name":"G"}]}}}`,
+		"empty buckets":                `{"command":{"data":{"groups":[{"name":"G","buckets":[]}]}}}`,
+		"group without name":           `{"command":{"data":{"groups":[{"buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]}]}}}`,
+		"fraction above 1":             bucket(`{"window":"5h","remaining_fraction":1.2,"reset_time":"2026-12-08T22:36:29Z"}`),
+		"fraction below 0":             bucket(`{"window":"5h","remaining_fraction":-0.1,"reset_time":"2026-12-08T22:36:29Z"}`),
+		"fraction missing":             bucket(`{"window":"5h","reset_time":"2026-12-08T22:36:29Z"}`),
+		"fraction as string":           bucket(`{"window":"5h","remaining_fraction":"0.5","reset_time":"2026-12-08T22:36:29Z"}`),
+		"window missing":               bucket(`{"remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}`),
+		"reset_time missing":           bucket(`{"window":"5h","remaining_fraction":0.5}`),
+		"reset_time not RFC":           bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"in 18 minutes"}`),
+		"reset_time +24:00":            bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29+24:00"}`),
+		"disabled, fraction above 1":   bucket(`{"window":"5h","disabled":true,"remaining_fraction":1.2}`),
+		"disabled, fraction missing":   bucket(`{"window":"5h","disabled":true}`),
+		"disabled, reset_time not RFC": bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":"in 18 minutes"}`),
+		"disabled, reset_time +24:00":  bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":"2026-12-08T22:36:29+24:00"}`),
+		"disabled, window missing":     bucket(`{"disabled":true,"remaining_fraction":1}`),
+		"disabled false, no reset":     bucket(`{"window":"5h","disabled":false,"remaining_fraction":1}`),
+		"disabled as string":           bucket(`{"window":"5h","disabled":"true","remaining_fraction":1}`),
+		"one bad among good":           bucket(`{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-13T11:08:50Z"},{"window":"5h","remaining_fraction":2,"reset_time":"2026-12-08T22:36:29Z"}`),
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -44,6 +44,7 @@ type agyOutput struct {
 					Window            *string  `json:"window"`
 					RemainingFraction *float64 `json:"remaining_fraction"`
 					ResetTime         *string  `json:"reset_time"`
+					Disabled          bool     `json:"disabled"`
 				} `json:"buckets"`
 			} `json:"groups"`
 		} `json:"data"`
@@ -51,7 +52,8 @@ type agyOutput struct {
 }
 
 // parseAntigravity returns one window per bucket, or an error when any required field is missing, of the wrong type
-// or out of range (design D4): a partial answer would make a dropped window look nonexistent.
+// or out of range (design D4): a partial answer would make a dropped window look nonexistent. Only a bucket agy marks
+// disabled may lack reset_time (#804).
 func parseAntigravity(out []byte) ([]Window, error) {
 	var doc agyOutput
 	if err := json.Unmarshal(out, &doc); err != nil {
@@ -76,20 +78,26 @@ func parseAntigravity(out []byte) ([]Window, error) {
 			if f == nil || math.IsNaN(*f) || *f < 0 || *f > 1 {
 				return nil, fmt.Errorf("group %q bucket %d remaining_fraction missing or outside 0-1", *g.Name, bi)
 			}
-			if b.ResetTime == nil {
+			if b.ResetTime == nil && !b.Disabled {
 				return nil, fmt.Errorf("group %q bucket %d has no reset_time", *g.Name, bi)
 			}
-			reset, err := time.Parse(time.RFC3339, *b.ResetTime)
-			if err != nil {
-				return nil, fmt.Errorf("group %q bucket %d reset_time: %w", *g.Name, bi, err)
-			}
 			w := Window{Group: *g.Name, Window: *b.Window, RemainingFraction: f}
-			// agy sends the Unix epoch for a window that has not been used; it is no reset time.
-			if reset.Unix() != 0 {
-				if err := encodable(reset); err != nil {
-					return nil, fmt.Errorf("group %q bucket %d reset_time cannot be reported: %w", *g.Name, bi, err)
+			if b.ResetTime != nil {
+				reset, err := time.Parse(time.RFC3339, *b.ResetTime)
+				if err != nil {
+					return nil, fmt.Errorf("group %q bucket %d reset_time: %w", *g.Name, bi, err)
 				}
-				w.ResetsAt = &reset
+				// agy sends the Unix epoch for a window that has not been used; it is no reset time.
+				if reset.Unix() != 0 {
+					if err := encodable(reset); err != nil {
+						return nil, fmt.Errorf("group %q bucket %d reset_time cannot be reported: %w", *g.Name, bi, err)
+					}
+					w.ResetsAt = &reset
+				}
+			}
+			if b.Disabled {
+				// agy still sends remaining_fraction 1 here; shown, it would read as a full limit.
+				w = Window{Group: *g.Name, Window: *b.Window, Disabled: true}
 			}
 			windows = append(windows, w)
 		}

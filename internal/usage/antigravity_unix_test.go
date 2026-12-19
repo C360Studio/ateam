@@ -30,12 +30,17 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	disabled, err := filepath.Abs("testdata/agy-usage-disabled.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	readAt := time.Date(2026, 12, 8, 22, 18, 0, 0, time.UTC)
 	cases := []struct {
 		name, script, reason string
 		timeout              time.Duration
 	}{
 		{"recorded output", `[ "$1 $2" = "usage --json" ] || exit 9; exec /bin/cat '` + fixture + `'`, "", 5 * time.Second},
+		{"recorded output, one limit disabled", "exec /bin/cat '" + disabled + "'", "", 5 * time.Second},
 		{"not installed", "", "agy usage failed", 5 * time.Second},
 		{"non-zero exit", "echo '{}'; exit 3", "agy usage failed", 5 * time.Second},
 		{"not JSON", "echo 'please log in'", "unparseable agy usage output", 5 * time.Second},
