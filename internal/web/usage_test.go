@@ -42,7 +42,7 @@ func TestUsageEndpoint(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "codex", "antigravity", "gemini"}
+	want := []string{"claude", "codex", "antigravity"}
 	if len(body.Hosts) != len(want) {
 		t.Fatalf("hosts = %v", body.Hosts)
 	}
@@ -112,8 +112,8 @@ func TestUsageEndpointWithUnreportableSourceTime(t *testing.T) {
 	var body struct {
 		Hosts []map[string]any `json:"hosts"`
 	}
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Hosts) != 4 {
-		t.Fatalf("status %d body %q, want 200 with four hosts", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Hosts) != 3 {
+		t.Fatalf("status %d body %q, want 200 with three hosts", rec.Code, rec.Body.String())
 	}
 	codex := body.Hosts[1]
 	if codex["host"] != "codex" || codex["status"] != "unknown" || !strings.Contains(codex["reason"].(string), "cannot be reported") {
@@ -158,7 +158,7 @@ func TestUsageEndpointSurvivesInvalidClaudeLog(t *testing.T) {
 	var body struct {
 		Hosts []map[string]any `json:"hosts"`
 	}
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Hosts) != 4 {
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Hosts) != 3 {
 		t.Fatalf("GET /api/usage = %d %q", rec.Code, rec.Body.String())
 	}
 	if h := body.Hosts[0]; h["host"] != "claude" || h["status"] != "unknown" {

@@ -99,12 +99,12 @@ func TestReaderSharesOneReadAcrossConcurrentRequests(t *testing.T) {
 }
 
 // spec: harness / Subscription usage readings
-func TestReadAllListsFourHostsInOrder(t *testing.T) {
+func TestReadAllListsThreeHostsInOrder(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())       // no agy
 	t.Setenv("CODEX_HOME", t.TempDir()) // no Codex logs
 	isolateHome(t)                      // no status line cache
 	rep := NewReader().Read(context.Background())
-	want := []string{"claude", "codex", "antigravity", "gemini"}
+	want := []string{"claude", "codex", "antigravity"}
 	if len(rep.Hosts) != len(want) {
 		t.Fatalf("hosts = %+v", rep.Hosts)
 	}

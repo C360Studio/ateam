@@ -108,6 +108,8 @@ func windowLabel(w usage.Window) string {
 func windowReading(w usage.Window, now time.Time) string {
 	var used float64
 	switch {
+	case w.Disabled:
+		return "disabled"
 	case w.UsedPercent != nil:
 		used = *w.UsedPercent
 	case w.RemainingFraction != nil:
