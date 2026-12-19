@@ -1,5 +1,6 @@
 # Proposal: usage-hold-808
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, medium) sha256:a29b275ed3d6
 
 ## Track
 
