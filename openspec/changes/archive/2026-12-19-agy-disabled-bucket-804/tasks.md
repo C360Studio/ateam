@@ -27,4 +27,4 @@
 
 ## 5. Close
 
-- [ ] 5.1 After the approving review record, archive this change in a document-only commit.
+- [x] 5.1 After the approving review record, archive this change in a document-only commit. Done: round-3 `Verdict: APPROVE` at af1059c (comment 7870535298).
