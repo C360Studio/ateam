@@ -717,6 +717,72 @@ func TestReviewRequestRereview(t *testing.T) {
 	}
 }
 
+// The coordinate skill checks the kept reviewer's usage limit, then pins that run with --reviewer, so a failed send
+// cannot start a run on a service it did not check (review round 1 on PR #815).
+//
+// spec: harness / Coordinator host capacity
+// spec: openspec/specs/model-review/spec.md#Requirement: Re-review to the reviewing session
+func TestReviewRequestPinnedRereview(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	onGitHub(t)
+	prev := readPullBody
+	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	defer func() { readPullBody = prev }()
+	kept := review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
+	data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: &kept}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const notify = "[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
+	start := []string{"hostctl", "start", "codex", "gpt-6-astra", "xhigh"}
+	for _, tc := range []struct {
+		name, launch string
+		failSend     bool
+		rereview     string
+		started      []string // the launch command run after the send
+		tool         string
+	}{
+		{"command, send arrives", `command = ["hostctl", "start", "{agent}", "{model}", "{effort}"]`, false, "same-session", nil, ""},
+		{"command, send fails", `command = ["hostctl", "start", "{agent}", "{model}", "{effort}"]`, true, "unreachable", start, ""},
+		{"tool, send arrives", `tool = "start {agent} {model} {effort}"`, false, "same-session", nil, ""},
+		{"tool, send fails", `tool = "start {agent} {model} {effort}"`, true, "unreachable", nil, "start codex gpt-6-astra xhigh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\n"+tc.launch+"\n"+notify)
+			writeLaunchFile(t, root, ".ateam/state.json", string(data))
+			ff := &failFirst{}
+			run := (&ff.recorder).run
+			if tc.failSend {
+				run = ff.run
+			}
+			var out bytes.Buffer
+			args := []string{"--implementer", "claude:opus:high", "--return-to", "impl-1", "--reviewer-session", "conv-7", "--reviewer", "codex:gpt-6-astra:xhigh", "42"}
+			if code := reviewRequest(context.Background(), root, args, envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, run); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			var spec launchSpec
+			if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+				t.Fatalf("output is not one JSON object: %v\n%s", err, out.String())
+			}
+			if spec.Eligible[0].Agent != "claude" {
+				t.Fatalf("first fresh candidate is %s; the case needs a service other than the kept reviewer's", spec.Eligible[0].Agent)
+			}
+			if len(ff.calls) == 0 || !reflect.DeepEqual(ff.calls[0][:3], []string{"hostctl", "send", "conv-7"}) {
+				t.Fatalf("calls %q; want the send to conv-7 first", ff.calls)
+			}
+			var started []string
+			if len(ff.calls) > 1 {
+				started = ff.calls[1]
+			}
+			if spec.Rereview != tc.rereview || len(ff.calls) > 2 || !reflect.DeepEqual(started, tc.started) || spec.Tool != tc.tool {
+				t.Fatalf("rereview %q, calls %q, tool %q; want %q, then %q, tool %q", spec.Rereview, ff.calls, spec.Tool, tc.rereview, tc.started, tc.tool)
+			}
+		})
+	}
+}
+
 // spec: model-review / Reviewer notify commands name the host
 func TestReviewerNotifyCommand(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"

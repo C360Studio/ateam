@@ -849,6 +849,9 @@ func TestInitShipsUsageHold(t *testing.T) {
 		"Preview the same review request with `--dry-run`. For `same-session`, use the provider and model from the retained reviewer's latest review record. For a fresh launch, check the selected fresh route. Check again before a separate `--fresh` fallback. If the service or applicable model group cannot be identified, do not hold for usage.",
 		"a retained reviewer whose limit is spent is held even while the fresh candidate has room",
 		"one with room is not held because the fresh candidate's limit is spent",
+		// Review round 1 on PR #815: a failed send falls through to a fresh launch in the same call.
+		"So when the preview says `same-session`, add `--reviewer <agent>:<model>:<effort>`, the run that review record names, to the real request: a send that arrives is unchanged, and a send that fails can start only the run you checked.",
+		"When a request returns launch text for a fresh reviewer, check the run it names before you follow it, and hold it there when its limit is spent.",
 		"a usage hold that leaves no run in flight, send one message",
 		"one code block holding the whole text `ateam usage` prints and the milestone lines `ateam state next` ends with, both pasted unchanged and never redrawn",
 	} {
