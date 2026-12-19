@@ -3,6 +3,7 @@ package usage
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -140,5 +141,84 @@ func TestParseAntigravityRejectsMalformed(t *testing.T) {
 		if f == "0" && *w[0].RemainingFraction != 0 {
 			t.Fatalf("fraction 0 read as %v", *w[0].RemainingFraction)
 		}
+	}
+}
+
+// Every form of the two optional fields, alone, repeated and repeated in another letter case. The expected result is
+// the rule in the spec, not the parser: each field appears at most once, disabled is a boolean, a supplied reset_time
+// is a valid time, and only a disabled bucket may omit it.
+//
+// spec: harness / Subscription usage readings
+func TestParseAntigravityOptionalFieldForms(t *testing.T) {
+	disabledForms := map[string]bool{`true`: true, `false`: true, `null`: false, `"true"`: false, `1`: false, `{}`: false, `[]`: false}
+	resetForms := map[string]bool{`"2026-12-19T22:28:20Z"`: true, `"1970-01-01T00:00:00Z"`: true, `null`: false, `1`: false, `true`: false,
+		`""`: false, `"soon"`: false, `"2026-12-19T22:28:20+24:00"`: false, `{}`: false, `[]`: false}
+	type form struct {
+		json             string // the field's members, each with a leading comma
+		supplied, valid  bool
+		disabled, resets bool
+	}
+	forms := func(key string, values map[string]bool) []form {
+		out := []form{{valid: true}}
+		for v, ok := range values {
+			one := `,"` + key + `":` + v
+			out = append(out, form{json: one, supplied: true, valid: ok, disabled: v == `true`, resets: v == `"2026-12-19T22:28:20Z"`})
+			for second := range values {
+				for _, k := range []string{key, strings.ToUpper(key)} {
+					out = append(out, form{json: one + `,"` + k + `":` + second, supplied: true})
+				}
+			}
+		}
+		return out
+	}
+	accepted, rejected := 0, 0
+	for _, d := range forms("disabled", disabledForms) {
+		for _, r := range forms("reset_time", resetForms) {
+			in := `{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"5h","remaining_fraction":1` + d.json + r.json + `}]}]}}}`
+			want := d.valid && r.valid && (r.supplied || d.disabled)
+			windows, err := parseAntigravity([]byte(in))
+			if (err == nil) != want {
+				t.Fatalf("%s: windows %+v, err %v; want accepted %v", in, windows, err, want)
+			}
+			if !want {
+				rejected++
+				continue
+			}
+			accepted++
+			w := windows[0]
+			if len(windows) != 1 || w.Disabled != d.disabled || (w.RemainingFraction == nil) != d.disabled || (w.ResetsAt != nil) != (r.resets && !d.disabled) {
+				t.Fatalf("%s: windows %+v", in, windows)
+			}
+		}
+	}
+	// disabled true with each of 3 reset forms (omitted, valid, epoch); omitted and false with each of 2.
+	if accepted != 7 || rejected == 0 {
+		t.Fatalf("accepted %d forms, want 7; rejected %d", accepted, rejected)
+	}
+}
+
+// A repeated key above the bucket must not carry one bucket's disabled flag over to another.
+//
+// spec: harness / Subscription usage readings
+func TestParseAntigravityRepeatedContainersKeepBucketsApart(t *testing.T) {
+	buckets := func(key, fields string) string {
+		return `"` + key + `":[{"window":"5h","remaining_fraction":1` + fields + `}]`
+	}
+	group := func(key, fields string) string {
+		return `"` + key + `":[{"name":"G",` + buckets("buckets", fields) + `}]`
+	}
+	const disabled = `,"disabled":true`
+	for name, in := range map[string]string{
+		"buckets": `{"command":{"data":{"groups":[{"name":"G",` + buckets("buckets", disabled) + `,` + buckets("buckets", "") + `}]}}}`,
+		"BUCKETS": `{"command":{"data":{"groups":[{"name":"G",` + buckets("buckets", disabled) + `,` + buckets("BUCKETS", "") + `}]}}}`,
+		"groups":  `{"command":{"data":{` + group("groups", disabled) + `,` + group("groups", "") + `}}}`,
+		"data":    `{"command":{"data":{` + group("groups", disabled) + `},"data":{` + group("groups", "") + `}}}`,
+		"command": `{"command":{"data":{` + group("groups", disabled) + `}},"command":{"data":{` + group("groups", "") + `}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w, err := parseAntigravity([]byte(in)); err == nil {
+				t.Fatalf("parseAntigravity accepted an active bucket with no reset_time: %+v", w)
+			}
+		})
 	}
 }

@@ -17,6 +17,14 @@
 - [x] 3.1 Refuse an explicit null in the two optional bucket fields (premise: `*string` and `bool` in `internal/usage/antigravity.go` decoded a supplied null `reset_time` or `disabled` as an omitted key). Accept: both cases the reviewer gave are rejected by `TestParseAntigravityRejectsMalformed` and read `unknown` with the field named and no window in `TestReadAntigravityRunsAgy`; the string-flag case carries a valid reset.
   Done: both fields stay raw and `decodeSupplied` refuses null. Also covered: a null reset on an active bucket, a numeric reset, and a null fraction or window on a disabled bucket. Mutants (`ateam mutate`, overlay), all `detection`: null `disabled` and null `reset_time` each read as omitted, in both tests; a wrong-typed `disabled` ignored; and the eight of 2.1 again on the changed code.
 
-## 4. Close
+## 4. Review round 2 (comment 7870386458, REQUEST CHANGES)
 
-- [ ] 4.1 After the approving review record, archive this change in a document-only commit.
+- [x] 4.1 Check every occurrence of `reset_time` and `disabled` (premise: round 1's raw fields were checked after decoding, so a repeated or case-variant key replaced a malformed value unseen). Accept: every malformed form of the two fields, alone or overwritten, is rejected wherever the base rejects it, except a missing `reset_time` on a bucket with `disabled` true; a host case reads `unknown` with no window.
+  Done: `optional[T]` refuses a null, a wrong type and a second occurrence as each is decoded, which replaces `decodeSupplied`. Found while comparing with the base: a repeated `buckets`, `groups`, `data` or `command` key decodes over earlier elements, so a stale `disabled` excused a missing reset on another bucket; `agyBucket` now decodes into a fresh value. Stricter than the base: two valid values for one of these fields are refused, and buckets are no longer merged across a repeated container key.
+  Tests: `TestParseAntigravityOptionalFieldForms` enumerates every pair of forms of the two fields, single and repeated in both letter cases, against the spec's rule; `TestParseAntigravityRepeatedContainersKeepBucketsApart`; a host case in `TestReadAntigravityRunsAgy`.
+  Generated check (replaces the decision under 2.1), run once as an overlay and not kept, since it needs a copy of the base parser: 600000 random documents, seed 804, repeated and case-variant keys at every level, against the parser at ceafac5. Rule: what the new parser accepts, the base accepts once each bucket with `disabled` true and no reset is given a valid one, with equal active windows. Result: 3413 accepted, 1974 disabled windows, 362 accepted with a repeated container, no violation; the round-1 code fails it.
+  Mutants (`ateam mutate`, overlay), all `detection`: repeats allowed, null allowed, type error ignored, bucket decoded over the earlier one, and the eight of 2.1 on the changed code.
+
+## 5. Close
+
+- [ ] 5.1 After the approving review record, archive this change in a document-only commit.

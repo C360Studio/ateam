@@ -40,26 +40,48 @@ type agyOutput struct {
 	Command *struct {
 		Data *struct {
 			Groups []struct {
-				Name    *string `json:"name"`
-				Buckets []struct {
-					Window            *string  `json:"window"`
-					RemainingFraction *float64 `json:"remaining_fraction"`
-					// Optional fields stay raw, so decodeSupplied can tell a supplied null from an omitted key.
-					ResetTime json.RawMessage `json:"reset_time"`
-					Disabled  json.RawMessage `json:"disabled"`
-				} `json:"buckets"`
+				Name    *string     `json:"name"`
+				Buckets []agyBucket `json:"buckets"`
 			} `json:"groups"`
 		} `json:"data"`
 	} `json:"command"`
 }
 
-// decodeSupplied decodes an optional field agy sent into v and refuses null, which encoding/json would otherwise
-// leave looking like an omitted field.
-func decodeSupplied(raw json.RawMessage, v any) error {
-	if string(raw) == "null" {
-		return errors.New("is null")
+type agyBucket struct {
+	Window            *string          `json:"window"`
+	RemainingFraction *float64         `json:"remaining_fraction"`
+	ResetTime         optional[string] `json:"reset_time"`
+	Disabled          optional[bool]   `json:"disabled"`
+}
+
+// UnmarshalJSON decodes into a fresh bucket. When a key such as buckets is repeated, encoding/json decodes over the
+// earlier elements, and a disabled left there would excuse a missing reset_time on another bucket.
+func (b *agyBucket) UnmarshalJSON(raw []byte) error {
+	type plain agyBucket
+	var fresh plain
+	if err := json.Unmarshal(raw, &fresh); err != nil {
+		return err
 	}
-	return json.Unmarshal(raw, v)
+	*b = agyBucket(fresh)
+	return nil
+}
+
+// optional is a field agy may omit. It checks every occurrence as it is decoded: encoding/json would read a null as an
+// omitted field, and let a repeated key, matched in any letter case, replace a malformed value unseen.
+type optional[T any] struct {
+	set   bool
+	value T
+}
+
+func (o *optional[T]) UnmarshalJSON(raw []byte) error {
+	if o.set {
+		return errors.New("a bucket repeats reset_time or disabled")
+	}
+	if string(raw) == "null" {
+		return errors.New("a bucket has a null reset_time or disabled")
+	}
+	o.set = true
+	return json.Unmarshal(raw, &o.value)
 }
 
 // parseAntigravity returns one window per bucket, or an error when any required field is missing, of the wrong type
@@ -89,22 +111,12 @@ func parseAntigravity(out []byte) ([]Window, error) {
 			if f == nil || math.IsNaN(*f) || *f < 0 || *f > 1 {
 				return nil, fmt.Errorf("group %q bucket %d remaining_fraction missing or outside 0-1", *g.Name, bi)
 			}
-			disabled := false
-			if b.Disabled != nil {
-				if err := decodeSupplied(b.Disabled, &disabled); err != nil {
-					return nil, fmt.Errorf("group %q bucket %d disabled: %w", *g.Name, bi, err)
-				}
-			}
-			if b.ResetTime == nil && !disabled {
+			if !b.ResetTime.set && !b.Disabled.value {
 				return nil, fmt.Errorf("group %q bucket %d has no reset_time", *g.Name, bi)
 			}
 			w := Window{Group: *g.Name, Window: *b.Window, RemainingFraction: f}
-			if b.ResetTime != nil {
-				var sent string
-				if err := decodeSupplied(b.ResetTime, &sent); err != nil {
-					return nil, fmt.Errorf("group %q bucket %d reset_time: %w", *g.Name, bi, err)
-				}
-				reset, err := time.Parse(time.RFC3339, sent)
+			if b.ResetTime.set {
+				reset, err := time.Parse(time.RFC3339, b.ResetTime.value)
 				if err != nil {
 					return nil, fmt.Errorf("group %q bucket %d reset_time: %w", *g.Name, bi, err)
 				}
@@ -116,7 +128,7 @@ func parseAntigravity(out []byte) ([]Window, error) {
 					w.ResetsAt = &reset
 				}
 			}
-			if disabled {
+			if b.Disabled.value {
 				// agy still sends remaining_fraction 1 here; shown, it would read as a full limit.
 				w = Window{Group: *g.Name, Window: *b.Window, Disabled: true}
 			}
