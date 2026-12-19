@@ -982,3 +982,25 @@ func TestAfterTitleKeepsLeadingPunctuation(t *testing.T) {
 		}
 	}
 }
+
+// spec: harness / Milestone progress beside the next issue
+func TestFormatMilestones(t *testing.T) {
+	gh := ForgeConfig{Provider: ForgeGitHub}
+	for _, tc := range []struct {
+		name string
+		snap map[ForgeProvider]*MilestoneSnapshot
+		want string
+	}{
+		{"never read", nil, "milestones: unavailable (not read)\n"},
+		{"only another forge read", map[ForgeProvider]*MilestoneSnapshot{ForgeGitea: {Items: []MilestoneCount{{Title: "A"}}}}, "milestones: unavailable (not read)\n"},
+		{"failed read", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Unavailable: "gh CLI not found"}}, "milestones: unavailable (gh CLI not found)\n"},
+		{"none open", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Items: []MilestoneCount{}, Closed: []string{"v0"}}}, "milestones: none open\n"},
+		{"open", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Items: []MilestoneCount{{Title: "B é"}, {Title: "A", OpenIssues: 3, ClosedIssues: 1}}}},
+			"milestones:\n  A    █████░░░░░░░░░░░░░░░  1 of 4 closed\n  B é  ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n"},
+	} {
+		st := &State{Forge: gh, ForgeMilestones: tc.snap}
+		if got := st.FormatMilestones(); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

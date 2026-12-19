@@ -587,9 +587,15 @@ func TestStateNextRejectsUnknownArguments(t *testing.T) {
 }
 
 // spec: harness / Milestone-scoped next issue
+// spec: harness / Milestone progress beside the next issue
 func TestStateNextUnresolvedMilestoneFails(t *testing.T) {
 	gh := state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "o", Repo: "r"}
 	desc := "Order: #4"
+	// The milestone lines follow every answer, a failed one included (#806).
+	const progress = "milestones:\n" +
+		"  v1 a      █████░░░░░░░░░░░░░░░  1 of 4 closed\n" +
+		"  v1 b      ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n" +
+		"  v2 empty  ████████████████████  2 of 2 closed\n"
 	for _, tc := range []struct {
 		milestone string
 		wantCode  int
@@ -614,13 +620,14 @@ func TestStateNextUnresolvedMilestoneFails(t *testing.T) {
 					{ID: "GH-5", Number: 5, Type: "issue", Forge: "github", Column: "todo", Title: "issue 5", Milestone: "v1 b", MilestoneDescription: "Order: #5"},
 				},
 			}
-			st.SetForgeMilestones(state.ForgeGitHub, []state.MilestoneCount{{Title: "v1 a"}, {Title: "v1 b"}, {Title: "v2 empty"}}, nil)
+			st.SetForgeMilestones(state.ForgeGitHub, []state.MilestoneCount{
+				{Title: "v2 empty", ClosedIssues: 2}, {Title: "v1 a", OpenIssues: 3, ClosedIssues: 1}, {Title: "v1 b"}, {Title: "v0", State: "closed", ClosedIssues: 9}}, nil)
 			if err := state.Save(root, st); err != nil {
 				t.Fatal(err)
 			}
 			code, out := captureStdout(t, func() int { return runState(root, []string{"next", "--milestone", tc.milestone}) })
-			if code != tc.wantCode || out != tc.wantOut {
-				t.Fatalf("next --milestone %q = %d, %q; want %d, %q", tc.milestone, code, out, tc.wantCode, tc.wantOut)
+			if want := tc.wantOut + progress; code != tc.wantCode || out != want {
+				t.Fatalf("next --milestone %q = %d, %q; want %d, %q", tc.milestone, code, out, tc.wantCode, want)
 			}
 		})
 	}

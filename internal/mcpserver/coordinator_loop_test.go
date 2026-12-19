@@ -65,7 +65,7 @@ func TestMCPNextAndQueueCheckMatchCLI(t *testing.T) {
 			{ID: "GH-5", Number: 5, Type: "issue", Forge: "github", Column: "todo", Title: "issue 5", Milestone: "v1 b", MilestoneDescription: "Order: #5"},
 		},
 	}
-	st.SetForgeMilestones(state.ForgeGitHub, []state.MilestoneCount{{Title: "v1 a"}, {Title: "v1 b"}}, nil)
+	st.SetForgeMilestones(state.ForgeGitHub, []state.MilestoneCount{{Title: "v1 a", ClosedIssues: 3}, {Title: "v1 b"}}, nil)
 	if err := state.Save(dir, st); err != nil {
 		t.Fatal(err)
 	}
@@ -76,15 +76,16 @@ func TestMCPNextAndQueueCheckMatchCLI(t *testing.T) {
 		`{"action":"next"}`,
 		`{"action":"queue_check"}`,
 	)
+	const progress = "milestones:\n  v1 a  ████████████████████  3 of 3 closed\n  v1 b  ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n"
 	// Expected texts are the CLI's stdout for the same cache (cmd/ateam TestStateNextUnresolvedMilestoneFails).
 	for i, tc := range []struct {
 		want    string
 		wantErr bool
 	}{
-		{"milestone: v1 a\nnext: #4 issue 4\n", false},
-		{"next: none (no such milestone: nope)\n", true},
-		{`next: none (ambiguous milestone: v1 matches "v1 a", "v1 b")` + "\n", true},
-		{"next: none (milestone order ambiguous)\n", false},
+		{"milestone: v1 a\nnext: #4 issue 4\n" + progress, false},
+		{"next: none (no such milestone: nope)\n" + progress, true},
+		{`next: none (ambiguous milestone: v1 matches "v1 a", "v1 b")` + "\n" + progress, true},
+		{"next: none (milestone order ambiguous)\n" + progress, false},
 		// Q6: both milestones report no open issues in their listing (OpenIssues 0), so each reads finished.
 		{"Q6 v1 a open, with no open issues left: finished, not closed\nQ6 v1 b open, with no open issues left: finished, not closed\n", false},
 	} {

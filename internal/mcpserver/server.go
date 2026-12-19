@@ -499,7 +499,7 @@ func runStateAction(ctx context.Context, root string, args stateArgs, connSessio
 		return string(data), false
 	case "next":
 		res := st.ComputeNextIn(args.Milestone)
-		return res.Format() + syncWarning(st), res.Failed()
+		return res.Format() + st.FormatMilestones() + syncWarning(st), res.Failed()
 	case "queue_check":
 		res := st.ComputeQueue()
 		return res.Format() + syncWarning(st), res.Unavailable == state.NextNotSynced
