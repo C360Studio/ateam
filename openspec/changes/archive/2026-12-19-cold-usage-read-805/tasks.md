@@ -21,4 +21,4 @@ Evidence (run on this branch, 2026-12-19):
 
 ## 3. Close
 
-- [ ] 3.1 After merging `main`, rebuild the spec delta from `main`'s current Requirement (#804 changes the same one). After the approving review record, archive this change in a document-only commit.
+- [x] 3.1 After merging `main`, rebuild the spec delta from `main`'s current Requirement (#804 changes the same one). After the approving review record, archive this change in a document-only commit.
