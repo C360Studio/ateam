@@ -1105,22 +1105,25 @@ func TestPublishForgeReadTargets(t *testing.T) {
 		name         string
 		current, cfg ForgeConfig
 		ok           bool
+		unconfigured bool
 	}{
-		{"blank and filled API address", named, full, true},
-		{"no repository named, as gh reads the checkout", ForgeConfig{Provider: ForgeGitHub}, ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com"}, true},
-		{"a repository named since", named, ForgeConfig{Provider: ForgeGitHub}, false},
-		{"another server", gitea, ForgeConfig{Provider: ForgeGitea, BaseURL: "https://other.example.test", Owner: "o", Repo: "r"}, false},
-		{"provider not configured", named, gitea, true},
+		{"blank and filled API address", named, full, true, false},
+		{"no repository named, as gh reads the checkout", ForgeConfig{Provider: ForgeGitHub}, ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com"}, true, false},
+		{"a repository named since", named, ForgeConfig{Provider: ForgeGitHub}, false, false},
+		{"another server", gitea, ForgeConfig{Provider: ForgeGitea, BaseURL: "https://other.example.test", Owner: "o", Repo: "r"}, false, false},
+		{"provider never configured", named, gitea, true, true},
+		{"provider removed since", named, gitea, false, false},
+		{"provider configured since, elsewhere", gitea, ForgeConfig{Provider: ForgeGitea}, false, true},
 	} {
 		st := &State{Forge: tc.current, Forges: []ForgeConfig{tc.current}, ForgesConfigured: true}
-		err := st.PublishForgeRead(tc.cfg, nil, []MilestoneCount{{Title: "A"}}, nil)
+		err := st.PublishForgeRead(tc.cfg, tc.unconfigured, nil, []MilestoneCount{{Title: "A"}}, nil)
 		if (err == nil) != tc.ok || (st.ForgeMilestones[tc.cfg.Provider] != nil) != tc.ok {
 			t.Errorf("%s: err %v, milestones %v; want recorded %v", tc.name, err, st.ForgeMilestones, tc.ok)
 		}
 	}
 	// A read recorded with no configured target keeps its own, so a target configured later is still unsynced.
 	st := &State{Forge: named, Forges: []ForgeConfig{named}, ForgesConfigured: true}
-	if err := st.PublishForgeRead(gitea, nil, nil, nil); err != nil {
+	if err := st.PublishForgeRead(gitea, true, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := gitea

@@ -2003,18 +2003,29 @@ func isLegacyDemoCard(c BoardCard) bool {
 	return false
 }
 
+// forgeTargetKey is the one identity of the repository cfg names: what a read is stored under, compared by and judged
+// fresh by (#806). It folds only what cannot tell two repositories apart: the case of the scheme, host, owner and
+// repository, a trailing slash, and GitHub's API address left blank. A URL path keeps its case and is a field of its
+// own, so a key written while paths were lowercased, which may name either of two mounts, never matches.
 func forgeTargetKey(cfg ForgeConfig) string {
 	p := ForgeProvider(strings.ToLower(strings.TrimSpace(string(cfg.Provider))))
 	if p != ForgeGitHub && p != ForgeGitea {
 		return ""
 	}
-	base := strings.TrimRight(strings.ToLower(strings.TrimSpace(cfg.BaseURL)), "/")
-	owner := strings.ToLower(strings.TrimSpace(cfg.Owner))
-	repo := strings.ToLower(strings.TrimSpace(cfg.Repo))
-	if base == "" && owner == "" && repo == "" {
-		return ""
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if p == ForgeGitHub && base == "" {
+		base = "https://api.github.com"
 	}
-	return fmt.Sprintf("%s|%s|%s|%s", p, base, owner, repo)
+	scheme, rest, _ := strings.Cut(base, "://")
+	host, path, _ := strings.Cut(rest, "/")
+	if rest != "" {
+		base = strings.ToLower(scheme + "://" + host)
+	}
+	key := fmt.Sprintf("%s|%s|%s|%s", p, base, strings.ToLower(strings.TrimSpace(cfg.Owner)), strings.ToLower(strings.TrimSpace(cfg.Repo)))
+	if path != "" {
+		key += "|/" + path
+	}
+	return key
 }
 
 func (st *State) preserveActiveForgeSync() {
@@ -2052,7 +2063,7 @@ func (st *State) SyncedAtFor(cfg ForgeConfig) time.Time {
 	}
 	if len(st.ForgeSyncTarget) > 0 {
 		if recorded := st.ForgeSyncTarget[p]; recorded != "" {
-			if cur := forgeTargetKey(cfg); cur != "" && cur != recorded {
+			if forgeTargetKey(cfg) != recorded {
 				return time.Time{}
 			}
 		}
@@ -2117,29 +2128,24 @@ func (st *State) branchReferenced(branch string) bool {
 	return false
 }
 
-// PublishForgeRead records one finished read of cfg's repository, cards and milestones together. When the
-// provider's configured target changed while the read ran, it records nothing and returns an error: the cards and
-// counts would otherwise be stored as the new repository's, and that repository would look freshly synced (#806).
-// A provider with no configured target has nothing to compare, so its read is recorded under the target it read.
-func (st *State) PublishForgeRead(cfg ForgeConfig, cards []BoardCard, milestones []MilestoneCount, milestonesErr error) error {
-	key := func(c ForgeConfig) string {
-		// The sync list fills GitHub's API address in, the cached config may leave it blank; both name one target.
-		if c.Provider == ForgeGitHub && c.BaseURL == "" {
-			c.BaseURL = "https://api.github.com"
-		}
-		return forgeTargetKey(c)
-	}
-	current, read := key(st.ResolveForge(cfg.Provider)), key(cfg)
-	if current != "" && current != read {
+// PublishForgeRead records one finished read of cfg's repository, cards and milestones together, under the target it
+// read. When that is no longer the provider's configured target, changed or removed while the read ran, it records
+// nothing and returns an error: the cards and counts would otherwise be stored as another repository's, and that
+// repository would look freshly synced (#806). unconfigured says the read began with no target configured for the
+// provider, as ateam state sync --forge allows, so none to supersede it is expected.
+func (st *State) PublishForgeRead(cfg ForgeConfig, unconfigured bool, cards []BoardCard, milestones []MilestoneCount, milestonesErr error) error {
+	current, read := forgeTargetKey(st.ResolveForge(cfg.Provider)), forgeTargetKey(cfg)
+	if current != read && (current != "" || !unconfigured) {
 		return fmt.Errorf("the %s repository changed while %s/%s was being read, so that read was dropped; sync again", cfg.Provider, cfg.Owner, cfg.Repo)
 	}
-	st.MergeForgeCards(cards, cfg.Provider)
-	if current == "" && read != "" {
+	// Labelled before the merge, which reconciles worktrees by each forge's freshness.
+	if read != "" {
 		if st.ForgeSyncTarget == nil {
 			st.ForgeSyncTarget = map[ForgeProvider]string{}
 		}
 		st.ForgeSyncTarget[cfg.Provider] = read
 	}
+	st.MergeForgeCards(cards, cfg.Provider)
 	st.SetForgeMilestones(cfg.Provider, milestones, milestonesErr)
 	return nil
 }
@@ -2199,12 +2205,6 @@ func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 			st.ForgeSyncedAt = make(map[ForgeProvider]time.Time)
 		}
 		st.ForgeSyncedAt[provider] = now
-		if key := forgeTargetKey(st.ResolveForge(provider)); key != "" {
-			if st.ForgeSyncTarget == nil {
-				st.ForgeSyncTarget = make(map[ForgeProvider]string)
-			}
-			st.ForgeSyncTarget[provider] = key
-		}
 	}
 	if st.Forge.Provider == "" || st.Forge.Provider == ForgeLocal || st.Forge.Provider == provider {
 		st.BoardSyncedAt = now
@@ -2792,18 +2792,23 @@ func (st *State) MoveCard(id, column string, agent *string) (BoardCard, error) {
 	return BoardCard{}, fmt.Errorf("card %q not found", id)
 }
 
-// Refresh inspects live git worktrees, shortcuts, OpenSpec queue, and optional forge state.
+// Refresh inspects live git worktrees, shortcuts, OpenSpec queue, and optional forge state. The local state is saved
+// before the forge is read, so nothing captured before the read is written after it: a target changed meanwhile
+// stays, and the read is dropped (#806).
 func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) {
-	cached, err := Load(root)
-	if err != nil {
-		return nil, err
+	st, err := refreshLocal(ctx, root)
+	if err != nil || !syncRemote {
+		return st, err
 	}
+	st, _, err = readForge(ctx, root, st.Forge, false)
+	return st, err
+}
+
+func refreshLocal(ctx context.Context, root string) (*State, error) {
 	gs := SnapshotGit(ctx, root)
 	detectedForge := DetectForge(ctx, root, gs.RemoteURL)
 	settings := settingsOrDefault(root)
 	committedForges := settings.Forges
-	cached.refreshForgeConfig(detectedForge, committedForges)
-	forgeCfg := cached.Forge
 	shortcuts, err := ScanShortcuts(root)
 	if err != nil {
 		return nil, err
@@ -2823,17 +2828,6 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 	if err != nil {
 		return nil, err
 	}
-	var syncedCards []BoardCard
-	var milestones []MilestoneCount
-	var milestonesErr error
-	if syncRemote {
-		cards, err := SyncForgeBoard(ctx, root, forgeCfg)
-		if err != nil {
-			return nil, err
-		}
-		syncedCards = cards
-		milestones, milestonesErr = SyncForgeMilestones(ctx, root, forgeCfg)
-	}
 	return Update(root, func(st *State) error {
 		st.Git = gs
 		st.refreshForgeConfig(detectedForge, committedForges)
@@ -2847,11 +2841,6 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 		st.HoldScanError = strings.Join(scanErrs, "; ")
 		st.OpenSpecSpecs = specs
 		st.QueueMaxMilestoneIssues = settings.queueMaxMilestoneIssues()
-		if syncRemote {
-			if err := st.PublishForgeRead(forgeCfg, syncedCards, milestones, milestonesErr); err != nil {
-				return err
-			}
-		}
 		st.ReconcileWorktrees()
 		st.refreshHandoffStaleness(false, false)
 		return nil
@@ -2917,7 +2906,7 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 	}
 	updated, err := Update(root, func(cur *State) error {
 		for _, res := range syncedResults {
-			if err := cur.PublishForgeRead(res.cfg, res.cards, res.milestones, res.milestonesErr); err != nil {
+			if err := cur.PublishForgeRead(res.cfg, false, res.cards, res.milestones, res.milestonesErr); err != nil {
 				syncErrors = append(syncErrors, err.Error())
 			}
 		}

@@ -22,22 +22,16 @@ func Sync(ctx context.Context, root string, provider ForgeProvider) (SyncResult,
 	if err != nil {
 		return SyncResult{}, err
 	}
-	cfg := st.Forge
+	cfg, unconfigured := st.Forge, false
 	if provider != "" {
 		if resolved := st.ResolveForge(provider); resolved.Provider != "" {
 			cfg = resolved
 		} else {
-			cfg.Provider = provider
+			cfg.Provider, unconfigured = provider, true
 		}
 	}
-	cards, err := SyncForgeBoard(ctx, root, cfg)
+	_, cards, err := readForge(ctx, root, cfg, unconfigured)
 	if err != nil {
-		return SyncResult{}, err
-	}
-	milestones, milestonesErr := SyncForgeMilestones(ctx, root, cfg)
-	if _, err := Update(root, func(cur *State) error {
-		return cur.PublishForgeRead(cfg, cards, milestones, milestonesErr)
-	}); err != nil {
 		return SyncResult{}, err
 	}
 	out := SyncResult{Synced: len(cards), Forge: cfg}
@@ -50,4 +44,17 @@ func Sync(ctx context.Context, root string, provider ForgeProvider) (SyncResult,
 		out.Statuses = &res
 	}
 	return out, nil
+}
+
+// readForge reads cfg's cards and milestones and publishes them (see PublishForgeRead for unconfigured), returning the updated state and the cards read.
+func readForge(ctx context.Context, root string, cfg ForgeConfig, unconfigured bool) (*State, []BoardCard, error) {
+	cards, err := SyncForgeBoard(ctx, root, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	milestones, milestonesErr := SyncForgeMilestones(ctx, root, cfg)
+	st, err := Update(root, func(cur *State) error {
+		return cur.PublishForgeRead(cfg, unconfigured, cards, milestones, milestonesErr)
+	})
+	return st, cards, err
 }
