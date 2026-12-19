@@ -18,7 +18,8 @@ const (
 // at most one agy process and one Codex scan a minute.
 const cacheTTL = 60 * time.Second
 
-// Window is one usage window as its host reported it. Pointer fields keep a real 0 distinct from absence.
+// Window is one usage window as its host reported it. Pointer fields keep a real 0 distinct from absence. A
+// Disabled window is one its host says does not currently apply; it carries no figure and no reset time.
 type Window struct {
 	Group             string     `json:"group,omitempty"`
 	Window            string     `json:"window,omitempty"`
@@ -26,6 +27,7 @@ type Window struct {
 	RemainingFraction *float64   `json:"remaining_fraction,omitempty"`
 	UsedPercent       *float64   `json:"used_percent,omitempty"`
 	ResetsAt          *time.Time `json:"resets_at,omitempty"`
+	Disabled          bool       `json:"disabled,omitempty"`
 }
 
 // Host is one host's reading: ok with its windows and reading time, or unknown with a reason and no figure.

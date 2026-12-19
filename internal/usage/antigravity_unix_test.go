@@ -30,15 +30,26 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	disabled, err := filepath.Abs("testdata/agy-usage-disabled.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withWeekly := func(bucket string) string {
+		return `{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-20T11:08:50Z"},` + bucket + `]}]}}}`
+	}
 	readAt := time.Date(2026, 12, 8, 22, 18, 0, 0, time.UTC)
 	cases := []struct {
 		name, script, reason string
 		timeout              time.Duration
 	}{
 		{"recorded output", `[ "$1 $2" = "usage --json" ] || exit 9; exec /bin/cat '` + fixture + `'`, "", 5 * time.Second},
+		{"recorded output, one limit disabled", "exec /bin/cat '" + disabled + "'", "", 5 * time.Second},
 		{"not installed", "", "agy usage failed", 5 * time.Second},
 		{"non-zero exit", "echo '{}'; exit 3", "agy usage failed", 5 * time.Second},
 		{"not JSON", "echo 'please log in'", "unparseable agy usage output", 5 * time.Second},
+		{"null reset_time on a disabled limit", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":true,"reset_time":null}`) + "'", `null reset_time or disabled`, 5 * time.Second},
+		{"null disabled", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":null,"reset_time":"2026-12-19T22:28:20Z"}`) + "'", `null reset_time or disabled`, 5 * time.Second},
+		{"malformed reset_time then a valid one", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"reset_time":1,"RESET_TIME":"2026-12-19T22:28:20Z"}`) + "'", "unparseable agy usage output", 5 * time.Second},
 		{"hangs", "exec /bin/sleep 5", "did not finish within 200ms", 200 * time.Millisecond},
 	}
 	for _, tc := range cases {
