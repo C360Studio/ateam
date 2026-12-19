@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Owner approves `proposal.md` and `design.md`.
 - [x] 1.2 Earlier approval, of the target rules alone, at `sha256:71447bfc9678` (2026-12-19).
 
 ## 2. Implementation

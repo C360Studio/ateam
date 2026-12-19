@@ -1,5 +1,6 @@
 # Proposal: target-cards-814
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, medium) sha256:4a194e0e3163
 
 ## Track
 
