@@ -947,12 +947,12 @@ func TestSessionStartStaleForgeCacheWorktreeLabels(t *testing.T) {
 			Branch:  "main",
 			HeadSHA: "abad85b",
 			Worktrees: []state.Worktree{
-				{Path: dir, Branch: "main", Head: "abad85b", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
+				{Path: dir, Branch: "main", Head: "abad85b", Dirty: &dirtyFalse, AheadCount: 0, AncestorOfMain: true},
 				{Path: filepath.Join(dir, ".worktrees", "wt-64"), Branch: "codex/mercury-offline-contract", Head: "e50ca10f", Dirty: &dirtyFalse, AheadCount: 4},
 				{Path: filepath.Join(dir, ".worktrees", "wt-no-pr"), Branch: "codex/review-pr-79", Head: "d7bb7968", Dirty: &dirtyFalse, AheadCount: 5},
 				// A cache written before #96 recorded a detached checkout as branch "HEAD".
 				{Path: filepath.Join(dir, ".worktrees", "wt-detached"), Branch: "HEAD", Head: "a30ca68", Dirty: &dirtyFalse, AheadCount: 4},
-				{Path: filepath.Join(dir, ".worktrees", "wt-fresh"), Branch: "gemini/fresh", Head: "abad85b", Dirty: &dirtyFalse, MergedIntoMain: true},
+				{Path: filepath.Join(dir, ".worktrees", "wt-fresh"), Branch: "gemini/fresh", Head: "abad85b", Dirty: &dirtyFalse, AncestorOfMain: true},
 			},
 		},
 		Cards: []state.BoardCard{

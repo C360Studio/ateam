@@ -40,7 +40,7 @@ func TestPruneVerdict(t *testing.T) {
 	}{
 		{"merged via, clean, owned", Worktree{Path: "/r/a", Branch: "claude/merged", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}, true, "merged via #1"},
 		{"gitea merged via", Worktree{Path: "/r/g", Branch: "claude/gitea", Head: "1111111", Dirty: &clean, AheadCount: 2}, true, "merged via #7"},
-		{"ancestor of main", Worktree{Path: "/r/b", Branch: "claude/landed", Head: "5555555", Dirty: &clean, MergedIntoMain: true}, true, "merged (ancestor of main)"},
+		{"ancestor of main", Worktree{Path: "/r/b", Branch: "claude/landed", Head: "5555555", Dirty: &clean, AncestorOfMain: true}, true, "merged (ancestor of main)"},
 		{"dirty", Worktree{Path: "/r/a", Branch: "claude/merged", Head: "aaaaaaa", Dirty: &dirty, AheadCount: 1}, false, "dirty"},
 		{"dirty unknown", Worktree{Path: "/r/a", Branch: "claude/merged", Head: "aaaaaaa", AheadCount: 1}, false, "dirty state unknown"},
 		{"ahead of merged", Worktree{Path: "/r/c", Branch: "claude/ahead", Head: "0000000", Dirty: &clean, AheadCount: 3}, false, "ahead of merged #2"},
@@ -95,9 +95,9 @@ func TestPruneKeepsTheCoordinatorWorktree(t *testing.T) {
 	st.Git.Branch, st.Git.HeadSHA = "claude/here", "9999999"
 	merged := []BoardCard{{ID: "GH-PR-1", Number: 1, Type: "pr", Column: "done", Merged: true, Branch: "claude/coordinator", HeadSHA: "aaaaaaa"}}
 	// main has moved past the coordinator's head, so git alone reads it merged (#445).
-	ancestor := Worktree{Path: "/r/.worktrees/claude-coordinator", Branch: "claude/coordinator", Head: "5555555", Dirty: &clean, MergedIntoMain: true}
+	ancestor := Worktree{Path: "/r/.worktrees/claude-coordinator", Branch: "claude/coordinator", Head: "5555555", Dirty: &clean, AncestorOfMain: true}
 	viaPR := Worktree{Path: "/r/.worktrees/claude-coordinator", Branch: "claude/coordinator", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}
-	lookalike := Worktree{Path: "/r/.worktrees/claude-coordinator-docs", Branch: "claude/coordinator-docs", Head: "5555555", Dirty: &clean, MergedIntoMain: true}
+	lookalike := Worktree{Path: "/r/.worktrees/claude-coordinator-docs", Branch: "claude/coordinator-docs", Head: "5555555", Dirty: &clean, AncestorOfMain: true}
 	const kept = "coordinator worktree; pass --force once the run has ended"
 	for _, tc := range []struct {
 		name   string
@@ -586,7 +586,7 @@ func TestPruneKeepsWorktreeAnotherSessionOccupies(t *testing.T) {
 				if kind.merged {
 					ahead = 0
 				}
-				wt := Worktree{Path: dir, Branch: kind.branch, Head: short, Dirty: &clean, AheadCount: ahead, MergedIntoMain: kind.merged}
+				wt := Worktree{Path: dir, Branch: kind.branch, Head: short, Dirty: &clean, AheadCount: ahead, AncestorOfMain: kind.merged}
 				remove, forced, reason := st.pruneVerdict(wt, "claude", "/r/me", tc.force)
 				if remove != wantRemove || forced != wantForced || !matches(reason) {
 					t.Fatalf("pruneVerdict = (%v, forced %v, %q), want (%v, forced %v, %q)", remove, forced, reason, wantRemove, wantForced, wantReason)

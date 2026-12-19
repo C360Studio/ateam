@@ -636,3 +636,191 @@ func TestChangedSecondaryForgeIsReadAgain(t *testing.T) {
 		t.Errorf("never synced: error %q, synced %v, cards %+v; want it left alone", st.BoardSyncError, st.SyncedAtFor(p.new), st.Cards)
 	}
 }
+
+// A merge known only from the previous repository's pull request must not come back as git ancestry: not when this
+// checkout cannot count the commits ahead of main (no local main), and not when only a linked worktree's cache knew of
+// it, so this checkout has nothing of its own to forget (#814).
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestCardMergeNeverReadsAsAncestry(t *testing.T) {
+	ctx := context.Background()
+	for _, localMain := range []bool{true, false} {
+		for _, linkedOnly := range []bool{false, true} {
+			for _, remove := range []bool{false, true} {
+				for _, fails := range []bool{false, true} {
+					name := strings.Join([]string{
+						map[bool]string{true: "local main", false: "remote main only"}[localMain],
+						map[bool]string{true: "linked cache only", false: "caller synced"}[linkedOnly],
+						map[bool]string{true: "removed", false: "replaced"}[remove],
+						map[bool]string{true: "read fails", false: "read arrives"}[fails]}, "/")
+					t.Run(name, func(t *testing.T) {
+						p := startGiteaPair(t, "", "old", "", "new")
+						root, work, _ := finishedCheckouts(t, p)
+						if !localMain {
+							runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+							runGit(t, root, "branch", "-m", "topic")
+							if got := runGit(t, root, "rev-list", "--count", "origin/main..claude/x"); got != "1" {
+								t.Fatalf("claude/x is %s ahead of origin/main, want 1", got)
+							}
+						}
+						targetSources["board"](t, root, p.old)
+						if linkedOnly {
+							targetSources["settings"](t, work, p.old)
+							if _, err := Sync(ctx, work, ForgeGitea); err != nil {
+								t.Fatal(err)
+							}
+							p.oldPulls = nil
+						} else if _, err := Sync(ctx, root, ForgeGitea); err != nil {
+							t.Fatal(err)
+						}
+						if !linkedOnly {
+							if _, err := Update(root, func(st *State) error {
+								st.ForgeSyncedAt[ForgeGitea] = time.Now().Add(-time.Hour)
+								return nil
+							}); err != nil {
+								t.Fatal(err)
+							}
+						}
+						change := sync.OnceFunc(func() {
+							st, err := Load(root)
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							for _, wt := range st.Git.Worktrees {
+								if wt.Branch == "claude/x" && !wt.MergedIntoMain {
+									t.Errorf("at the edit claude/x = %+v, want it merged by the old repository's PR", wt)
+								}
+							}
+							if remove {
+								if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitea); return nil }); err != nil {
+									t.Error(err)
+								}
+								return
+							}
+							targetSources["board"](t, root, p.new)
+						})
+						if fails {
+							p.oldFailure.Store(&change)
+						} else {
+							p.onOldMilestones.Store(&change)
+						}
+						st, err := RefreshWithBestEffortSync(ctx, root, 30*time.Second)
+						if err != nil || st.BoardSyncError == "" {
+							t.Fatalf("refresh: %v, sync error %q; want the old read dropped or failed", err, st.BoardSyncError)
+						}
+						saved, err := Load(root)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for where, got := range map[string]*State{"returned": st, "saved": saved} {
+							wt := snapshotWorktree(t, got.Git, "claude/x")
+							if wt.MergedIntoMain || wt.AncestorOfMain {
+								t.Errorf("%s state: merged %v, ancestor %v; want neither", where, wt.MergedIntoMain, wt.AncestorOfMain)
+							}
+							if label := got.WorktreePRStatus(wt); label != "no PR" {
+								t.Errorf("%s state labels claude/x %q, want no PR", where, label)
+							}
+							if removable, why := got.PruneVerdict(wt, "claude", root, false); removable {
+								t.Errorf("%s state lets prune remove claude/x: %s", where, why)
+							}
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// Ancestry is git's answer alone. A count git could not give is unknown, and a cache written before the two were kept
+// apart vouches for nothing until the next refresh.
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestAncestryIsGitsAnswer(t *testing.T) {
+	ctx := context.Background()
+	p := startGiteaPair(t, "", "old", "", "new")
+	root, work, _ := finishedCheckouts(t, p)
+	head := runGit(t, work, "rev-parse", "HEAD")
+	landed := filepath.Join(root, ".worktrees", "claude-landed")
+	runGit(t, root, "worktree", "add", "-q", "-b", "claude/landed", landed)
+	runGit(t, root, "commit", "-q", "--allow-empty", "-m", "main moves on")
+
+	st, err := Refresh(ctx, root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wt := snapshotWorktree(t, st.Git, "claude/landed"); !wt.AncestorOfMain || !wt.MergedIntoMain || st.WorktreePRStatus(wt) != "merged (ancestor of main)" {
+		t.Errorf("claude/landed = %+v, %q; want a genuine ancestor", wt, st.WorktreePRStatus(wt))
+	}
+	if wt := snapshotWorktree(t, st.Git, "claude/x"); wt.AncestorOfMain || wt.MergedIntoMain || wt.AheadCount != 1 {
+		t.Errorf("claude/x = %+v, want one commit ahead and no ancestor", wt)
+	}
+
+	// git answers everything but the counts.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \" $* \" in *' rev-list '*) exit 1;; esac\nexec '"+git+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+	if st, err = Refresh(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range []string{"claude/landed", "claude/x"} {
+		wt := snapshotWorktree(t, st.Git, branch)
+		if label := st.WorktreePRStatus(wt); wt.AncestorOfMain || wt.MergedIntoMain || label != "no PR" {
+			t.Errorf("uncounted %s = %+v, %q; want unknown ancestry", branch, wt, label)
+		}
+	}
+	t.Setenv("PATH", path)
+
+	card := func(sha string) []BoardCard {
+		return []BoardCard{{ID: "GT-PR-5", Number: 5, Type: "pr", Forge: "gitea", Column: "done", Merged: true, Branch: "claude/x", HeadSHA: sha}}
+	}
+	openCard := []BoardCard{{ID: "GT-PR-5", Number: 5, Type: "pr", Forge: "gitea", Column: "in-review", Branch: "claude/x", HeadSHA: head}}
+	for _, tc := range []struct {
+		name   string
+		wt     Worktree
+		cards  []BoardCard
+		merged bool
+		label  string
+	}{
+		{"old cache: the flag without git's answer", Worktree{Head: head, MergedIntoMain: true}, nil, false, "no PR"},
+		{"same head as the merged PR, count unknown", Worktree{Head: head}, card(head), true, "merged via #5"},
+		{"same head as the merged PR, ahead", Worktree{Head: head, AheadCount: 1}, card(head), true, "merged via #5"},
+		{"another head, count unknown", Worktree{Head: head, MergedIntoMain: true}, card("bbbbbbb"), false, "ahead of merged #5"},
+		{"another head, ancestor", Worktree{Head: head, AncestorOfMain: true}, card("bbbbbbb"), true, "merged via #5"},
+		{"PR without a head, ancestor", Worktree{Head: head, AncestorOfMain: true}, card(""), true, "merged via #5"},
+		{"PR without a head, ahead", Worktree{Head: head, AheadCount: 2}, card(""), false, "unmerged commits ahead of main"},
+		{"PR without a head, count unknown", Worktree{Head: head, MergedIntoMain: true}, card(""), false, "ahead of merged #5"},
+		{"open PR on an ancestor", Worktree{Head: head, AncestorOfMain: true}, openCard, false, "open PR #5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clean := false
+			tc.wt.Path, tc.wt.Branch, tc.wt.Dirty = "/r/x", "claude/x", &clean
+			st := &State{Forge: p.old, Forges: []ForgeConfig{p.old}, ForgesConfigured: true, Cards: tc.cards}
+			st.Git.Branch, st.Git.Worktrees = "main", []Worktree{{Path: "/r", Branch: "main", Head: "9999999"}, tc.wt}
+			prunable := strings.HasPrefix(tc.label, "merged")
+			check := func(when string) {
+				t.Helper()
+				wt := st.Git.Worktrees[1]
+				if got := st.WorktreePRStatus(wt); got != tc.label {
+					t.Errorf("%s: label %q, want %q", when, got, tc.label)
+				}
+				if remove, why := st.PruneVerdict(wt, "claude", "", false); remove != prunable {
+					t.Errorf("%s: prune %v (%s), want %v", when, remove, why, prunable)
+				}
+			}
+			check("as loaded")
+			st.ReconcileWorktrees()
+			if got := st.Git.Worktrees[1].MergedIntoMain; got != tc.merged {
+				t.Errorf("merged flag = %v, want %v", got, tc.merged)
+			}
+			check("reconciled")
+		})
+	}
+}

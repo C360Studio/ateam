@@ -551,7 +551,12 @@ type Worktree struct {
 	Dirty           *bool     `json:"dirty,omitempty"`
 	AheadCount      int       `json:"ahead_count,omitempty"`
 	BehindCount     int       `json:"behind_count,omitempty"`
-	MergedIntoMain  bool      `json:"merged_into_main,omitempty"`
+	// AncestorOfMain is git's own answer, set only by SnapshotGit and only when git counted no commit ahead of the local
+	// default branch. With it false, an AheadCount of zero means the count is unknown.
+	AncestorOfMain bool `json:"ancestor_of_main,omitempty"`
+	// MergedIntoMain is concluded from AncestorOfMain and the PR cards that count now; ReconcileWorktrees sets it anew
+	// each time, so it is never evidence itself (#814).
+	MergedIntoMain bool `json:"merged_into_main,omitempty"`
 }
 
 // GitStatus captures the deterministic git and worktree state of a repository.
@@ -2132,7 +2137,8 @@ func (st *State) branchReferenced(branch string) bool {
 // forgetOtherTargets drops the cards, milestones and sync time of every provider whose cache was read from a repository
 // that is no longer its configured one. A sync alone does not: MergeForgeCards keeps a merged PR card whose branch is
 // checked out, so prune removed a worktree because the previous repository had merged its PR number and head (#814).
-// What was concluded from those cards goes with them: worktrees read as merged and handoffs marked stale.
+// What was concluded from those cards, worktrees read as merged and handoffs marked stale, the caller redoes with
+// ReconcileWorktrees and refreshHandoffStaleness before it saves.
 func (st *State) forgetOtherTargets() {
 	forgot := false
 	for p, recorded := range st.ForgeSyncTarget {
@@ -2156,8 +2162,6 @@ func (st *State) forgetOtherTargets() {
 	// Cleared first: with no forge left SyncedAtFor answers with BoardSyncedAt itself, the forgotten read's time.
 	st.BoardSyncedAt = time.Time{}
 	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
-	st.ReconcileWorktrees()
-	st.refreshHandoffStaleness(false, false)
 }
 
 // PublishForgeRead records one finished read of cfg's repository, cards and milestones together, under the target it
@@ -2285,46 +2289,25 @@ func selectDoneBranchPR(branchPRs []BoardCard, wtHead string, wantMerged bool) *
 	return fallback
 }
 
-// ReconcileWorktrees updates each Worktree.MergedIntoMain using synced PR cards (matching UI's rule) with branch ancestry (ahead == 0) as fallback.
+// ReconcileWorktrees sets each Worktree.MergedIntoMain anew from git's ancestry answer and the PR cards that count now
+// (matching UI's rule): an open PR means not merged, a merged PR at the worktree's head means merged, and otherwise git
+// decides. Nothing concluded before is read, so a merge cannot outlive the card it came from.
 func (st *State) ReconcileWorktrees() {
 	if st == nil {
 		return
 	}
 	for i := range st.Git.Worktrees {
 		wt := &st.Git.Worktrees[i]
+		wt.MergedIntoMain = wt.AncestorOfMain
 		branch := strings.TrimSpace(wt.Branch)
 		if branch == "" || st.isDefaultBranch(branch) || branch == "detached" || branch == "HEAD" {
 			continue
 		}
 		branchPRs, _ := st.branchPRCardsForWorktree(*wt)
-		hasOpenPR := false
-		for _, c := range branchPRs {
-			if c.Column != "done" {
-				hasOpenPR = true
-				break
-			}
-		}
-		if hasOpenPR {
+		if slices.ContainsFunc(branchPRs, func(c BoardCard) bool { return c.Column != "done" }) {
 			wt.MergedIntoMain = false
-			continue
-		}
-		mergedPR := selectDoneBranchPR(branchPRs, wt.Head, true)
-		if mergedPR != nil {
-			if mergedPR.HeadSHA != "" && wt.Head != "" {
-				if SameCommitSHA(wt.Head, mergedPR.HeadSHA) {
-					wt.MergedIntoMain = true
-				} else if wt.AheadCount > 0 {
-					wt.MergedIntoMain = false
-				}
-			} else if wt.AheadCount > 0 {
-				wt.MergedIntoMain = false
-			} else if wt.Head != "" {
-				wt.MergedIntoMain = true
-			}
-			continue
-		}
-		if wt.AheadCount > 0 {
-			wt.MergedIntoMain = false
+		} else if pr := selectDoneBranchPR(branchPRs, wt.Head, true); pr != nil && pr.HeadSHA != "" && wt.Head != "" && SameCommitSHA(wt.Head, pr.HeadSHA) {
+			wt.MergedIntoMain = true
 		}
 	}
 }
@@ -2534,11 +2517,15 @@ func (st *State) worktreePRStatusAndAge(wt Worktree) (string, string) {
 			prRef = fmt.Sprintf("#%d", num)
 		}
 		if c.HeadSHA != "" && wt.Head != "" && !SameCommitSHA(wt.Head, c.HeadSHA) {
-			if !wt.MergedIntoMain || wt.AheadCount > 0 {
+			if !wt.AncestorOfMain {
 				return withForgeCacheAge(fmt.Sprintf("ahead of merged %s", prRef), age), age
 			}
-		} else if c.HeadSHA == "" && wt.AheadCount > 0 && !wt.MergedIntoMain {
-			return withForgeCacheAge("unmerged commits ahead of main", age), age
+		} else if c.HeadSHA == "" && !wt.AncestorOfMain {
+			if wt.AheadCount > 0 {
+				return withForgeCacheAge("unmerged commits ahead of main", age), age
+			}
+			// Neither the PR's head nor the count is known, so nothing shows this head was merged.
+			return withForgeCacheAge(fmt.Sprintf("ahead of merged %s", prRef), age), age
 		}
 		return withForgeCacheAge(fmt.Sprintf("merged via %s", prRef), age), age
 	}
@@ -2549,7 +2536,7 @@ func (st *State) worktreePRStatusAndAge(wt Worktree) (string, string) {
 		}
 		return withForgeCacheAge(fmt.Sprintf("closed without merge (%s)", c.ID), age), age
 	}
-	if wt.MergedIntoMain && wt.AheadCount == 0 {
+	if wt.AncestorOfMain {
 		// shortcut: a branch at main's head reads as not started (a fast-forward merge reads "no commits yet" until main moves; a branch started from an older main still reads merged), upgrade when the branch's fork point is recorded.
 		if head := st.defaultBranchHead(); head != "" && wt.Head != "" && SameCommitSHA(wt.Head, head) {
 			return "no commits yet", ""
@@ -2959,6 +2946,9 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 			}
 		}
 		cur.BoardSyncError = strings.Join(syncErrors, "; ")
+		// Also when nothing was forgotten: a linked cache alone can have called a worktree merged.
+		cur.ReconcileWorktrees()
+		cur.refreshHandoffStaleness(false, false)
 		return nil
 	})
 	if err != nil {
@@ -3187,7 +3177,8 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 				if errB == nil && errA == nil {
 					wt.BehindCount = behind
 					wt.AheadCount = ahead
-					wt.MergedIntoMain = ahead == 0
+					wt.AncestorOfMain = ahead == 0
+					wt.MergedIntoMain = wt.AncestorOfMain
 				}
 			}
 		}

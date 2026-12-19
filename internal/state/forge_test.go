@@ -334,7 +334,7 @@ func assertSyncedPRs(t *testing.T, synced []BoardCard, provider ForgeProvider, w
 	st.Git.Branch = "main"
 	st.Git.Worktrees = []Worktree{
 		{Path: "/repo/.worktrees/old", Branch: "claude/pr-1", Head: "abc1234"},
-		{Path: "/repo/.worktrees/merged", Branch: "claude/pr-60", Head: "def5678"},
+		{Path: "/repo/.worktrees/merged", Branch: "claude/pr-60", Head: "def5678", AncestorOfMain: true},
 	}
 	st.MergeForgeCards(synced, provider)
 	for i, want := range []string{"open PR #1", "merged via #60"} {
