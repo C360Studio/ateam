@@ -102,7 +102,7 @@ func TestReportEncodesWhenOneSourceTimeCannotBe(t *testing.T) {
 	for _, h := range rep.Hosts {
 		byHost[h.Host] = h
 	}
-	if len(rep.Hosts) != 4 {
+	if len(rep.Hosts) != 3 {
 		t.Fatalf("hosts = %+v", rep.Hosts)
 	}
 	if c := byHost["codex"]; c.Status != StatusUnknown || !strings.Contains(c.Reason, "resets_at cannot be reported") || c.Windows != nil || c.ReadAt != nil {

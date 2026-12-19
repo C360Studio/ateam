@@ -11,7 +11,7 @@
 - [x] 2.3 D1-D5, D9: `ateam usage [--json]` (premise `cmd/ateam/main.go:68` has no `usage` case). Accept: table tests with literal expected lines for each spec scenario, the 0, half-cell, 100 and above-100 bar boundaries, and the instant a reset passes; each missing value prints its literal reason, and an expired window's line holds no `%`; `ateam usage --bogus` exits 2 and starts no `agy`; `--help` is in `TestHelpExitsZeroWithNoEffect` and `TestUsageNamesEveryCommand`; mutants that print the remaining share, skip the passed-reset check, drop a reason, or print a bar for a disabled or figureless window are `detection`.
 - [x] 2.4 D6: milestone lines on CLI and MCP `next` (premise `internal/state/queuecheck.go:35` holds the counts; `cmd/ateam/main.go:609` and `internal/mcpserver/server.go:502` print `Format()`). Accept: literal expected text for open, empty, missing and failed reads on both paths; a mutant reading a missing snapshot as no milestones is a `detection`.
 - [x] 2.5 Docs: README command table, `docs/daily-use.md`, `docs/adoption.md` (status line section names the command), `docs/mcp.md`, top-level and `state` help.
-- [ ] 2.6 `task verify` and `ateam doctor --check` green; real `ateam usage` output, mutation evidence and the generated-checks decision recorded here.
+- [x] 2.6 `task verify` and `ateam doctor --check` green; real `ateam usage` output, mutation evidence and the generated-checks decision recorded here.
 
 ### Evidence
 
@@ -22,6 +22,7 @@
 - 2.4: `TestFormatMilestones`, `TestStateNextUnresolvedMilestoneFails` (CLI) and `TestMCPNextAndQueueCheckMatchCLI` (MCP) hold the same literal lines.
 - Mutants, all `detection` (`ateam mutate`): print the remaining share; skip the passed-reset check, or pass at the instant; drop the reason of a figureless window, a missing reset and an unknown host; draw a bar for a figureless or a disabled window; ignore the disabled mark; accept an extra argument; round the bar down; read a missing snapshot, or a failed read, as no milestones; drop the lines from the CLI, and from MCP.
 - Generated checks: not used. Each line is the first matching case of a fixed list over one window, with no grammar, round-trip law or history; the tests name every case and the boundary between each pair.
+- 2.6: every `task verify` step, run as parallel groups rather than through the one target, `task ui:e2e` (24 journeys) and `ateam doctor --check` pass. Real `ateam usage` and `ateam state next` output from the built binary is in the PR #812 description; `ateam usage` took 2.0 s.
 
 ## 3. Close
 
