@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -152,43 +151,50 @@ var readPullBody = func(ctx context.Context, root string, pr int) (string, strin
 	return review.ReadPullBody(ctx, cfg, pr)
 }
 
-// requestForgeConfig is the forge a review request reads, with the read token on Gitea, as gatecmd.Run sets it: a
-// private Gitea repository answers 404 without one (#821). GitHub is read through gh, which has its own login.
+// requestForgeConfig is the forge a review request reads, with the read token gatecmd.Run uses on Gitea: a private
+// Gitea repository answers 404 without one (#821). GitHub is read through gh, which has its own login.
+//
+// The token goes only to the Gitea address, owner and repository the user chose (PR #822 review). The first of these
+// that exists is the choice: the committed forge list, the list saved from the board, GITEA_URL with origin's owner and
+// repository, origin. Detection reads no list, so a list can disagree with what it resolved: the read then goes out
+// without the token, which still serves a public repository and two addresses of one server. ATEAM_FORGE=github, or an
+// address at github.com, rules a Gitea out altogether, so nothing is read.
 func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, error) {
 	cfg, _, err := gatecmd.Forge(ctx, root, false)
 	if err != nil || cfg.Provider != string(state.ForgeGitea) {
 		return cfg, err
 	}
-	if err := giteaConflict(root, cfg.BaseURL); err != nil {
-		return review.ForgeConfig{}, err
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ATEAM_FORGE")), "github") {
+		return review.ForgeConfig{}, errors.New("forge conflict: ATEAM_FORGE is github, but GITEA_URL or origin resolves to Gitea; nothing was read; unset ATEAM_FORGE to review on Gitea, or point origin at GitHub")
 	}
-	cfg.Token, err = gatecmd.Token(ctx, state.ForgeConfig{Provider: state.ForgeGitea})
-	return cfg, err
+	if host := parseForgeAddress(cfg.BaseURL).host; host == "github.com" || strings.HasSuffix(host, ".github.com") {
+		return review.ForgeConfig{}, errors.New("forge conflict: Gitea is selected, but its address is github.com; nothing was read; set GITEA_URL to the Gitea server, or unset ATEAM_FORGE and GITEA_URL to review on GitHub")
+	}
+	token, err := gatecmd.Token(ctx, state.ForgeConfig{Provider: state.ForgeGitea})
+	if err != nil || token == "" {
+		return cfg, err
+	}
+	if why := notChosen(root, cfg); why != "" {
+		fmt.Fprintf(os.Stderr, "ateam review: warning: reading without the token, so a private repository answers 404: %s\n", why)
+		return cfg, nil
+	}
+	cfg.Token = token
+	return cfg, nil
 }
 
-// giteaConflict refuses a read that resolved to Gitea at base while an explicit choice says GitHub, so a token never
-// goes to a forge the user did not choose (PR #822 review): detection takes a host named "gitea" over
-// ATEAM_FORGE=github, takes a github.com origin as Gitea's address under ATEAM_FORGE=gitea, and reads no forge list.
-// The errors leave the host out, as the merge check's output does.
-func giteaConflict(root, base string) error {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("ATEAM_FORGE")), "github") {
-		return errors.New("forge conflict: ATEAM_FORGE is github, but GITEA_URL or origin resolves to Gitea; nothing was read; unset ATEAM_FORGE to review on Gitea, or point origin at GitHub")
-	}
-	if u, err := url.Parse(base); err == nil {
-		if host := strings.ToLower(u.Hostname()); host == "github.com" || strings.HasSuffix(host, ".github.com") {
-			return errors.New("forge conflict: Gitea is selected, but its address is github.com; nothing was read; set GITEA_URL to the Gitea server, or unset ATEAM_FORGE and GITEA_URL to review on GitHub")
-		}
-	}
+// notChosen says why cfg, resolved from GITEA_URL and origin, is not the Gitea a forge list chose, or returns "" when
+// it is or no list chooses. It names the sources, never a host.
+func notChosen(root string, cfg review.ForgeConfig) string {
 	settings, _, err := state.LoadSettings(root)
 	if err != nil {
-		return err
+		return fmt.Sprintf("the forge list cannot be checked: %v", err)
 	}
 	forges, source := settings.Forges, state.SettingsPath
 	if len(forges) == 0 {
-		// A list saved from the board counts only while no committed list replaces it.
+		// A saved list counts only while no committed list replaces it; under one, BoardForges holds it.
 		st, err := state.Load(root)
 		if err != nil {
-			return err
+			return fmt.Sprintf("the saved forge list cannot be checked: %v", err)
 		}
 		source = "the forge list saved in .ateam/state.json"
 		switch {
@@ -198,10 +204,42 @@ func giteaConflict(root, base string) error {
 			forges = st.Forges
 		}
 	}
-	if len(forges) > 0 && !slices.ContainsFunc(forges, func(f state.ForgeConfig) bool { return f.Provider == state.ForgeGitea }) {
-		return fmt.Errorf("forge conflict: %s names only GitHub, but GITEA_URL or origin resolves to Gitea; nothing was read; add the Gitea repository there, or point origin at GitHub", source)
+	if len(forges) == 0 {
+		return ""
 	}
-	return nil
+	resolved := "origin"
+	if strings.TrimSpace(os.Getenv("GITEA_URL")) != "" {
+		resolved = "GITEA_URL with origin's repository"
+	}
+	for _, f := range forges {
+		if f.Provider != state.ForgeGitea {
+			continue
+		}
+		addr := parseForgeAddress(cfg.BaseURL)
+		// Gitea reads owner and repository names without regard to case.
+		if addr.host != "" && addr == parseForgeAddress(f.BaseURL) && strings.EqualFold(cfg.Owner, f.Owner) && strings.EqualFold(cfg.Repo, f.Repo) {
+			return ""
+		}
+		return fmt.Sprintf("%s and %s name different Gitea addresses or repositories; make them agree", source, resolved)
+	}
+	return fmt.Sprintf("%s names no Gitea, but %s resolves to one; add the Gitea repository there", source, resolved)
+}
+
+// forgeAddress is a forge's base URL made comparable: a lower-case host without its final root dot, and no default
+// port. Detection and the forge lists have already trimmed a trailing slash.
+type forgeAddress struct{ scheme, host, port, path string }
+
+// parseForgeAddress returns an address with no host when base does not parse.
+func parseForgeAddress(base string) forgeAddress {
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return forgeAddress{}
+	}
+	a := forgeAddress{scheme: u.Scheme, host: strings.TrimRight(strings.ToLower(u.Hostname()), "."), port: u.Port(), path: u.Path}
+	if (a.scheme == "https" && a.port == "443") || (a.scheme == "http" && a.port == "80") {
+		a.port = ""
+	}
+	return a
 }
 
 // codexHookTrust asks codex whether it trusts a checkout's hooks (#552); tests substitute it.
