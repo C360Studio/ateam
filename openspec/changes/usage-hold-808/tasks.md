@@ -2,15 +2,22 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md`.
+- [x] 1.1 Owner approves `proposal.md`.
 
 ## 2. Implementation
 
-- [ ] 2.1 `internal/usage`: mark a host not installed, kept out of the JSON (premise `internal/usage/usage.go` `readAll` builds the three hosts; `codexSessionsDir` in `codex.go` and `claudeProjectsDir` in `transcripts.go` already resolve the two movable folders). A folder that cannot be checked, or an unknown home folder, counts as installed. Accept: a table over command, folder and reading for each service, with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` set and unset; mutants dropping each sign are `detection`.
-- [ ] 2.2 `cmd/ateam/usage.go` `formatUsage` leaves those hosts out, and prints one line when all are out; help text (premise: it prints a line for every host). Accept: literal expected output for one out, an installed unknown host, and none installed with exit 0; `--json` lists all three and gains no field.
-- [ ] 2.3 `.agents/skills/coordinate/SKILL.md`: the usage check as a new Host Capacity step before *Hold and name*, the reviewer rule in step 3, the owner's override, the message-me-after-reset line and the owner message block (premise: Host Capacity has five steps, none reading usage; step 4 fixes four parts). Accept: `internal/bootstrap/coordinator_test.go` holds the shipped wording; its literals for the changed sentences are updated. Reviewer rule (judge ruling, PR #815 comment 7871948994): Preview the same review request with `--dry-run`. For `same-session`, use the provider and model from the retained reviewer's latest review record. For a fresh launch, check the selected fresh route. Check again before a separate `--fresh` fallback. If the service or applicable model group cannot be identified, do not hold for usage. The wording check covers a retained reviewer whose limit is spent while the fresh candidate has room (held), and the reverse (not held).
-- [ ] 2.4 `docs/daily-use.md` (step 6, section 7 and its diagram), `docs/hosts.md` and the README command row.
+- [x] 2.1 `internal/usage`: mark a host not installed, kept out of the JSON (premise `internal/usage/usage.go` `readAll` builds the three hosts; `codexSessionsDir` in `codex.go` and `claudeProjectsDir` in `transcripts.go` already resolve the two movable folders). A folder that cannot be checked, or an unknown home folder, counts as installed. Accept: a table over command, folder and reading for each service, with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` set and unset; mutants dropping each sign are `detection`.
+- [x] 2.2 `cmd/ateam/usage.go` `formatUsage` leaves those hosts out, and prints one line when all are out; help text (premise: it prints a line for every host). Accept: literal expected output for one out, an installed unknown host, and none installed with exit 0; `--json` lists all three and gains no field.
+- [x] 2.3 `.agents/skills/coordinate/SKILL.md`: the usage check as a new Host Capacity step before *Hold and name*, the reviewer rule in step 3, the owner's override, the message-me-after-reset line and the owner message block (premise: Host Capacity has five steps, none reading usage; step 4 fixes four parts). Accept: `internal/bootstrap/coordinator_test.go` holds the shipped wording; its literals for the changed sentences are updated. Reviewer rule (judge ruling, PR #815 comment 7871948994): Preview the same review request with `--dry-run`. For `same-session`, use the provider and model from the retained reviewer's latest review record. For a fresh launch, check the selected fresh route. Check again before a separate `--fresh` fallback. If the service or applicable model group cannot be identified, do not hold for usage. The wording check covers a retained reviewer whose limit is spent while the fresh candidate has room (held), and the reverse (not held).
+- [x] 2.4 `docs/daily-use.md` (step 6, section 7 and its diagram), `docs/hosts.md` and the README command row.
 - [ ] 2.5 `task verify` and `ateam doctor --check` green; real `ateam usage` output, mutation evidence and the generated-checks decision recorded here.
+
+### Evidence
+
+- 1.1: judged, not owner-approved: codex (gpt-6.3-astra, medium) Yes at `sha256:a29b275ed3d6` under hold-my-beer, PR #815 comment 7871985788.
+- 2.1 and 2.2: `TestNotInstalled`, `TestFormatUsage` and `TestUsageNoServiceInstalled`. Mutants (`ateam mutate`, overlay; claude, opus, medium), all `detection`: the reading, the command and the folder sign each dropped; a folder that cannot be checked, and an unknown home folder, read as not installed; the wrong Antigravity command; the mark never set; the mark put in the JSON; the line still printed; nothing printed when none is installed.
+- 2.3: `TestInitShipsUsageHold` holds the shipped wording, with the reviewer rule word for word and both directions. It proves the text ships, not that a coordinator follows it.
+- Generated checks: not used. Three yes-or-no signs decide one answer with no law or history; the table names each sign alone and none, for every service.
 
 ## 3. Close
 

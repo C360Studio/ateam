@@ -826,6 +826,39 @@ func TestInitShipsNamedMilestoneRoute(t *testing.T) {
 }
 
 // spec: harness / Coordinator host capacity
+func TestInitShipsUsageHold(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
+		t.Fatalf("InitRepo: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "coordinate", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Literals from the judge-approved proposal usage-hold-808 and its scenarios.
+	for _, s := range []string{
+		"a window of its service with `used_percent` of at least 100 or `remaining_fraction` 0, its `resets_at` still ahead, and that service's `read_at` at most 24 hours old",
+		"A Claude Code run spends every `claude` window and a Codex run every `codex` window.",
+		"spends only the `antigravity` windows whose `group` names its model's family: `Gemini Models` for a Gemini model, `Claude and GPT models` for a Claude or GPT model.",
+		"Nothing else holds a launch for usage: not a service that is `unknown` or not listed (the Gemini CLI has no reading), an older reading, a window that is `disabled` or has no figure or no `resets_at`, a service or model group you cannot identify, or a command that fails.",
+		"Hold only that launch, and start it when the owner says to start it anyway, which lifts its usage hold and no other limit.",
+		"`#641 held: Codex weekly limit spent, resets Dec 21 16:58`",
+		"When a usage hold leaves no run in flight to wake you, send the owner message now and ask the owner to message you after the reset.",
+		"Neither a hold nor a deadlock adds to `owner-prompts:`.",
+		// The judge's reviewer rule (PR #815 comment 7871948994), and both directions of the mismatch.
+		"Preview the same review request with `--dry-run`. For `same-session`, use the provider and model from the retained reviewer's latest review record. For a fresh launch, check the selected fresh route. Check again before a separate `--fresh` fallback. If the service or applicable model group cannot be identified, do not hold for usage.",
+		"a retained reviewer whose limit is spent is held even while the fresh candidate has room",
+		"one with room is not held because the fresh candidate's limit is spent",
+		"a usage hold that leaves no run in flight, send one message",
+		"one code block holding the whole text `ateam usage` prints and the milestone lines `ateam state next` ends with, both pasted unchanged and never redrawn",
+	} {
+		if !strings.Contains(string(data), s) {
+			t.Errorf("shipped coordinate skill lacks %q", s)
+		}
+	}
+}
+
+// spec: harness / Coordinator host capacity
 func TestInitShipsHostCapacityCheck(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
