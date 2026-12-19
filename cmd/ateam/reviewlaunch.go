@@ -143,11 +143,22 @@ type launchSpec struct {
 
 // readPullBody reads a pull request's description and head; tests substitute it.
 var readPullBody = func(ctx context.Context, root string, pr int) (string, string, error) {
-	cfg, _, err := gatecmd.Forge(ctx, root, false)
+	cfg, err := requestForgeConfig(ctx, root)
 	if err != nil {
 		return "", "", err
 	}
 	return review.ReadPullBody(ctx, cfg, pr)
+}
+
+// requestForgeConfig is the forge a review request reads, with the read token on Gitea, as gatecmd.Run sets it: a
+// private Gitea repository answers 404 without one (#821). GitHub is read through gh, which has its own login.
+func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, error) {
+	cfg, _, err := gatecmd.Forge(ctx, root, false)
+	if err != nil || cfg.Provider != string(state.ForgeGitea) {
+		return cfg, err
+	}
+	cfg.Token, err = gatecmd.Token(ctx, state.ForgeConfig{Provider: state.ForgeGitea})
+	return cfg, err
 }
 
 // codexHookTrust asks codex whether it trusts a checkout's hooks (#552); tests substitute it.

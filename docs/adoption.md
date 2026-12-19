@@ -246,7 +246,7 @@ Declare the pin as `ateam_version` in [`.agents/ateam.json`](#team-settings), fo
 
 Forge reads (board, sync, pickup, review evidence, the merge check) and writes (PR handoff comments, commit statuses, label bootstrap) can use separate tokens: `ATEAM_TOKEN_READ` for reads and `ATEAM_TOKEN_WRITE` for writes. Either one alone serves both roles. When neither is set, `ateam doctor` warns that reads and writes share one token, in CI too; the warning is intended and does not fail `--check`. The merge check treats the variables differently on each forge:
 
-- **Gitea:** `ateam review gate` and `ateam review check` resolve `ATEAM_TOKEN_READ`, then `ATEAM_TOKEN_WRITE`, then `GITEA_TOKEN`, then `ATEAM_GITEA_TOKEN`.
+- **Gitea:** `ateam review gate`, `ateam review check` and `ateam review request` resolve `ATEAM_TOKEN_READ`, then `ATEAM_TOKEN_WRITE`, then `GITEA_TOKEN`, then `ATEAM_GITEA_TOKEN`.
 - **GitHub:** the merge check ignores the role variables and uses `gh`'s own resolution (`GH_TOKEN`, `GITHUB_TOKEN`, then `gh auth`). `ateam review check` does honor them first.
 
 CI sets neither role variable, so both gates run on the job token. A role token with less access makes the check fail rather than pass.
