@@ -63,7 +63,7 @@ type Reader struct {
 	tokAt     time.Time
 	tokHave   bool
 
-	// The memos are shared by the usage and token reads, so Codex logs are scanned once for both (#745 D2).
+	// The memos serve the token read only: the usage read opens too few Codex logs to need one (#805).
 	claudeMemo fileMemo[claudeFile]
 	codexMemo  fileMemo[codexFile]
 }
@@ -92,7 +92,7 @@ func (r *Reader) Read(ctx context.Context) Report {
 func (r *Reader) readAll(ctx context.Context) Report {
 	return Report{Hosts: []Host{
 		readClaude(r.now()),
-		readCodexWith(r.scanCodex),
+		readCodex(),
 		r.readAntigravity(ctx),
 		{Host: "gemini", Status: StatusUnknown, Source: "Gemini CLI", Reason: "Gemini CLI exposes no readable usage"},
 	}}

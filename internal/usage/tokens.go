@@ -212,7 +212,7 @@ func (r *Reader) readTokenSources(ctx context.Context, worktrees []string) token
 	return src
 }
 
-// scanCodex is scanCodexFile through the memo the usage read shares (D2).
+// scanCodex is scanCodexFile through the memo (#745 D5).
 func (r *Reader) scanCodex(sessions, rel string) codexFile {
 	path := filepath.Join(sessions, filepath.FromSlash(rel))
 	return r.codexMemo.get(path, r.now(), func() codexFile { return scanCodexFile(sessions, rel) })
