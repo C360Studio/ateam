@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -413,4 +414,225 @@ func TestReadersAfterATargetSwitch(t *testing.T) {
 		"commit statuses":          "no review record",
 		"board":                    "",
 	})
+}
+
+// The board can replace or remove the forge while a command is still reading it. Whether that read then arrives or
+// fails, the command goes on with the edited target, so it must not go on with the previous one's cards, nor with what
+// was derived from them (#814).
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestForgeEditedDuringABestEffortSync(t *testing.T) {
+	edits := map[string]func(t *testing.T, root string, p *giteaPair){
+		"replaced": func(t *testing.T, root string, p *giteaPair) { targetSources["board"](t, root, p.new) },
+		"removed": func(t *testing.T, root string, _ *giteaPair) {
+			if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitea); return nil }); err != nil {
+				t.Error(err)
+			}
+		},
+	}
+	for edit, apply := range edits {
+		for _, fails := range []bool{false, true} {
+			name := edit + "/read arrives"
+			if fails {
+				name = edit + "/read fails"
+			}
+			t.Run(name, func(t *testing.T) {
+				ctx := context.Background()
+				p := startGiteaPair(t, "", "old", "", "new")
+				root, work, _ := finishedCheckouts(t, p)
+				targetSources["board"](t, root, p.old)
+				if got, _ := pruneAfterSync(t, root, true); !strings.HasPrefix(got, pruneRemoves) {
+					t.Fatalf("before the edit prune prints %q, want %q", got, pruneRemoves)
+				}
+				head := runGit(t, work, "rev-parse", "HEAD")
+				before, err := Update(root, func(st *State) error {
+					st.ForgeSyncedAt[ForgeGitea] = time.Now().Add(-time.Hour)
+					st.Handoffs = map[string]*Handoff{"claude@claude/x": {Goal: "Review PR #5", Agent: "claude", Branch: "claude/x", CheckpointSHA: head}}
+					st.refreshHandoffStaleness(false, false)
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if h := before.Handoffs["claude@claude/x"]; !strings.Contains(h.StaleReason, "PR #5") {
+					t.Fatalf("before the edit the handoff reads %q, want stale by the old repository's PR #5", h.StaleReason)
+				}
+				change := sync.OnceFunc(func() { apply(t, root, p) })
+				if fails {
+					p.oldFailure.Store(&change)
+				} else {
+					p.onOldMilestones.Store(&change)
+				}
+				st, err := RefreshWithBestEffortSync(ctx, root, 30*time.Second)
+				if err != nil || st.BoardSyncError == "" {
+					t.Fatalf("refresh: %v, sync error %q; want the old read dropped or failed", err, st.BoardSyncError)
+				}
+				saved, err := Load(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for where, got := range map[string]*State{"returned": st, "saved": saved} {
+					if got.Forge == p.old || len(got.Cards) != 0 || len(got.ForgeMilestones) != 0 {
+						t.Errorf("%s state: forge %+v, %d cards, milestones %v; want the edited target with nothing of the old one", where, got.Forge, len(got.Cards), got.ForgeMilestones)
+					}
+					if h := got.Handoffs["claude@claude/x"]; h == nil || strings.Contains(h.StaleReason, "PR #5") {
+						t.Errorf("%s handoff = %+v, want it kept and not stale by PR #5", where, h)
+					}
+					for _, wt := range got.Git.Worktrees {
+						if wt.Branch == "claude/x" && wt.MergedIntoMain {
+							t.Errorf("%s state still calls claude/x merged into main", where)
+						}
+					}
+				}
+				var out bytes.Buffer
+				Prune(ctx, root, st, "claude", true, false, nil, &out)
+				if warning, rest, _ := strings.Cut(out.String(), "\n"); rest != pruneKeeps || !strings.Contains(warning, "synced=never") {
+					t.Errorf("prune prints %q, want %q after a warning that says synced=never", out.String(), pruneKeeps)
+				}
+			})
+		}
+	}
+}
+
+// A linked worktree's cache counts for a provider only when this checkout names a repository for that provider and the
+// linked cache was read from it. A cache that names no repository is judged by the settings saved in it.
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestLinkedCacheNeedsAConfiguredProvider(t *testing.T) {
+	github := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "o", Repo: "r"}
+	gitea := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.test", Owner: "o", Repo: "r"}
+	other := func(c ForgeConfig) ForgeConfig { c.Repo = "other"; return c }
+	both := []ForgeConfig{github, gitea}
+	for _, tc := range []struct {
+		name         string
+		ours, linked []ForgeConfig
+		p            ForgeProvider
+		label        string
+		counts       bool
+	}{
+		{"github absent, one-off read", []ForgeConfig{gitea}, nil, ForgeGitHub, "github|https://api.github.com||", false},
+		{"gitea absent, one-off read", []ForgeConfig{github}, nil, ForgeGitea, "gitea|||", false},
+		{"github absent, named read", []ForgeConfig{gitea}, []ForgeConfig{github}, ForgeGitHub, forgeTargetKey(github), false},
+		{"github named, one-off read", both, nil, ForgeGitHub, "github|https://api.github.com||", false},
+		{"github matches", both, both, ForgeGitHub, forgeTargetKey(github), true},
+		{"gitea matches", both, both, ForgeGitea, forgeTargetKey(gitea), true},
+		{"gitea differs", both, both, ForgeGitea, forgeTargetKey(other(gitea)), false},
+		{"unlabelled active, same settings", both, both, ForgeGitHub, "", true},
+		{"unlabelled secondary, same settings", both, both, ForgeGitea, "", true},
+		{"unlabelled secondary, other settings", both, []ForgeConfig{github, other(gitea)}, ForgeGitea, "", false},
+		{"unlabelled, provider absent on both", []ForgeConfig{gitea}, nil, ForgeGitHub, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now().UTC()
+			dir := t.TempDir()
+			linked := &State{Mode: ModeOn, Forge: ForgeConfig{Provider: ForgeLocal}, Forges: tc.linked, ForgesConfigured: true, BoardSyncedAt: now,
+				ForgeSyncedAt: map[ForgeProvider]time.Time{tc.p: now},
+				Cards:         []BoardCard{{ID: "PR-5", Number: 5, Type: "pr", Forge: string(tc.p), Column: "done", Merged: true, Branch: "claude/x", HeadSHA: "aaaaaaa"}}}
+			if len(tc.linked) > 0 {
+				linked.Forge = tc.linked[0]
+			}
+			if tc.label != "" {
+				linked.ForgeSyncTarget = map[ForgeProvider]string{tc.p: tc.label}
+			}
+			if err := Save(dir, linked); err != nil {
+				t.Fatal(err)
+			}
+			st := &State{Mode: ModeOn, Forge: tc.ours[0], Forges: tc.ours, ForgesConfigured: true}
+			st.Git.Branch = "main"
+			want := "no PR"
+			if tc.counts {
+				want = "merged via #5"
+			}
+			if got := st.WorktreePRStatus(Worktree{Path: dir, Branch: "claude/x", Head: "aaaaaaa", AheadCount: 1}); got != want {
+				t.Errorf("label = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// The same through the commands: the linked checkout has no origin and no settings, so its one-off sync lets gh pick the
+// repository, while this checkout's committed settings name only Gitea.
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestPruneIgnoresALinkedOneOffSync(t *testing.T) {
+	p := startGiteaPair(t, "", "old", "", "new")
+	root, work, _ := finishedCheckouts(t, p)
+	bin := t.TempDir()
+	merged := `[{"number":5,"title":"x","state":"MERGED","mergedAt":"2026-12-01T00:00:00Z","headRefName":"claude/x","headRefOid":"` + runGit(t, work, "rev-parse", "HEAD") + `"}]`
+	script := "#!/bin/sh\ncase \"$*\" in\n*'pr list'*'--state open'*) echo '[]';;\n*'pr list'*) echo '" + merged + "';;\n*) echo '[]';;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := Sync(context.Background(), work, ForgeGitHub); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := Load(work); err != nil || !st.hasCardsForProvider(ForgeGitHub) || st.ForgeSyncTarget[ForgeGitHub] != "github|https://api.github.com||" {
+		t.Fatalf("linked cache: %v, labels %v; want the one-off GitHub read", err, st.ForgeSyncTarget)
+	}
+	targetSources["settings"](t, root, p.new)
+	p.newFails.Store(true)
+	if got, synced := pruneAfterSync(t, root, true); got != pruneKeeps || synced {
+		t.Errorf("prune prints %q, synced %v; want %q after a failed sync", got, synced, pruneKeeps)
+	}
+}
+
+// Forgetting a forge must not take it off the automatic sync: one that was synced before is read again under its new
+// target, after a local refresh and after a failed attempt too. One that was never synced still waits for its first
+// explicit sync.
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestChangedSecondaryForgeIsReadAgain(t *testing.T) {
+	ctx := context.Background()
+	p, root := startGiteaPair(t, "", "old", "", "new"), t.TempDir()
+	github := ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"}
+	bestEffort := func(dir string) *State {
+		t.Helper()
+		st, err := RefreshWithBestEffortSync(ctx, dir, 30*time.Second)
+		if err != nil || st.Forge.Provider != ForgeGitHub {
+			t.Fatalf("refresh: %v, active %s; want GitHub active", err, st.Forge.Provider)
+		}
+		return st
+	}
+	freshGitHub := func(dir string) {
+		t.Helper()
+		if _, err := Update(dir, func(st *State) error {
+			if err := st.UpsertForge(github); err != nil {
+				return err
+			}
+			return st.PublishForgeRead(st.Forge, false, nil, nil, nil)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	freshGitHub(root)
+	targetSources["board"](t, root, p.old)
+	if _, err := Sync(ctx, root, ForgeGitea); err != nil {
+		t.Fatal(err)
+	}
+	if st := bestEffort(root); len(st.Cards) != 1 || st.Cards[0].Title != "Old issue" {
+		t.Fatalf("before the switch the cards are %+v, want the old repository's issue", st.Cards)
+	}
+
+	targetSources["board"](t, root, p.new)
+	if st, err := Refresh(ctx, root, false); err != nil || len(st.Cards) != 0 {
+		t.Fatalf("local refresh: %v, cards %+v; want none", err, st.Cards)
+	}
+	p.newFails.Store(true)
+	for range 2 {
+		if st := bestEffort(root); st.BoardSyncError == "" || !st.SyncedAtFor(p.new).IsZero() {
+			t.Errorf("failing: sync error %q, synced %v; want the failed read reported", st.BoardSyncError, st.SyncedAtFor(p.new))
+		}
+	}
+	p.newFails.Store(false)
+	if st := bestEffort(root); st.BoardSyncError != "" || st.SyncedAtFor(p.new).IsZero() || len(st.Cards) != 1 || st.Cards[0].Title != "New issue" {
+		t.Errorf("recovered: sync error %q, synced %v, cards %+v; want the new repository's issue", st.BoardSyncError, st.SyncedAtFor(p.new), st.Cards)
+	}
+
+	never := t.TempDir()
+	freshGitHub(never)
+	targetSources["board"](t, never, p.new)
+	if st := bestEffort(never); st.BoardSyncError != "" || !st.SyncedAtFor(p.new).IsZero() || len(st.Cards) != 0 {
+		t.Errorf("never synced: error %q, synced %v, cards %+v; want it left alone", st.BoardSyncError, st.SyncedAtFor(p.new), st.Cards)
+	}
 }

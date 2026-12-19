@@ -2132,7 +2132,9 @@ func (st *State) branchReferenced(branch string) bool {
 // forgetOtherTargets drops the cards, milestones and sync time of every provider whose cache was read from a repository
 // that is no longer its configured one. A sync alone does not: MergeForgeCards keeps a merged PR card whose branch is
 // checked out, so prune removed a worktree because the previous repository had merged its PR number and head (#814).
+// What was concluded from those cards goes with them: worktrees read as merged and handoffs marked stale.
 func (st *State) forgetOtherTargets() {
+	forgot := false
 	for p, recorded := range st.ForgeSyncTarget {
 		if recorded == forgeTargetKey(st.ResolveForge(p)) {
 			continue
@@ -2140,12 +2142,22 @@ func (st *State) forgetOtherTargets() {
 		st.Cards = slices.DeleteFunc(st.Cards, func(c BoardCard) bool { return cardForgeProvider(c) == p })
 		delete(st.ForgeSyncTarget, p)
 		delete(st.ForgeMilestones, p)
-		// A zero time and no missing key: without one SyncedAtFor can answer with BoardSyncedAt.
+		// A zero time, not a missing one: it says the provider was synced before, which keeps RefreshWithBestEffortSync
+		// reading it when it is not the active one.
 		if st.ForgeSyncedAt == nil {
 			st.ForgeSyncedAt = map[ForgeProvider]time.Time{}
 		}
 		st.ForgeSyncedAt[p] = time.Time{}
+		forgot = true
 	}
+	if !forgot {
+		return
+	}
+	// Cleared first: with no forge left SyncedAtFor answers with BoardSyncedAt itself, the forgotten read's time.
+	st.BoardSyncedAt = time.Time{}
+	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
+	st.ReconcileWorktrees()
+	st.refreshHandoffStaleness(false, false)
 }
 
 // PublishForgeRead records one finished read of cfg's repository, cards and milestones together, under the target it
@@ -2414,8 +2426,6 @@ func (st *State) cachedWorktreeState(path string, minSync time.Time) *State {
 				ForgeSyncTarget: env.ForgeSyncTarget,
 				Cards:           env.Cards,
 			}
-			// An unlabelled cache is labelled from its own settings, so the caller can tell which repository it read.
-			wtState.preserveActiveForgeSync()
 		}
 	}
 	st.worktreeCacheMemo[path] = wtState
@@ -2449,8 +2459,17 @@ func (st *State) branchPRCardsForWorktree(wt Worktree) ([]BoardCard, func(ForgeP
 	newerProvider := map[ForgeProvider]time.Time{}
 	if wtState != nil {
 		for _, p := range []ForgeProvider{ForgeGitHub, ForgeGitea} {
-			// Against this checkout's target: the linked worktree may still be set to another repository (#814).
-			wtSync := wtState.SyncedAtFor(st.forgeConfigForProvider(p))
+			// Only what was read from the repository this checkout names for p: the linked worktree may be set to another
+			// one, or have let gh pick it (#814). An unlabelled cache was read from the one in its own settings.
+			ours := st.ResolveForge(p)
+			read := wtState.ForgeSyncTarget[p]
+			if read == "" {
+				read = forgeTargetKey(wtState.ResolveForge(p))
+			}
+			if ours.Provider != p || read != forgeTargetKey(ours) {
+				continue
+			}
+			wtSync := wtState.SyncedAtFor(ours)
 			if !wtSync.IsZero() && wtSync.After(baseSyncedAt(p)) {
 				newerProvider[p] = wtSync
 			}
@@ -2897,7 +2916,8 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 	var toSync []ForgeConfig
 	for _, cfg := range MergeConfiguredForges(st.Forge, st.Forges) {
 		syncedAt := st.SyncedAtFor(cfg)
-		if cfg.Provider != st.Forge.Provider && syncedAt.IsZero() && !st.hasCardsForProvider(cfg.Provider) {
+		_, syncedBefore := st.ForgeSyncedAt[cfg.Provider]
+		if cfg.Provider != st.Forge.Provider && !syncedBefore && !st.hasCardsForProvider(cfg.Provider) {
 			continue
 		}
 		if maxAge > 0 && !syncedAt.IsZero() && time.Since(syncedAt) < maxAge {
@@ -2931,6 +2951,8 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 		syncedResults = append(syncedResults, syncedForge{cfg: cfg, cards: cards, milestones: milestones, milestonesErr: milestonesErr})
 	}
 	updated, err := Update(root, func(cur *State) error {
+		// The board can have changed the target since the refresh above, and a failed or superseded read publishes nothing.
+		cur.forgetOtherTargets()
 		for _, res := range syncedResults {
 			if err := cur.PublishForgeRead(res.cfg, false, res.cards, res.milestones, res.milestonesErr); err != nil {
 				syncErrors = append(syncErrors, err.Error())

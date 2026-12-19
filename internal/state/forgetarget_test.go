@@ -22,6 +22,8 @@ type giteaPair struct {
 	old, new        ForgeConfig
 	onOldMilestones atomic.Pointer[func()]
 	newFails        atomic.Bool
+	// oldFailure, when set, makes every read of the old repository fail once it has run.
+	oldFailure atomic.Pointer[func()]
 	// oldPulls are the old repository's pull requests; posted counts the statuses sent to the new one by context.
 	oldPulls []map[string]any
 	posted   map[string]int
@@ -42,6 +44,11 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 			title, rest = "New", s
 		}
 		first := r.URL.Query().Get("page") == "" || r.URL.Query().Get("page") == "1"
+		if f := p.oldFailure.Load(); title == "Old" && f != nil {
+			(*f)()
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		switch {
 		case title == "" || title == "New" && p.newFails.Load():
 			w.WriteHeader(http.StatusInternalServerError)
