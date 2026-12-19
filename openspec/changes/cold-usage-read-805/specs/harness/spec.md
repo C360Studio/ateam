@@ -15,20 +15,20 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 #### Scenario: Codex reading from the latest usage event
 
 - **WHEN** the `rollout-*.jsonl` files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) hold `token_count` events with non-null `rate_limits`
-- **THEN** the event with the greatest timestamp across all files is selected, ties going to the greater relative file path and then the later line, whatever the files' modification times or walk order
+- **THEN** the event with the greatest timestamp across all files is selected, ties going to the greater relative file path and then the later line, whatever the walk order, where no file holds an event later than its modification time
 - **AND** `codex` is `ok`, labelled `observed format`, with its primary and present secondary windows carrying `used_percent` as given (above 100 kept), `window_minutes` and reset time, its plan type, and `read_at` the event's own timestamp
 - **AND** when that selected event is malformed, `codex` is `unknown`, never an older reading
 - **AND** no other content of the file appears in the response, and ateam makes no network call and reads no credential of its own to obtain any reading
 
-#### Scenario: Cold read over many Codex logs
+#### Scenario: Codex logs that cannot hold the latest event
 
-- **WHEN** the first `/api/usage` request after `ateam serve` starts finds thousands of `rollout-*.jsonl` files
-- **THEN** several files are read at the same time, Antigravity is read while they are, and the Codex reading is the one *Codex reading from the latest usage event* and *Unknown readings* give, whatever order the files finish in
-- **AND** a line that does not name `token_count` is not decoded for this reading, so damage in it changes no usage figure, and the per-run token counts still judge every complete line
+- **WHEN** a usage event has been found and every `rollout-*.jsonl` file not yet read was last modified more than 2 seconds before that event's timestamp
+- **THEN** those files are not opened, so damage in them does not change the reading, and no result kept from an earlier read is needed
+- **AND** a file modified later than that is read even when its own usage events are older, and when no file holds a usage event every file is read before `codex` is `unknown`
 
 #### Scenario: Unknown readings
 
-- **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log cannot be read or holds a usage event whose timestamp does not parse, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
+- **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log that could hold the latest event cannot be read or has an unreadable usage timestamp, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
 - **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
 - **AND** `claude` is `unknown` when no unexpired status line reading is logged, and `gemini` is always `unknown`
 
