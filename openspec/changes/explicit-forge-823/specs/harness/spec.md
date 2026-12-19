@@ -24,11 +24,17 @@
 #### Scenario: An explicit forge decides
 
 - **WHEN** `ATEAM_FORGE` is `github` or `gitea`, in any letter case, no forge list is committed or saved, and no command flag names the other forge
-- **THEN** every forge read and write goes to that forge, whatever origin's host is called and whether or not `GITEA_URL` is set, and no token is sent to the other one, a forge remembered from an earlier sync included
+- **THEN** no token is sent to the other forge, whatever origin's host is called and whether or not `GITEA_URL` is set, a forge remembered from an earlier sync included
+- **AND** with GitHub chosen and an origin whose host name contains `gitea`, no GitHub repository is inferred from origin: a command that needs one stops, and the merge check leaves the repository to `gh`
 - **AND** with `ATEAM_FORGE` unset, and outside Actions for the merge check, `GITEA_URL`, then a host name containing `gitea`, then one containing `github.com`, then any other host as Gitea decides
+
+#### Scenario: A forge list wins over the explicit forge
+
+- **WHEN** a forge list is committed or saved and `ATEAM_FORGE` names a forge that is not in it
+- **THEN** sync, pickup and handoff use the listed forge, while the merge check, which reads no list, follows `ATEAM_FORGE`
 
 #### Scenario: No Gitea token goes to github.com
 
-- **WHEN** Gitea is selected by `ATEAM_FORGE`, `GITEA_URL`, a command's flag, an Actions job or a forge list, and its address is github.com or a host under it
-- **THEN** the command sends no request to that address and reports an error that names `GITEA_URL` and no host
-- **AND** a committed `forges` entry with such an address fails `ateam doctor --check`
+- **WHEN** Gitea is selected by `ATEAM_FORGE`, `GITEA_URL`, a command's flag, an Actions job or a forge list, and the host the HTTP transport would dial, after its internationalized-name conversion and without letter case, final dot or port, is github.com or a name under it
+- **THEN** no request is sent to that address or, in its place, to origin, and the command reports an error that names `GITEA_URL` and no host
+- **AND** an address whose host name cannot be converted is refused the same way, and an internationalized Gitea address is read as before
