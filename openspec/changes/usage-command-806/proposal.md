@@ -10,8 +10,9 @@ Approved-by:
 Approving accepts the recommended option of each decision unless you name another.
 
 - **`ateam usage` shows every service as "used", so a fuller bar always means closer to the limit** (recommended). Antigravity reports what is left, so its "41% left" prints as "59% used"; the JSON output keeps each service's own number. Alternative: print "left" for Antigravity; then a full bar is good news on one line and bad news on the next.
-- **A limit whose reset time has already passed reads "unknown", with the old figure named in the reason** (recommended). Codex's newest reading can be days old, and after a reset it no longer says what is used. Alternative: print the old figure as if it were current.
-- **Every line ends with how old its reading is** (recommended). Claude Code and Codex readings are as old as the last time you used them. Alternative: leave the age to the JSON output; shorter lines, but a stale number looks fresh.
+- **A limit whose reset time has already passed reads "unknown", saying when it reset and giving no old figure** (recommended). Codex's newest reading can be days old, and after a reset it no longer says what is used. Alternative: print the old figure as if it were current.
+- **Every missing value says why it is missing** (recommended): a service that could not be read, a limit with no usage reported, and a limit with no reset time reported each give their reason. Alternative: a bare "unknown"; shorter, but it does not tell you whether to act.
+- **The text does not say how old a reading is** (recommended); the JSON output carries the time of each reading. Alternative: end every line with its age; longer lines, for something neither this issue nor the coordinator's message asks for.
 - **Gemini CLI disappears from the report everywhere it is read** (your decision of 2026-12-19). The old board is not changed: until it is removed it may still name Gemini CLI when a usage request fails.
 - **The next-issue command lists every open milestone, finished or not started, below its current answer** (recommended). Agents reading the same answer through the MCP server see the same lines. The counts are the forge's own, and may include pull requests placed in a milestone. Alternative: show only the milestone being worked on; shorter, but it does not answer "which milestones are open".
 - **The usage command succeeds even when a service is unknown** (recommended); only a mistyped option fails. Alternative: fail when any service is unknown; that would fail for everyone who does not use all three.
@@ -34,7 +35,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Definition of Done
 
-- `ateam usage` prints one line per limit with bar, percent used, reset time and reading age; a disabled limit prints "disabled" with no bar, percent or reset time; a missing value prints "unknown", never a number.
+- `ateam usage` prints one line per limit with bar, percent used and reset time; a disabled limit prints "disabled" with no bar, percent or reset time; a missing value prints "unknown" with its reason, never a number.
 - `ateam usage --json` prints the report the usage endpoint serves.
 - `ateam state next` prints each open milestone's bar and `<closed> of <total> closed`, and "unavailable" with a reason when milestones were not read.
 - Mutation checks show the tests can fail; `task verify` and `ateam doctor --check` green; change archived per the Close rule.

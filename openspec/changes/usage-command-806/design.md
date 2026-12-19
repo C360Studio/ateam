@@ -26,9 +26,11 @@ Opened in this run at `ceafac5`:
 
 **D3. Window names.** (a) *Recommended:* `five_hour`, `5h` and 300 minutes print `5-hour`; `seven_day`, `weekly` and 10080 minutes print `weekly`; another Codex length prints in days, hours or minutes; any other name prints as given, after its group when it has one. (b) Print the hosts' names: Codex's `primary` does not say which limit it is.
 
-**D4. A reset that has passed.** (a) *Recommended:* text prints `unknown (27% used before the reset on Dec 21 14:05)`; JSON is unchanged. Blast radius: Codex in practice, and Antigravity only if its own output is late. (b) Print the figure: it describes a window that has ended. (c) Make the reader report it unknown: it changes what `/api/usage` serves and #810 is rewriting that code.
+**D4. A reset that has passed.** (a) *Recommended:* text prints `unknown (reset passed at Dec 21 14:05)`, with no bar or percent; JSON is unchanged. The reset itself explains the expiry, and an old percentage would add a second reading of the same line. Blast radius: Codex in practice, and Antigravity only if its own output is late. (b) Print the figure: it describes a window that has ended. (c) Make the reader report it unknown: it changes what `/api/usage` serves and #810 is rewriting that code.
 
-**D5. Times.** Reset times print in the machine's local time as `Dec 21 14:05`, since a five-hour limit needs the hour; the reading's age prints as `read 3m ago`. Alternative: date only, as the issue's example shows; it cannot tell when a five-hour limit resets.
+**D5. Times.** Reset times print in the machine's local time as `Dec 21 14:05`, since a five-hour limit needs the hour. Alternative: date only, as the issue's example shows; it cannot tell when a five-hour limit resets. The text prints no reading age: `--json` carries `read_at`, which is what #808's freshness check reads.
+
+**D9. Missing values.** (a) *Recommended (judge ruling, PR #812 comment 7870089750):* each line takes the first case that applies. An unknown host prints `unknown` and the report's reason. A disabled window prints `disabled`. A window with no figure prints `unknown (usage not reported)`. A window whose reset has passed prints as in D4. A valid figure with no reset time prints its bar and percent with `reset unknown (time not reported)`, which Antigravity's unused limits reach today. (b) A bare `unknown`: #806 requires the reason.
 
 **D6. Milestone lines.** (a) *Recommended:* a `State` method returns the block, and the CLI and MCP `next` both append it after `Format()`. `NextResult`, the status JSON and the pickup line are unchanged. (b) A field on `NextResult`: it adds the list to the status JSON, where `forge_milestones` already holds it. Adopter seam: the new lines follow the existing ones, so a reader of `milestone:` and `next:` lines is unaffected.
 
@@ -39,6 +41,7 @@ Opened in this run at `ceafac5`:
 ## Risks / Trade-offs
 
 - Each run is a cold read, since nothing is kept between processes: `agy` takes 1 to 3 s (10 s at most), and the Codex logs about 90 s on the owner's machine until #810 lands (its proposal measures under 0.1 s after). This change therefore must not merge before #810.
+- A reading that is old but whose limit has not reset prints like a fresh one; only `--json` shows its time.
 - GitHub counts pull requests placed in a milestone in the same two numbers; the line reports the forge's count.
 - Block characters need a UTF-8 terminal, which the issue's example assumes.
 

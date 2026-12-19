@@ -47,19 +47,21 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 
 ### Requirement: Usage command
 
-`ateam usage` SHALL read the same report as `GET /api/usage` and print one line per usage window with its host, window name, a 20-cell plain-text bar, the percent used, the reset time and the reading's age; `--json` SHALL print the report itself. A missing value SHALL print `unknown`, never a number. It SHALL exit 0 whether or not a host is `unknown`, and 2 with usage on an argument it does not define, before any read.
+`ateam usage` SHALL read the same report as `GET /api/usage` and print one line per usage window with its host, window name, a 20-cell plain-text bar, the percent used and the local reset date and time; `--json` SHALL print the report itself, unchanged. A missing value SHALL print `unknown` with its reason, never a number. It SHALL exit 0 whether or not a host is `unknown`, and 2 with usage on an argument it does not define, before any read.
 
 #### Scenario: One scale for every host
 
 - **WHEN** Codex reports 27 percent used of a 10080-minute window and Antigravity reports a remaining fraction of 0.41 for `weekly` in group `Gemini Models`, both with a future reset time
-- **THEN** the Codex line reads `weekly`, 5 of 20 cells filled, `27% used`, its reset time in local time and the age of its reading
+- **THEN** the Codex line reads `weekly`, 5 of 20 cells filled, `27% used` and its reset date and time in local time
 - **AND** the Antigravity line reads `Gemini Models weekly`, 12 of 20 cells filled and `59% used`, while `--json` carries `remaining_fraction` 0.41
 - **AND** a used percent of 120 prints `120% used` with 20 cells filled
 
 #### Scenario: Missing values
 
-- **WHEN** a host is `unknown`, or an `ok` host's window has no figure, or no reset time
-- **THEN** the host prints one line with `unknown` and its reason, the window prints `unknown` with no bar or percent, or its line reads `reset unknown` in place of a reset time, respectively
+- **WHEN** a host is `unknown`
+- **THEN** it prints one line with `unknown` and the report's reason
+- **AND** a window without a figure prints `unknown (usage not reported)` with no bar or percent
+- **AND** a window with a figure and no reset time prints its bar and percent with `reset unknown (time not reported)`
 
 #### Scenario: A disabled limit
 
@@ -68,8 +70,8 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 
 #### Scenario: A reset that has passed
 
-- **WHEN** a window's reset time is not after the current time
-- **THEN** its line prints `unknown` with no bar, naming the last figure and the reset time as the reason, and `--json` carries the window unchanged
+- **WHEN** a window has a figure and its reset time is not after the current time
+- **THEN** its line prints `unknown (reset passed at <local reset date and time>)` with no bar or percent, and `--json` carries the window unchanged
 
 ### Requirement: Milestone progress beside the next issue
 
