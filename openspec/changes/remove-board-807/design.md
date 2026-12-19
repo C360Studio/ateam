@@ -6,7 +6,7 @@ Opened in this run at `b98bd1f`. To find what the board alone reaches, the serve
 
 - `cmd/ateam/main.go:89` dispatches `serve` to `runServe` (`:882`); `cmd/ateam/serve.go` holds its helpers. `cmd/ateam` is the only importer of `internal/web`.
 - `internal/web/server.go:100-126` registers 16 API routes, two of them webhooks, and the static files. `ui/`, `internal/web` and the `serve` files are about 15,300 tracked lines in 67 files.
-- 47 functions become unreachable: all of `internal/state/forgefiles.go`; `sessions.go`; `ApproveEdits` (`approval.go:232`); `ScanWorktreeChanges` (`openspec.go:500`); `ListWorktrees` (`state.go:3175`); `prGateFiles` (`gates.go:93`); and the token counting in `internal/usage` (`tokens.go`, most of `transcripts.go`, part of `codex.go`). #808 starts using `claudeProjectsDir`, so that one stays.
+- 51 functions become unreachable: all of `internal/state/forgefiles.go`; `sessions.go`; `ApproveEdits` (`approval.go:232`); `ScanWorktreeChanges` (`openspec.go:500`); `ListWorktrees` (`state.go:3175`); `prGateFiles` (`gates.go:93`); and the token counting in `internal/usage` (`tokens.go`, most of `transcripts.go`, part of `codex.go`). #808 starts using `claudeProjectsDir`, so that one stays.
 - `deadcode` does not report exported `State` methods. By search, only the board calls `UpsertCard` (`state.go:1877`), `MoveCard` (`:2767`), `UpsertForge` (`:2982`) and `RemoveForge` (`:3011`).
 - Cached facts with no reader but the board: `rulings` and `gate_approved_sha` (`state.go:616-617`, filled at `forge.go:247-248`), and `openspec_specs` (`state.go:692`, filled at `:2827` by parsing every spec on each refresh).
 - `internal/usage/usage.go:19` keeps a reading for 60 seconds. `ateam usage` is one process per reading, so without the server the cache is never hit.
@@ -36,7 +36,7 @@ Opened in this run at `b98bd1f`. To find what the board alone reaches, the serve
 
 **D8. Spec deltas over two changes in flight.** (a) *Recommended:* *Usage command* is written on #808's delta and *Dual-forge GitHub and Gitea state sync* on #814's, read at their branch heads on 2026-12-19. If both land as they stand, no second approval is needed. If either lands with other text, the delta is rebuilt from `main`, its digest changes, and the owner is asked again. (b) Write on today's `main`: certain to change after they merge. The others are written on `main`. *Durable shared state* and *Approval digest* each lose a board scenario, which a MODIFIED block cannot do, so each is removed and added under a new name, as #565 and #347 did.
 
-**D9. Files left in existing checkouts.** (a) *Recommended:* drop the `ui/` and `internal/web/dist` lines from `.gitignore`; leftover build output then shows as untracked, and `task verify` fails on it until `ui/` and `internal/web/` are deleted. (b) Keep the lines: hundreds of megabytes stay in every checkout unseen. Adopter seam: contributors to ateam only. The scanners' skip lists keep both paths, because adopters' repositories may have them.
+**D9. Files left in existing checkouts.** (a) *Recommended:* drop the `ui/` and `internal/web/dist` lines from `.gitignore`; leftover build output then shows as untracked, and `task verify` fails on it until `ui/` and `internal/web/` are deleted. (b) Keep the lines: about 60 MB of packages and build output stays in every checkout unseen. Adopter seam: contributors to ateam only. The scanners' skip lists keep both paths, because adopters' repositories may have them.
 
 ## Risks / Trade-offs
 
