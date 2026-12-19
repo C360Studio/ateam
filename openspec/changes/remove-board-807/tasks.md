@@ -1,0 +1,25 @@
+# Tasks: remove-board-807
+
+Gate files this change edits: `Taskfile.yml`, `.github/workflows/ci.yml`, `.gitea/workflows/ci.yml`. No other file on the list in `scripts/gate-files.sh` is touched.
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves `proposal.md` and `design.md`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Implementation
+
+- [ ] 2.1 Once PR #815 (#808) and PR #816 (#814) have merged and the coordinator has messaged, merge `main` and compare the deltas with it (premise: D8). Accept: each MODIFIED or replaced Requirement differs from `main`'s text only by this change's edits; any other difference is rebuilt and goes back for approval. Rerun the caller search on this machine.
+- [ ] 2.2 D5: move the scanner tests to `internal/testspec/vitest.test.js`; add `vitest` and `typescript` to the root `package.json` (premise: `Taskfile.yml:78`, `cmd/ateam/testspec_test.go:56`, `internal/testspec/check_test.go:238,268,328,478`, `diff_test.go:99`). Accept: the same number of scanner tests pass as before the move, with no `ui/node_modules` present, and breaking `vitest.mjs` fails one.
+- [ ] 2.3 Delete `ui/`, `internal/web`, `cmd/ateam/serve.go` and `serve_test.go`, and the `serve` command and help (premise: `cmd/ateam/main.go:89,133,882`). Accept: `ateam serve` exits 1 as an unknown command; a list here of deleted tests that covered surviving code, each with where it moved.
+- [ ] 2.4 D2, D3, D7: delete code and fields only the board used (premise: design Context). Accept: `deadcode ./cmd/ateam` reports only what it reported at the merged base; the four `State` methods are gone; a cache file holding the dropped fields, a saved forge and a hand-made card still loads with the last two in effect; doctor's report has no `running_serve_pids`.
+- [ ] 2.5 Retarget citations in tests that stay: those of removed Requirements (premise: `internal/state/board_card_test.go`, `state_test.go:715`) and the 37 of *Durable shared state and five-field handoff*, to its new name. Accept: `task test:spec` passes.
+- [ ] 2.6 Gate file `Taskfile.yml`: remove the `ui:*` and `serve` tasks and their steps in `build`, `verify` and `test:spec` (premise: `Taskfile.yml:78-154`). Accept: `task build` in a fresh clone works without Node or npm; `TestVerificationRunsAttributionGate` pins the new command.
+- [ ] 2.7 Gate files `.github/workflows/ci.yml` and `.gitea/workflows/ci.yml`: remove the `ui` installs, cache paths, journeys and trace upload; D6 for Chromium (premise: lines 35-86 and 103-121 of each). Accept: the parity tests over both workflows pass; `Verify` and `Adoption` pass on the pull request.
+- [ ] 2.8 Docs: README, AGENTS.md (under 24,000 bytes), `.agents/README.md`, `.agents/protocol.md` § 2 Gate 1, the preflight skill, `docs/daily-use.md`, `adoption.md`, `brownfield.md`, `mcp.md`, `hook-flow.md`, `hosts.md`, `model-review.md`, `openspec/config.yaml`, `ateam statusline` help, and the shipped templates that repeat any of it. Accept: a search for `ateam serve`, `ui:` tasks, `/api/` routes and webhooks finds only archived changes, ADRs and adopter examples; the docs name `ateam usage` and `ateam state next`.
+- [ ] 2.9 `.gitignore` (D9), and the release note in the pull request description.
+- [ ] 2.10 `task verify`, `task adoption:check` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
+
+## 3. Close
+
+- [ ] 3.1 After the approving review record, merge `main`, then archive this change in a document-only commit. Then ask the owner, in the developer session, for the gate-file yes naming the pull request and its live head.
