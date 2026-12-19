@@ -2486,7 +2486,7 @@ The dashboard state SHALL carry, for every git worktree, its writer lease, its h
 
 ### Requirement: Subscription usage readings
 
-The board SHALL serve `GET /api/usage` as a protected read under the same loopback-or-token rule as other board reads. It SHALL list the hosts `claude`, `codex`, `antigravity` and `gemini`, each either `ok` with its windows exactly as the host reported them and the time of the reading, or `unknown` with a reason and no figure. A missing, unreadable or unparseable source, or a figure outside its range, SHALL yield `unknown`, never `0`.
+The board SHALL serve `GET /api/usage` as a protected read under the same loopback-or-token rule as other board reads. It SHALL list the hosts `claude`, `codex` and `antigravity`, in that order, each either `ok` with its windows exactly as the host reported them and the time of the reading, or `unknown` with a reason and no figure. A missing, unreadable or unparseable source, or a figure outside its range, SHALL yield `unknown`, never `0`.
 
 #### Scenario: Antigravity reading
 
@@ -2518,7 +2518,7 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 
 - **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log that could hold the latest event cannot be read or has an unreadable usage timestamp, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
 - **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
-- **AND** `claude` is `unknown` when no unexpired status line reading is logged, and `gemini` is always `unknown`
+- **AND** `claude` is `unknown` when no unexpired status line reading is logged
 
 #### Scenario: Claude Code reading from the status line log
 
@@ -2755,3 +2755,47 @@ Under hold-my-beer, the shipped contracts SHALL let a proposal judge answer yes 
 - **WHEN** `ateam init` runs in an empty directory
 - **THEN** `.agents/skills/coordinate/SKILL.md` runs `ateam state spec-check` in the developer's worktree before starting a proposal judge and sends a `warning:` line naming the change back to the developer, starting no judge
 - **AND** `.agents/contracts/developer.md` hands off at the proposal hold only once `ateam state spec-check` prints no warning for the change
+
+### Requirement: Usage command
+
+`ateam usage` SHALL read the same report as `GET /api/usage` and print one line per usage window with its host, window name, a 20-cell plain-text bar, the percent used and the local reset date and time; `--json` SHALL print the report itself, unchanged. A missing value SHALL print `unknown` with its reason, never a number. It SHALL exit 0 whether or not a host is `unknown`, and 2 with usage on an argument it does not define, before any read.
+
+#### Scenario: One scale for every host
+
+- **WHEN** Codex reports 27 percent used of a 10080-minute window and Antigravity reports a remaining fraction of 0.41 for `weekly` in group `Gemini Models`, both with a future reset time
+- **THEN** the Codex line reads `weekly`, 5 of 20 cells filled, `27% used` and its reset date and time in local time
+- **AND** the Antigravity line reads `Gemini Models weekly`, 12 of 20 cells filled and `59% used`, while `--json` carries `remaining_fraction` 0.41
+- **AND** a used percent of 120 prints `120% used` with 20 cells filled
+
+#### Scenario: Missing values
+
+- **WHEN** a host is `unknown`
+- **THEN** it prints one line with `unknown` and the report's reason
+- **AND** a window without a figure prints `unknown (usage not reported)` with no bar or percent
+- **AND** a window with a figure and no reset time prints its bar and percent with `reset unknown (time not reported)`
+
+#### Scenario: A disabled limit
+
+- **WHEN** a window is marked `disabled`
+- **THEN** its line prints `disabled`, with no bar, percent or reset time
+
+#### Scenario: A reset that has passed
+
+- **WHEN** a window has a figure and its reset time is not after the current time
+- **THEN** its line prints `unknown (reset passed at <local reset date and time>)` with no bar or percent, and `--json` carries the window unchanged
+
+### Requirement: Milestone progress beside the next issue
+
+`ateam state next` and the MCP `next` action SHALL print, after the next-issue lines, one line per open milestone in the active forge's last milestones read, with its title, the usage command's bar and `<closed> of <total> closed` from the forge's own counts. Without a usable read it SHALL print `milestones: unavailable` with the reason, never a zero count. It SHALL make no forge call of its own and change neither the named issue nor the exit code.
+
+#### Scenario: Open milestones
+
+- **WHEN** the last read holds open milestones A with 3 open and 1 closed issues and B with none of either
+- **THEN** A's line shows 5 of 20 cells filled and `1 of 4 closed`, B's shows an empty bar and `0 of 0 closed`, and closed milestones are not listed
+- **AND** the lines are the same with `--milestone`, and when no next issue is named
+
+#### Scenario: Milestones not read
+
+- **WHEN** the active forge has no milestones snapshot, or its last milestones read failed
+- **THEN** the output reads `milestones: unavailable` with `not read` or the failure, and shows no count
+- **AND** a successful read with no open milestone prints `milestones: none open`

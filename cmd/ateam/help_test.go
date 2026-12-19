@@ -27,7 +27,7 @@ func captureBoth(t *testing.T, run func() int) (code int, stdout, stderr string)
 // spec: harness / Command-line help and doctor exit status
 func TestHelpExitsZeroWithNoEffect(t *testing.T) {
 	commands := [][]string{
-		{"hook"}, {"mcp"}, {"task"}, {"task", "list"}, {"task", "run"}, {"init"}, {"doctor"}, {"test-spec"}, {"mutate"}, {"serve"}, {"version"}, {"statusline"}, {"statusline", "install"}, {"statusline", "uninstall"},
+		{"hook"}, {"mcp"}, {"task"}, {"task", "list"}, {"task", "run"}, {"init"}, {"doctor"}, {"test-spec"}, {"mutate"}, {"serve"}, {"version"}, {"statusline"}, {"statusline", "install"}, {"statusline", "uninstall"}, {"usage"},
 		{"review"}, {"review", "gate"}, {"review", "setup"}, {"review", "route"}, {"review", "check"},
 		{"review", "compare"}, {"review", "request"}, {"review", "notify"}, {"review", "whole"},
 		{"state"}, {"state", "status"}, {"state", "board"}, {"state", "pickup"}, {"state", "next"},
@@ -97,7 +97,7 @@ func TestHelpNamesFlags(t *testing.T) {
 // spec: harness / Command-line help and doctor exit status
 func TestUsageNamesEveryCommand(t *testing.T) {
 	_, top := captureStdout(t, func() int { printUsage(); return 0 })
-	for _, cmd := range []string{"hook", "mcp", "state", "task", "init", "review", "doctor", "test-spec", "mutate", "serve", "version"} {
+	for _, cmd := range []string{"hook", "mcp", "state", "task", "init", "review", "doctor", "test-spec", "mutate", "serve", "version", "usage"} {
 		if !strings.Contains(top, "\n  "+cmd+" ") {
 			t.Errorf("top-level usage does not list %q:\n%s", cmd, top)
 		}

@@ -332,7 +332,7 @@ func runSync(ctx context.Context, root string) (string, bool) {
 // syncWarning is the CLI's stderr line for a failed forge sync, appended to the MCP result instead.
 func syncWarning(st *state.State) string {
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
-		return "WARNING: forge sync failed, computed from the cache: " + msg + "\n"
+		return "WARNING: forge sync failed, computed from the cache: " + state.Printable(msg) + "\n"
 	}
 	return ""
 }
@@ -499,7 +499,7 @@ func runStateAction(ctx context.Context, root string, args stateArgs, connSessio
 		return string(data), false
 	case "next":
 		res := st.ComputeNextIn(args.Milestone)
-		return res.Format() + syncWarning(st), res.Failed()
+		return res.Format() + st.FormatMilestones() + syncWarning(st), res.Failed()
 	case "queue_check":
 		res := st.ComputeQueue()
 		return res.Format() + syncWarning(st), res.Unavailable == state.NextNotSynced

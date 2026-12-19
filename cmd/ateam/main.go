@@ -88,6 +88,8 @@ func run(args []string) int {
 		return runMutate(cwd, subArgs)
 	case "serve":
 		return runServe(cwd, subArgs)
+	case "usage":
+		return runUsage(subArgs)
 	case "statusline":
 		return runStatusline(subArgs)
 	case "version", "--version", "-v":
@@ -129,6 +131,7 @@ Commands:
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
   serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)
+  usage [--json]      Print subscription usage for Claude Code, Codex and Antigravity: percent used and reset time per limit
   statusline <install | uninstall>
                       Opt-in Claude Code status line wrapper that saves plan usage for the board (macOS)
   version [--json]    Print the release and build commit (also --version, -v)
@@ -249,7 +252,7 @@ Subcommands:
   status       Refresh state and print it as JSON (default)
   board        Refresh state with a forge sync and print the PM board as JSON (--scope open|done|all, --limit, --after)
   pickup       Refresh state and print the pickup summary (--agent, --session)
-  next         Sync and print the next issue in milestone order, why earlier ones were skipped, and unplaced issues (--milestone <title>)
+  next         Sync and print the next issue in milestone order, why earlier ones were skipped, unplaced issues, and each open milestone's progress (--milestone <title>)
   queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones, After: lines naming no open milestone
   handoff      Record the five-field handoff checkpoint (see ateam state handoff -h)
   read-handoff <agent>@<branch>
@@ -606,9 +609,9 @@ func runStateNext(repoRoot string, args []string) int {
 		return 1
 	}
 	res := st.ComputeNextIn(*milestone)
-	fmt.Print(res.Format())
+	fmt.Print(res.Format() + st.FormatMilestones())
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
-		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", state.Printable(msg))
 	}
 	if res.Failed() {
 		return 1
@@ -627,7 +630,7 @@ func runStateQueueCheck(repoRoot string) int {
 	res := st.ComputeQueue()
 	fmt.Print(res.Format())
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
-		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", state.Printable(msg))
 	}
 	if res.Unavailable == state.NextNotSynced {
 		return 1

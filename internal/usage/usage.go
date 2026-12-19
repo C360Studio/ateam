@@ -42,7 +42,7 @@ type Host struct {
 	Windows   []Window   `json:"windows,omitempty"`
 }
 
-// Report lists every host in a fixed order: claude, codex, antigravity, gemini.
+// Report lists every host in a fixed order: claude, codex, antigravity.
 type Report struct {
 	Hosts []Host `json:"hosts"`
 }
@@ -96,7 +96,6 @@ func (r *Reader) readAll(ctx context.Context) Report {
 		readClaude(r.now()),
 		readCodex(),
 		r.readAntigravity(ctx),
-		{Host: "gemini", Status: StatusUnknown, Source: "Gemini CLI", Reason: "Gemini CLI exposes no readable usage"},
 	}}
 }
 

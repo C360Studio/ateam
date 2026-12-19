@@ -3,9 +3,11 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -980,5 +982,153 @@ func TestAfterTitleKeepsLeadingPunctuation(t *testing.T) {
 		if got := parseAfter(tc.desc); got != tc.want {
 			t.Errorf("parseAfter(%q) = %q, want %q", tc.desc, got, tc.want)
 		}
+	}
+}
+
+// spec: harness / Milestone progress beside the next issue
+func TestFormatMilestones(t *testing.T) {
+	gh := ForgeConfig{Provider: ForgeGitHub}
+	for _, tc := range []struct {
+		name string
+		snap map[ForgeProvider]*MilestoneSnapshot
+		want string
+	}{
+		{"never read", nil, "milestones: unavailable (not read)\n"},
+		{"only another forge read", map[ForgeProvider]*MilestoneSnapshot{ForgeGitea: {Items: []MilestoneCount{{Title: "A"}}}}, "milestones: unavailable (not read)\n"},
+		{"failed read", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Unavailable: "gh CLI not found"}}, "milestones: unavailable (gh CLI not found)\n"},
+		{"none open", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Items: []MilestoneCount{}, Closed: []string{"v0"}}}, "milestones: none open\n"},
+		{"open", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Items: []MilestoneCount{{Title: "B é"}, {Title: "A", OpenIssues: 3, ClosedIssues: 1}}}},
+			"milestones:\n  A    █████░░░░░░░░░░░░░░░  1 of 4 closed\n  B é  ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n"},
+	} {
+		st := &State{Forge: gh, ForgeMilestones: tc.snap, BoardSyncedAt: time.Now()}
+		if got := st.FormatMilestones(); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Every field of the two reports that a forge fills, with the three controls a title can carry.
+//
+// spec: harness / Milestone progress beside the next issue
+func TestNextReportEscapesForgeText(t *testing.T) {
+	const raw, esc = "a\n\r\x1b\u2028é", `a\n\r\x1b\u2028é`
+	res := NextResult{Milestone: raw, Number: 1, Title: raw, Skipped: []NextSkip{{Number: 2, Reason: raw}}, NoOrder: []string{raw}}
+	if got, want := res.Format(), "milestone: "+esc+"\nnext: #1 "+esc+"\nskipped: #2 "+esc+"\nno order: "+esc+"\n"; got != want {
+		t.Errorf("Format = %q, want %q", got, want)
+	}
+	if got, want := (NextResult{None: raw}).Format(), "next: none ("+esc+")\n"; got != want {
+		t.Errorf("Format = %q, want %q", got, want)
+	}
+	st := &State{Forge: ForgeConfig{Provider: ForgeGitHub}, BoardSyncedAt: time.Now()}
+	st.SetForgeMilestones(ForgeGitHub, []MilestoneCount{{Title: "A\nB"}, {Title: "longer"}}, nil)
+	if got, want := st.FormatMilestones(), "milestones:\n  A\\nB    ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n  longer  ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n"; got != want {
+		t.Errorf("titles = %q, want %q", got, want)
+	}
+	st.ForgeMilestones[ForgeGitHub] = &MilestoneSnapshot{Unavailable: raw}
+	if got, want := st.FormatMilestones(), "milestones: unavailable ("+esc+")\n"; got != want {
+		t.Errorf("reason = %q, want %q", got, want)
+	}
+}
+
+// The gh stub swaps in a state file naming another repository while it answers the old repository's milestones read,
+// the last call of a sync, so the target always changes between the fetch and the publish.
+//
+// spec: harness / Milestone progress beside the next issue
+func TestForgeReadDroppedWhenTargetChanges(t *testing.T) {
+	ctx := context.Background()
+	repo := func(name string) ForgeConfig {
+		return ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "o", Repo: name}
+	}
+	for _, tc := range []struct {
+		name string
+		sync func(root string) error
+	}{
+		{"best effort", func(root string) error {
+			st, err := RefreshWithBestEffortSync(ctx, root, 30*time.Second)
+			if err != nil {
+				return err
+			}
+			if got := st.FormatMilestones(); got != "milestones: unavailable (not read)\n" {
+				t.Errorf("first answer = %q", got)
+			}
+			return errors.New(st.BoardSyncError)
+		}},
+		{"explicit", func(root string) error { _, err := Sync(ctx, root, ForgeGitHub); return err }},
+		{"refresh with sync", func(root string) error { _, err := Refresh(ctx, root, true); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, next := t.TempDir(), t.TempDir()
+			for dir, name := range map[string]string{root: "old", next: "new"} {
+				cfg := repo(name)
+				if err := Save(dir, &State{Mode: ModeOn, Forge: cfg, Forges: []ForgeConfig{cfg}, ForgesConfigured: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("OLD_STATE", filepath.Join(root, ".ateam", "state.json"))
+			t.Setenv("NEW_STATE", filepath.Join(next, ".ateam", "state.json"))
+			installForgeCLI(t, "gh", `case "$*" in
+*repos/o/old/milestones*) cp "$NEW_STATE" "$OLD_STATE"; printf '{"title":"Only old","state":"open","open_issues":1,"closed_issues":1}'; exit 0;;
+*repos/o/new/milestones*) printf '{"title":"Only new","state":"open","open_issues":3,"closed_issues":1}'; exit 0;;
+*"issue list"*o/old*) printf '[{"number":7,"title":"old issue","state":"OPEN","body":""}]'; exit 0;;
+esac
+printf '[]'
+`)
+			if err := tc.sync(root); err == nil || !strings.Contains(err.Error(), "changed while o/old was being read") {
+				t.Fatalf("sync error = %v, want the dropped read named", err)
+			}
+			st, err := Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Forge.Repo != "new" || len(st.Cards) != 0 || st.ForgeMilestones[ForgeGitHub] != nil || !st.SyncedAtFor(st.Forge).IsZero() {
+				t.Fatalf("after the dropped read: forge %+v, cards %+v, milestones %+v, synced %v; want nothing of o/old and o/new unsynced",
+					st.Forge, st.Cards, st.ForgeMilestones, st.SyncedAtFor(st.Forge))
+			}
+			// The new target is still due, so the next call reads it.
+			st, err = RefreshWithBestEffortSync(ctx, root, 30*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := st.FormatMilestones(), "milestones:\n  Only new  █████░░░░░░░░░░░░░░░  1 of 4 closed\n"; got != want || st.BoardSyncError != "" {
+				t.Fatalf("next call = %q (sync error %q), want %q", got, st.BoardSyncError, want)
+			}
+		})
+	}
+}
+
+// spec: harness / Milestone progress beside the next issue
+func TestPublishForgeReadTargets(t *testing.T) {
+	named := ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"}
+	full := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "O", Repo: "r"}
+	gitea := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.test", Owner: "o", Repo: "r"}
+	for _, tc := range []struct {
+		name         string
+		current, cfg ForgeConfig
+		ok           bool
+		unconfigured bool
+	}{
+		{"blank and filled API address", named, full, true, false},
+		{"no repository named, as gh reads the checkout", ForgeConfig{Provider: ForgeGitHub}, ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com"}, true, false},
+		{"a repository named since", named, ForgeConfig{Provider: ForgeGitHub}, false, false},
+		{"another server", gitea, ForgeConfig{Provider: ForgeGitea, BaseURL: "https://other.example.test", Owner: "o", Repo: "r"}, false, false},
+		{"provider never configured", named, gitea, true, true},
+		{"provider removed since", named, gitea, false, false},
+		{"provider configured since, elsewhere", gitea, ForgeConfig{Provider: ForgeGitea}, false, true},
+	} {
+		st := &State{Forge: tc.current, Forges: []ForgeConfig{tc.current}, ForgesConfigured: true}
+		err := st.PublishForgeRead(tc.cfg, tc.unconfigured, nil, []MilestoneCount{{Title: "A"}}, nil)
+		if (err == nil) != tc.ok || (st.ForgeMilestones[tc.cfg.Provider] != nil) != tc.ok {
+			t.Errorf("%s: err %v, milestones %v; want recorded %v", tc.name, err, st.ForgeMilestones, tc.ok)
+		}
+	}
+	// A read recorded with no configured target keeps its own, so a target configured later is still unsynced.
+	st := &State{Forge: named, Forges: []ForgeConfig{named}, ForgesConfigured: true}
+	if err := st.PublishForgeRead(gitea, true, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	other := gitea
+	other.Repo = "other"
+	if !st.SyncedAtFor(other).IsZero() || st.SyncedAtFor(gitea).IsZero() {
+		t.Errorf("synced: other %v, read %v; want only the repository read", st.SyncedAtFor(other), st.SyncedAtFor(gitea))
 	}
 }

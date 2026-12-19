@@ -1066,9 +1066,7 @@ func (s *Server) handleSyncForge(w http.ResponseWriter, r *http.Request) {
 	}
 	milestones, milestonesErr := state.SyncForgeMilestones(ctx, root, cfg)
 	if _, err := state.Update(root, func(cur *state.State) error {
-		cur.MergeForgeCards(cards, cfg.Provider)
-		cur.SetForgeMilestones(cfg.Provider, milestones, milestonesErr)
-		return nil
+		return cur.PublishForgeRead(cfg, false, cards, milestones, milestonesErr)
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

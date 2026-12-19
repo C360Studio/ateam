@@ -25,10 +25,7 @@ test('usage panel shows each host from the real server: figures as given, readin
 	await expect(codex).toContainText('observed format');
 	await expect(codex).toContainText(/read \d+[smhd] ago/);
 
-	for (const name of ['Claude Code', 'Gemini CLI']) {
-		await expect(host(name)).toContainText('unknown');
-		await expect(host(name)).not.toContainText('%');
-	}
-	await expect(host('Gemini CLI')).toContainText('Gemini CLI exposes no readable usage');
-	await expect(panel.getByRole('listitem')).toHaveCount(4);
+	await expect(host('Claude Code')).toContainText('unknown');
+	await expect(host('Claude Code')).not.toContainText('%');
+	await expect(panel.getByRole('listitem')).toHaveCount(3);
 });

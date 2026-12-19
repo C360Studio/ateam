@@ -160,7 +160,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam version [--json]` | Release and build commit; `--json` adds a capabilities list |
 | `ateam state pickup [--agent A --session S]` | Reconcile live git, worktrees, forge, and holds with the last handoff; prints `next=`, `queue=`, `since-review=` |
 | `ateam state handoff --goal "..." [--no-post]` | Record the 5-field checkpoint, release the writer lease, comment on the open PR |
-| `ateam state next` | Print the next issue in milestone order, why earlier ones were skipped, and unplaced issues |
+| `ateam state next` | Print the next issue in milestone order, why earlier ones were skipped, unplaced issues, and each open milestone's progress |
 | `ateam state queue-check` | List queue findings (stale blockers, unplaced issues, overloaded milestones); advice only |
 | `ateam state read-handoff <agent>@<branch>` | Print one slot's handoff without changing state |
 | `ateam state prune [--dry-run] [--force] [--only <name>@<sha>]` | Remove your clean, merged worktrees and their branches; `--only` limits removal to an approved dry run's `approve:` line |
@@ -171,6 +171,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam test-spec [--base REF]` | Check test citations against OpenSpec requirement headings (Go, Vitest, Playwright, Rust); `--base` gates only changed tests |
 | `ateam mutate -pkg P -test T -file F -mutant M` | Non-destructive `go test -overlay` mutation check (Go only) |
 | `ateam hook --event <event> [--agent A]` | Lifecycle hook: `session-start`, `before-prompt`, `pre-compact`, `turn-end` |
+| `ateam usage [--json]` | Print subscription usage for Claude Code, Codex and Antigravity: percent used and reset time per limit |
 | `ateam mcp`, `ateam serve`, `ateam task [list\|<target>]` | Two-tool stdio MCP server; local web board; list or run `Taskfile.yml` targets |
 
 Targets you will use most: `task verify` (all gates on a clean tree), `task build`, `task merge:check -- <pr>`, `task spec:check`, `task spec:queue`, `task test:spec`, and `task mutate:check -- ...`.
