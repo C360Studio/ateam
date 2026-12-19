@@ -1,5 +1,5 @@
 # Proposal: target-cards-814
-Approved-by:
+Approved-by: cglusky (2026-12-19) sha256:71447bfc9678
 
 ## Track
 
