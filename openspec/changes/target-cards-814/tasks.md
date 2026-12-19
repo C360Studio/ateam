@@ -2,7 +2,8 @@
 
 ## 1. Approval
 
-- [x] 1.1 Owner approves `proposal.md`.
+- [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.2 Earlier approval, of the target rules alone, at `sha256:71447bfc9678` (2026-12-19).
 
 ## 2. Implementation
 
@@ -13,7 +14,28 @@
 - [x] 2.5 Review round 1 ([record](https://github.com/C360Studio/ateam/pull/816#issuecomment-7873897971)). Each finding reproduced by a failing test first. (1) `RefreshWithBestEffortSync` forgets other targets on the state its last save loaded, before and without any published read; forgetting also clears the board sync time and redoes the worktrees' merged flag and the handoffs' stale marks. (2) A linked cache supplies cards for a provider only when this checkout names a repository for it and the linked read's label, or for an unlabelled read the linked settings, name the same one. (3) A secondary forge with a recorded sync time, zero included, stays on the automatic sync.
 - [x] 2.6 Review round 2 ([record](https://github.com/C360Studio/ateam/pull/816#issuecomment-7874140571)), finding 1, reproduced by a failing test first. Git's ancestry answer is its own field, `ancestor_of_main`, set only by the git snapshot and only when git counted no commit ahead; without it, an ahead count of zero is unknown. `merged_into_main` is concluded anew each time from that answer and the cards that count now, and no label or prune verdict reads it. The last save of a best-effort refresh redoes the conclusions also when nothing was forgotten. An older `state.json` has no `ancestor_of_main`, so its saved flag proves nothing.
 
-Evidence (`internal/state/state.go`, tests in `internal/state/forgettargets_test.go`):
+Tasks 2.7 to 2.10 wait for 1.1. They replace what 2.6 built. The judge's wording they follow: "At refresh and publish, use the existing forge target identity to discard the previous repository's cards and their conclusions. Accept linked cards only for a configured, matching repository. Preserve secondary-forge sync eligibility. For prune, use a currently eligible merged PR at the worktree head or Git ancestry established for the heads being judged. When neither establishes a merge, keep the worktree. Remove the persisted ancestry field."
+
+- [ ] 2.7 Remove `ancestor_of_main` (premise: `internal/state/state.go:554`, set at `:3180`, read at `:2301`, `:2520`, `:2524` and `:2539`). `worktreePRStatusAndAge` and `ReconcileWorktrees` return to `main`'s code, plus one line that sets the merged flag anew from the snapshot: none ahead and some behind, or at the head of the checked-out default branch. Accept: the field is nowhere in the tree; all 16 cases of `TestCardMergeNeverReadsAsAncestry` pass without naming it; an older cache's flag, a failed `rev-list`, a genuine ancestor and the same-head rule hold after a refresh.
+- [ ] 2.8 Void counts taken at another commit (premise: `syncWorktreeHead`, `internal/state/state.go:935`, and `reconcileLiveBranchHeads`, `:1352`, replace a head and keep its counts). One setter for both clears the counts and the merged flag of that worktree, and of every worktree when the default branch moved; a short and a full spelling of one commit change nothing. Accept: after a new commit and a pickup, the label no longer calls the branch merged, in the returned and the saved state.
+- [ ] 2.9 Ask git in prune (premise: `internal/state/prune.go:210` takes the verdict from the cached label; the live check at `:245` compares heads only). After `approvedHead`, and so before the approve line and any removal, a branch worktree needs a merged PR card that counts now at that full commit, or `git merge-base --is-ancestor` of it in the local default branch, chosen as `SnapshotGit` chooses it (one shared helper, from `:3139`). No branch or a failed read keeps it as `moved since refresh`. Detached review checkouts, ownership, dirty, lease, handoff, `--only` and leased deletion stay as they are. Accept: the last two rows below.
+- [ ] 2.10 Mutation checks on each changed rule, the generated-checks decision, `task verify`, `ateam doctor --check`, the four scratch cases on the built binary; evidence below rewritten for the result.
+
+Acceptance (from `design.md`; the reviewer uses the same table):
+
+| Check | Result |
+| --- | --- |
+| The proposal's four cases and the readers of 2.3 | both checkouts and the remote branch survive, each with its keep reason; no reader uses the old repository's cards |
+| Round 1: edit or removal during a read, linked one-off sync, second forge failing and recovering | returned and saved state drop stale data; a matching newer linked cache still counts; a forge synced before recovers, one never used stays idle |
+| Round 2: 16 cases (local or remote-only default, caller or linked cards, replaced or removed, read arriving or failing) | returned and saved state agree on label and flag; prune keeps the branch |
+| Round 3: a commit in the linked worktree and a pickup finishing during prune's read, with the old PR merged, its card gone, the target replaced, and no PR ever | the dry run leaves the commit out of the approve line; a real run in a scratch repository keeps checkout and branch |
+| Only the local default branch moves back; controls: unchanged ancestor, branch level with the default, short and full IDs, failed counts, PR merged at the exact head with and without a local default branch | the moved default authorizes nothing; ancestors and exact merged PRs are still removed; a level branch reads `no commits yet`, or `no PR` when no worktree has the default branch checked out; unknown alone keeps |
+
+What stays from the current diff: `forgetOtherTargets` and its three calls, the linked-cache rule, the second forge's schedule, the final reconcile, and their tests. What goes: the field, the changed labels, the rewritten `ReconcileWorktrees`, the fixtures that set the field. Expected production size: `state.go` about +90/-16 (now +75/-36), `prune.go` about +21.
+
+Prototype, in a scratch clone and not in this branch: every row above passes; only the rows of `TestAncestryIsGitsAnswer` that build the removed field by hand fail, and 2.7 rewrites them. The no-PR case of round 3 also removes the new commit on `main` (`5e7c69b`). With the git check off, the moved-default case fails; with 2.8 off, prune is still safe and only the cached label can be wrong. Three fixtures that set the merged flag by hand need counts as well.
+
+Evidence up to `3bc9527` (`internal/state/state.go`, tests in `internal/state/forgettargets_test.go`):
 
 - Function: `forgetOtherTargets`. An empty recorded label is never stored, so it has no check for one; an unlabelled provider has no entry to visit.
 - 2.1: `TestPruneIgnoresThePreviousRepository` (settings, board and origin; each sync writer, the board's sync button included; sync failing and working), `TestPruneIgnoresARemovedProvider`, `TestForgetOtherTargets`. 2.2: `TestLinkedCacheOfAnotherRepository`. 2.3: `TestReadersAfterATargetSwitch`. Each first shows the old answer before the switch.
