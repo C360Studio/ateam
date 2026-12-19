@@ -44,7 +44,6 @@ The shipped `coordinate` skill SHALL, before starting any developer, judge or re
 
 - **WHEN** `ateam usage --json` gives, for the service a run would use, a window with `used_percent` of at least 100 or `remaining_fraction` 0, a `resets_at` still ahead and a host `read_at` at most 24 hours old
 - **THEN** the shipped skill holds that launch, or that round for a reviewer kept open, names it with the limit and its reset time in the next owner message, adds nothing to `owner-prompts:`, and starts it when the owner says to start it anyway
-- **AND** it reads a reviewer's service from `ateam review request --dry-run` before requesting the review
 - **AND** when no run is in flight to wake the coordinator, that message asks the owner to message it after the reset
 
 #### Scenario: Only a window the run would spend counts
@@ -52,6 +51,13 @@ The shipped `coordinate` skill SHALL, before starting any developer, judge or re
 - **WHEN** Antigravity reports its `Claude and GPT models` weekly window spent and its `Gemini Models` windows with room
 - **THEN** the shipped skill holds an Antigravity run on a Claude or GPT model and does not hold one on a Gemini model
 - **AND** for a Claude Code or Codex run every window of that service counts
+
+#### Scenario: The reviewer checked is the one the request would use
+
+- **WHEN** the coordinator is about to request a review
+- **THEN** the shipped skill previews the same request with `--dry-run`, and checks the provider and model in the retained reviewer's latest review record when the preview says `same-session`, or the selected fresh route when it is a fresh launch
+- **AND** it checks again before a separate `--fresh` fallback
+- **AND** a retained reviewer whose limit is spent is held while the fresh candidate has room, and one with room is not held while the fresh candidate's limit is spent
 
 #### Scenario: An uncertain reading never holds a launch
 

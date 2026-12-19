@@ -25,7 +25,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## What Changes
 
-1. The `coordinate` skill: a usage check in Host Capacity, and the usage and milestone lines in the owner message. Before requesting a review it reads the reviewer from `ateam review request --dry-run`, since the real request records or starts the review.
+1. The `coordinate` skill: a usage check in Host Capacity, and the usage and milestone lines in the owner message. For a review: Preview the same review request with `--dry-run`. For `same-session`, use the provider and model from the retained reviewer's latest review record. For a fresh launch, check the selected fresh route. Check again before a separate `--fresh` fallback. If the service or applicable model group cannot be identified, do not hold for usage. The preview comes first because the real request records or starts the review.
 2. `ateam usage` text leaves out services that are not installed; `internal/usage` decides that.
 3. `docs/daily-use.md`, `docs/hosts.md`, README and `ateam usage --help`.
 
