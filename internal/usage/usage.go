@@ -18,7 +18,8 @@ const (
 // at most one agy process and one Codex scan a minute.
 const cacheTTL = 60 * time.Second
 
-// Window is one usage window as its host reported it. Pointer fields keep a real 0 distinct from absence.
+// Window is one usage window as its host reported it. Pointer fields keep a real 0 distinct from absence. A
+// Disabled window is one its host says does not currently apply; it carries no figure and no reset time.
 type Window struct {
 	Group             string     `json:"group,omitempty"`
 	Window            string     `json:"window,omitempty"`
@@ -26,6 +27,7 @@ type Window struct {
 	RemainingFraction *float64   `json:"remaining_fraction,omitempty"`
 	UsedPercent       *float64   `json:"used_percent,omitempty"`
 	ResetsAt          *time.Time `json:"resets_at,omitempty"`
+	Disabled          bool       `json:"disabled,omitempty"`
 }
 
 // Host is one host's reading: ok with its windows and reading time, or unknown with a reason and no figure.
@@ -63,7 +65,7 @@ type Reader struct {
 	tokAt     time.Time
 	tokHave   bool
 
-	// The memos are shared by the usage and token reads, so Codex logs are scanned once for both (#745 D2).
+	// The memos serve the token read only: the usage read opens too few Codex logs to need one (#805).
 	claudeMemo fileMemo[claudeFile]
 	codexMemo  fileMemo[codexFile]
 }
@@ -92,7 +94,7 @@ func (r *Reader) Read(ctx context.Context) Report {
 func (r *Reader) readAll(ctx context.Context) Report {
 	return Report{Hosts: []Host{
 		readClaude(r.now()),
-		readCodexWith(r.scanCodex),
+		readCodex(),
 		r.readAntigravity(ctx),
 		{Host: "gemini", Status: StatusUnknown, Source: "Gemini CLI", Reason: "Gemini CLI exposes no readable usage"},
 	}}

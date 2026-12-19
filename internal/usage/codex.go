@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,10 +21,7 @@ const (
 	codexStability = "observed format"
 )
 
-func readCodex() Host { return readCodexWith(scanCodexFile) }
-
-// readCodexWith is readCodex taking each file's scan from scan, which the Reader serves from its memo.
-func readCodexWith(scan func(sessions, rel string) codexFile) Host {
+func readCodex() Host {
 	sessions, err := codexSessionsDir()
 	if err != nil {
 		return unknown("codex", codexSource, codexStability, err.Error())
@@ -32,7 +30,7 @@ func readCodexWith(scan func(sessions, rel string) codexFile) Host {
 	if err != nil {
 		return unknown("codex", codexSource, codexStability, err.Error())
 	}
-	return selectCodexFiles(rels, func(rel string) codexFile { return scan(sessions, rel) })
+	return selectCodex(sessions, rels)
 }
 
 // codexSessionsDir is $CODEX_HOME/sessions, or ~/.codex/sessions when CODEX_HOME is unset, as Codex itself resolves it.
@@ -95,23 +93,48 @@ func (e codexEvent) after(o codexEvent) bool {
 	return e.line > o.line
 }
 
-// selectCodex scans every listed file and reports the latest token_count event with non-null rate_limits. Any file
-// that cannot be read, or usage line that cannot be ordered, makes the host unknown, since either could hide the
+// codexMtimeMargin is how far a log's modification time may lag its last event: some file systems keep only whole or
+// even seconds, so a log can look up to 2 s older than the event just written to it.
+const codexMtimeMargin = 2 * time.Second
+
+// selectCodex reports the latest token_count event with non-null rate_limits in the listed files. A file it opens that
+// cannot be read, or holds a usage line that cannot be ordered, makes the host unknown, since either could hide the
 // latest reading; a malformed latest reading is unknown too, never replaced by an older one.
 func selectCodex(sessions string, rels []string) Host {
-	return selectCodexFiles(rels, func(rel string) codexFile { return scanCodexFile(sessions, rel) })
+	return selectCodexFiles(sessions, rels, scanCodexUsage)
 }
 
-// selectCodexFiles is selectCodex over per-file scans, which the Reader takes from its memo (#745 D2, D5).
-func selectCodexFiles(rels []string, scan func(rel string) codexFile) Host {
-	var best *codexEvent
-	for _, rel := range rels {
-		f := scan(rel)
-		if f.evErr != nil {
-			return unknown("codex", codexSource, codexStability, f.evErr.Error())
+// selectCodexFiles is selectCodex with the per-file scan replaceable, so tests can count the files opened. Files are
+// visited newest-modified first, and the visit ends once no remaining file was modified late enough to hold an event
+// after the best one found: a log is append-only, so it holds no event later than its modification time (#805). The
+// first file with an event does not end it, because an append of another kind moves a file's time without adding a
+// reading.
+// shortcut: with no usage event in any log every log is read, about 12 s for 10 GB; read several at once if #813 is taken up.
+func selectCodexFiles(sessions string, rels []string, scan func(sessions, rel string) (*codexEvent, error)) Host {
+	type rollout struct {
+		rel string
+		mod time.Time
+	}
+	files := make([]rollout, len(rels))
+	for i, rel := range rels {
+		info, err := os.Stat(filepath.Join(sessions, filepath.FromSlash(rel)))
+		if err != nil {
+			return unknown("codex", codexSource, codexStability, fmt.Sprintf("cannot read Codex log %s: %v", rel, err))
 		}
-		if f.ev != nil && (best == nil || f.ev.after(*best)) {
-			best = f.ev
+		files[i] = rollout{rel, info.ModTime()}
+	}
+	slices.SortStableFunc(files, func(a, b rollout) int { return b.mod.Compare(a.mod) })
+	var best *codexEvent
+	for _, f := range files {
+		if best != nil && best.at.Sub(f.mod) > codexMtimeMargin {
+			break
+		}
+		ev, err := scan(sessions, f.rel)
+		if err != nil {
+			return unknown("codex", codexSource, codexStability, err.Error())
+		}
+		if ev != nil && (best == nil || ev.after(*best)) {
+			best = ev
 		}
 	}
 	if best == nil {
@@ -130,18 +153,14 @@ type codexLine struct {
 	Payload   struct {
 		Type       string          `json:"type"`
 		RateLimits json.RawMessage `json:"rate_limits"`
-		Info       json.RawMessage `json:"info"`
 	} `json:"payload"`
 }
 
 var tokenCountMarker = []byte(`"token_count"`)
 
-// codexFile is what one pass over a rollout yields: its latest usage event or the fault that hides it (#742), and,
-// for per-run tokens (#745 D2), the session's initial folder, its last running total and any token damage. The two
-// purposes keep separate errors, so a fault only token accounting judges never changes the usage reading.
+// codexFile is what the per-run token scan (#745) takes from a rollout: the session's initial folder, its last running
+// total and any token damage.
 type codexFile struct {
-	ev     *codexEvent
-	evErr  error
 	cwd    string
 	totals *codexTotals
 	damage []tokenDamage
@@ -154,39 +173,71 @@ type codexTotals struct {
 	input, cachedInput, output *int64
 }
 
-// scanCodexFile reads one rollout once. Lines are read without a length limit (tool output lines exceed 64 KiB);
-// only the first line (session_meta) and lines naming token_count are decoded; nothing else is kept. Codex appends
-// while we read, so a final line without its newline may be half written and is not judged.
-func scanCodexFile(sessions, rel string) codexFile {
-	var out codexFile
+// eachRolloutLine calls visit with every complete line of one rollout and its number, until visit fails. Lines are read
+// without a length limit (tool output lines exceed 64 KiB). Codex appends while we read, so a final line without its
+// newline may be half written and is not visited.
+func eachRolloutLine(sessions, rel string, visit func(line []byte, n int) error) error {
 	f, err := os.Open(filepath.Join(sessions, filepath.FromSlash(rel)))
 	if err != nil {
-		out.evErr = fmt.Errorf("cannot read Codex log %s: %w", rel, err)
-		out.damage = append(out.damage, tokenDamage{reason: out.evErr.Error()})
-		return out
+		return fmt.Errorf("cannot read Codex log %s: %w", rel, err)
 	}
 	defer func() { _ = f.Close() }()
-	br := bufio.NewReader(f)
+	br := bufio.NewReaderSize(f, 256<<10)
 	for n := 1; ; n++ {
-		line, readErr := br.ReadBytes('\n')
-		if readErr != nil && readErr != io.EOF {
-			out.evErr = fmt.Errorf("cannot read Codex log %s: %w", rel, readErr)
-			out.damage = append(out.damage, tokenDamage{reason: out.evErr.Error()})
-			return out
+		line, err := br.ReadBytes('\n')
+		if err == io.EOF {
+			return nil
 		}
-		if readErr == nil {
-			if n == 1 {
-				out.readMeta(line, rel)
-			}
-			if bytes.Contains(line, tokenCountMarker) {
-				out.readUsage(line, rel, n)
-			}
-			out.readTokens(line, rel, n)
+		if err != nil {
+			return fmt.Errorf("cannot read Codex log %s: %w", rel, err)
 		}
-		if readErr == io.EOF {
-			return out
+		if err := visit(line, n); err != nil {
+			return err
 		}
 	}
+}
+
+// scanCodexUsage returns one rollout's latest usage event, or nil when it has none. Only lines naming token_count are
+// decoded (#742), and the first that cannot be judged ends the scan, since it hides the latest reading.
+func scanCodexUsage(sessions, rel string) (*codexEvent, error) {
+	var best *codexEvent
+	err := eachRolloutLine(sessions, rel, func(line []byte, n int) error {
+		if !bytes.Contains(line, tokenCountMarker) {
+			return nil
+		}
+		var l codexLine
+		if err := json.Unmarshal(line, &l); err != nil {
+			return fmt.Errorf("unparseable Codex log line (%s line %d): %w", rel, n, err)
+		}
+		if l.Payload.Type != "token_count" {
+			return nil
+		}
+		ev, err := usageEvent(l, rel, n)
+		if err == nil && ev != nil && (best == nil || ev.after(*best)) {
+			best = ev
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return best, nil
+}
+
+// scanCodexFile reads one rollout for token accounting: its header line, then every complete line.
+func scanCodexFile(sessions, rel string) codexFile {
+	var out codexFile
+	err := eachRolloutLine(sessions, rel, func(line []byte, n int) error {
+		if n == 1 {
+			out.readMeta(line, rel)
+		}
+		out.readTokens(line, rel, n)
+		return nil
+	})
+	if err != nil {
+		out.damage = append(out.damage, tokenDamage{reason: err.Error()})
+	}
+	return out
 }
 
 // readMeta takes the session's initial folder from line 1; without it no total in the file can be placed (D6).
@@ -202,28 +253,6 @@ func (out *codexFile) readMeta(line []byte, rel string) {
 		return
 	}
 	out.cwd = filepath.Clean(meta.Payload.Cwd)
-}
-
-// readUsage takes a usage reading from a line naming token_count, exactly as the subscription reader always has
-// (#742): only these lines are judged for usage, and the first fault hides the latest reading.
-func (out *codexFile) readUsage(line []byte, rel string, n int) {
-	if out.evErr != nil {
-		return
-	}
-	var l codexLine
-	if err := json.Unmarshal(line, &l); err != nil {
-		out.evErr = fmt.Errorf("unparseable Codex log line (%s line %d): %w", rel, n, err)
-		return
-	}
-	if l.Payload.Type != "token_count" {
-		return
-	}
-	ev, err := usageEvent(l, rel, n)
-	if err != nil {
-		out.evErr = err
-	} else if ev != nil && (out.ev == nil || ev.after(*out.ev)) {
-		out.ev = ev
-	}
 }
 
 // readTokens classifies every complete line for token accounting, apart from any byte filter (review R1 on PR
