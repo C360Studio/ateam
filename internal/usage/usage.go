@@ -4,6 +4,11 @@ package usage
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -40,6 +45,8 @@ type Host struct {
 	ReadAt    *time.Time `json:"read_at,omitempty"`
 	PlanType  string     `json:"plan_type,omitempty"`
 	Windows   []Window   `json:"windows,omitempty"`
+	// NotInstalled is for the text output only: the JSON lists every host in the same shape (#808).
+	NotInstalled bool `json:"-"`
 }
 
 // Report lists every host in a fixed order: claude, codex, antigravity.
@@ -92,11 +99,46 @@ func (r *Reader) Read(ctx context.Context) Report {
 }
 
 func (r *Reader) readAll(ctx context.Context) Report {
-	return Report{Hosts: []Host{
+	rep := Report{Hosts: []Host{
 		readClaude(r.now()),
 		readCodex(),
 		r.readAntigravity(ctx),
 	}}
+	for i, h := range rep.Hosts {
+		rep.Hosts[i].NotInstalled = notInstalled(h)
+	}
+	return rep
+}
+
+// notInstalled reports whether a host has no reading, no command on PATH and no folder of its own (#808). The folder
+// keeps a service used only through a desktop app or an editor; anything that cannot be checked counts as installed.
+func notInstalled(h Host) bool {
+	if h.Status == StatusOK {
+		return false
+	}
+	command := h.Host
+	var folder string
+	var err error
+	switch h.Host {
+	case "claude":
+		folder, err = claudeProjectsDir()
+		folder = filepath.Dir(folder)
+	case "codex":
+		folder, err = codexSessionsDir()
+		folder = filepath.Dir(folder)
+	case "antigravity":
+		command = "agy"
+		folder, err = os.UserHomeDir()
+		folder = filepath.Join(folder, ".gemini", "antigravity-cli")
+	}
+	if err != nil {
+		return false
+	}
+	if _, err := exec.LookPath(command); !errors.Is(err, exec.ErrNotFound) {
+		return false
+	}
+	_, err = os.Stat(folder)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // encodable reports whether t can be written into the report. time.Parse and time.Unix accept times that

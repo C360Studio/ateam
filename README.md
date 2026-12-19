@@ -171,7 +171,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam test-spec [--base REF]` | Check test citations against OpenSpec requirement headings (Go, Vitest, Playwright, Rust); `--base` gates only changed tests |
 | `ateam mutate -pkg P -test T -file F -mutant M` | Non-destructive `go test -overlay` mutation check (Go only) |
 | `ateam hook --event <event> [--agent A]` | Lifecycle hook: `session-start`, `before-prompt`, `pre-compact`, `turn-end` |
-| `ateam usage [--json]` | Print subscription usage for Claude Code, Codex and Antigravity: percent used and reset time per limit |
+| `ateam usage [--json]` | Print subscription usage for Claude Code, Codex and Antigravity: percent used and reset time per limit; the text leaves out a service that is not installed |
 | `ateam mcp`, `ateam serve`, `ateam task [list\|<target>]` | Two-tool stdio MCP server; local web board; list or run `Taskfile.yml` targets |
 
 Targets you will use most: `task verify` (all gates on a clean tree), `task build`, `task merge:check -- <pr>`, `task spec:check`, `task spec:queue`, `task test:spec`, and `task mutate:check -- ...`.
