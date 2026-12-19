@@ -211,7 +211,7 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 		approved, keep := "", reason
 		if remove {
 			var err error
-			if approved, keep, err = approvedHead(ctx, root, wt, name, only); err != nil {
+			if approved, keep, err = st.approvedHead(ctx, root, wt, branch, name, only); err != nil {
 				fmt.Fprintf(w, "failed %s: cannot resolve head %s\n", name, wt.Head)
 				failed = true
 				continue
@@ -305,10 +305,28 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 	return failed
 }
 
+// mergedAt reports whether a PR card that counts now was merged at exactly head.
+func (st *State) mergedAt(wt Worktree, head string) bool {
+	cards, _ := st.branchPRCardsForWorktree(wt)
+	pr := selectDoneBranchPR(cards, head, true)
+	return pr != nil && pr.HeadSHA != "" && SameCommitSHA(pr.HeadSHA, head)
+}
+
+// inLocalDefault asks git whether commit is in the local default branch. No such branch, or a failed read, is no.
+func inLocalDefault(ctx context.Context, root, configured, commit string) bool {
+	base := localDefaultBranch(ctx, root, configured)
+	if base == "" {
+		return false
+	}
+	_, err := gitCombined(ctx, root, "merge-base", "--is-ancestor", commit, "refs/heads/"+base)
+	return err == nil
+}
+
 // approvedHead resolves wt's abbreviated cached head to the full commit the approve line and --only name, so a
 // prefix shared with a later commit cannot pass as the previewed one. With only set, it returns a keep reason for a
-// worktree the approved preview did not name or showed at another commit (#620).
-func approvedHead(ctx context.Context, root string, wt Worktree, name string, only map[string]string) (head, keep string, err error) {
+// worktree the approved preview did not name or showed at another commit (#620). branch is "" for a detached checkout.
+// Otherwise the label rests on counts taken at the last refresh, so git answers again for the commit about to go (#814).
+func (st *State) approvedHead(ctx context.Context, root string, wt Worktree, branch, name string, only map[string]string) (head, keep string, err error) {
 	if only != nil {
 		if _, listed := only[name]; !listed {
 			return "", "not in the approved preview", nil
@@ -320,6 +338,9 @@ func approvedHead(ctx context.Context, root string, wt Worktree, name string, on
 	}
 	if want, listed := only[name]; listed && !strings.EqualFold(strings.TrimSpace(want), head) {
 		return "", "moved since preview", nil
+	}
+	if branch != "" && !st.mergedAt(wt, head) && !inLocalDefault(ctx, root, st.Git.DefaultBranch, head) {
+		return "", "moved since refresh", nil
 	}
 	return head, "", nil
 }

@@ -551,12 +551,7 @@ type Worktree struct {
 	Dirty           *bool     `json:"dirty,omitempty"`
 	AheadCount      int       `json:"ahead_count,omitempty"`
 	BehindCount     int       `json:"behind_count,omitempty"`
-	// AncestorOfMain is git's own answer, set only by SnapshotGit and only when git counted no commit ahead of the local
-	// default branch. With it false, an AheadCount of zero means the count is unknown.
-	AncestorOfMain bool `json:"ancestor_of_main,omitempty"`
-	// MergedIntoMain is concluded from AncestorOfMain and the PR cards that count now; ReconcileWorktrees sets it anew
-	// each time, so it is never evidence itself (#814).
-	MergedIntoMain bool `json:"merged_into_main,omitempty"`
+	MergedIntoMain  bool      `json:"merged_into_main,omitempty"`
 }
 
 // GitStatus captures the deterministic git and worktree state of a repository.
@@ -932,12 +927,25 @@ func (st *State) syncWorktreeHead(branch, sha string) bool {
 	for i := range st.Git.Worktrees {
 		if strings.TrimSpace(st.Git.Worktrees[i].Branch) == branch {
 			if st.Git.Worktrees[i].Head != sha {
-				st.Git.Worktrees[i].Head = sha
+				st.setWorktreeHead(i, branch, sha)
 				changed = true
 			}
 		}
 	}
 	return changed
+}
+
+// setWorktreeHead moves a cached worktree to a branch and head read without counting. Counts and merges concluded before
+// say nothing about them, and a moved default branch voids every worktree's (#814).
+func (st *State) setWorktreeHead(i int, branch, sha string) {
+	if old := st.Git.Worktrees[i]; strings.TrimSpace(old.Branch) != branch || !SameCommitSHA(old.Head, sha) {
+		for k := range st.Git.Worktrees {
+			if wt := &st.Git.Worktrees[k]; k == i || st.isDefaultBranch(branch) {
+				wt.AheadCount, wt.BehindCount, wt.MergedIntoMain = 0, 0, false
+			}
+		}
+	}
+	st.Git.Worktrees[i].Branch, st.Git.Worktrees[i].Head = branch, sha
 }
 
 // SetHandoff records h in st.Handoffs under its "<agent>@<branch>" slot and aliases st.LastHandoff to that slot.
@@ -1349,8 +1357,7 @@ func (st *State) reconcileLiveBranchHeads(root string) bool {
 			if wtBr == "HEAD" {
 				wtBr = ""
 			}
-			st.Git.Worktrees[i].Branch = wtBr
-			st.Git.Worktrees[i].Head = wtSHA
+			st.setWorktreeHead(i, wtBr, wtSHA)
 		}
 	}
 	return updated
@@ -2289,25 +2296,54 @@ func selectDoneBranchPR(branchPRs []BoardCard, wtHead string, wantMerged bool) *
 	return fallback
 }
 
-// ReconcileWorktrees sets each Worktree.MergedIntoMain anew from git's ancestry answer and the PR cards that count now
-// (matching UI's rule): an open PR means not merged, a merged PR at the worktree's head means merged, and otherwise git
-// decides. Nothing concluded before is read, so a merge cannot outlive the card it came from.
+// ancestorOfMain reports whether the cached git snapshot shows wt's head in the default branch: counted none ahead and
+// some behind, or at the default branch's own head. Two zero counts alone can also mean git could not count.
+func (st *State) ancestorOfMain(wt Worktree) bool {
+	return wt.AheadCount == 0 && (wt.BehindCount > 0 || wt.Head != "" && SameCommitSHA(wt.Head, st.defaultBranchHead()))
+}
+
+// ReconcileWorktrees updates each Worktree.MergedIntoMain using synced PR cards (matching UI's rule) with branch ancestry (ahead == 0) as fallback.
 func (st *State) ReconcileWorktrees() {
 	if st == nil {
 		return
 	}
 	for i := range st.Git.Worktrees {
 		wt := &st.Git.Worktrees[i]
-		wt.MergedIntoMain = wt.AncestorOfMain
 		branch := strings.TrimSpace(wt.Branch)
 		if branch == "" || st.isDefaultBranch(branch) || branch == "detached" || branch == "HEAD" {
 			continue
 		}
+		// From the snapshot each time: a merge known only from a PR card must not outlive that card (#814).
+		wt.MergedIntoMain = st.ancestorOfMain(*wt)
 		branchPRs, _ := st.branchPRCardsForWorktree(*wt)
-		if slices.ContainsFunc(branchPRs, func(c BoardCard) bool { return c.Column != "done" }) {
+		hasOpenPR := false
+		for _, c := range branchPRs {
+			if c.Column != "done" {
+				hasOpenPR = true
+				break
+			}
+		}
+		if hasOpenPR {
 			wt.MergedIntoMain = false
-		} else if pr := selectDoneBranchPR(branchPRs, wt.Head, true); pr != nil && pr.HeadSHA != "" && wt.Head != "" && SameCommitSHA(wt.Head, pr.HeadSHA) {
-			wt.MergedIntoMain = true
+			continue
+		}
+		mergedPR := selectDoneBranchPR(branchPRs, wt.Head, true)
+		if mergedPR != nil {
+			if mergedPR.HeadSHA != "" && wt.Head != "" {
+				if SameCommitSHA(wt.Head, mergedPR.HeadSHA) {
+					wt.MergedIntoMain = true
+				} else if wt.AheadCount > 0 {
+					wt.MergedIntoMain = false
+				}
+			} else if wt.AheadCount > 0 {
+				wt.MergedIntoMain = false
+			} else if wt.Head != "" {
+				wt.MergedIntoMain = true
+			}
+			continue
+		}
+		if wt.AheadCount > 0 {
+			wt.MergedIntoMain = false
 		}
 	}
 }
@@ -2517,15 +2553,11 @@ func (st *State) worktreePRStatusAndAge(wt Worktree) (string, string) {
 			prRef = fmt.Sprintf("#%d", num)
 		}
 		if c.HeadSHA != "" && wt.Head != "" && !SameCommitSHA(wt.Head, c.HeadSHA) {
-			if !wt.AncestorOfMain {
+			if !wt.MergedIntoMain || wt.AheadCount > 0 {
 				return withForgeCacheAge(fmt.Sprintf("ahead of merged %s", prRef), age), age
 			}
-		} else if c.HeadSHA == "" && !wt.AncestorOfMain {
-			if wt.AheadCount > 0 {
-				return withForgeCacheAge("unmerged commits ahead of main", age), age
-			}
-			// Neither the PR's head nor the count is known, so nothing shows this head was merged.
-			return withForgeCacheAge(fmt.Sprintf("ahead of merged %s", prRef), age), age
+		} else if c.HeadSHA == "" && wt.AheadCount > 0 && !wt.MergedIntoMain {
+			return withForgeCacheAge("unmerged commits ahead of main", age), age
 		}
 		return withForgeCacheAge(fmt.Sprintf("merged via %s", prRef), age), age
 	}
@@ -2536,7 +2568,7 @@ func (st *State) worktreePRStatusAndAge(wt Worktree) (string, string) {
 		}
 		return withForgeCacheAge(fmt.Sprintf("closed without merge (%s)", c.ID), age), age
 	}
-	if wt.AncestorOfMain {
+	if wt.MergedIntoMain && wt.AheadCount == 0 {
 		// shortcut: a branch at main's head reads as not started (a fast-forward merge reads "no commits yet" until main moves; a branch started from an older main still reads merged), upgrade when the branch's fork point is recorded.
 		if head := st.defaultBranchHead(); head != "" && wt.Head != "" && SameCommitSHA(wt.Head, head) {
 			return "no commits yet", ""
@@ -3136,17 +3168,7 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 			break
 		}
 	}
-	// With default_branch unset, main or master is the default branch, so ahead/behind counts against whichever
-	// exists locally, main first (#461).
-	aheadBase := gs.DefaultBranch
-	if aheadBase == "" {
-		for _, b := range fallbackDefaultBranches {
-			if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+b) != "" {
-				aheadBase = b
-				break
-			}
-		}
-	}
+	aheadBase := localDefaultBranch(ctx, root, gs.DefaultBranch)
 	gs.Worktrees = parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
 	for i := range gs.Worktrees {
 		wt := &gs.Worktrees[i]
@@ -3177,13 +3199,26 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 				if errB == nil && errA == nil {
 					wt.BehindCount = behind
 					wt.AheadCount = ahead
-					wt.AncestorOfMain = ahead == 0
-					wt.MergedIntoMain = wt.AncestorOfMain
+					wt.MergedIntoMain = ahead == 0
 				}
 			}
 		}
 	}
 	return gs
+}
+
+// localDefaultBranch is the branch worktrees are counted against: the configured one, else whichever of main and master
+// exists locally, main first (#461), else "".
+func localDefaultBranch(ctx context.Context, root, configured string) string {
+	if configured != "" {
+		return configured
+	}
+	for _, b := range fallbackDefaultBranches {
+		if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+b) != "" {
+			return b
+		}
+	}
+	return ""
 }
 
 func currentOSUser() string {

@@ -715,8 +715,8 @@ func TestCardMergeNeverReadsAsAncestry(t *testing.T) {
 						}
 						for where, got := range map[string]*State{"returned": st, "saved": saved} {
 							wt := snapshotWorktree(t, got.Git, "claude/x")
-							if wt.MergedIntoMain || wt.AncestorOfMain {
-								t.Errorf("%s state: merged %v, ancestor %v; want neither", where, wt.MergedIntoMain, wt.AncestorOfMain)
+							if wt.MergedIntoMain {
+								t.Errorf("%s state calls claude/x merged, want not", where)
 							}
 							if label := got.WorktreePRStatus(wt); label != "no PR" {
 								t.Errorf("%s state labels claude/x %q, want no PR", where, label)
@@ -732,56 +732,16 @@ func TestCardMergeNeverReadsAsAncestry(t *testing.T) {
 	}
 }
 
-// Ancestry is git's answer alone. A count git could not give is unknown, and a cache written before the two were kept
-// apart vouches for nothing until the next refresh.
+// The merged flag is concluded anew from git's counts and the cards that count now, whatever an older cache says. Two
+// zero counts can mean that git could not count, so alone they prove nothing.
 //
 // spec: harness / Dual-forge GitHub and Gitea state sync
-func TestAncestryIsGitsAnswer(t *testing.T) {
-	ctx := context.Background()
-	p := startGiteaPair(t, "", "old", "", "new")
-	root, work, _ := finishedCheckouts(t, p)
-	head := runGit(t, work, "rev-parse", "HEAD")
-	landed := filepath.Join(root, ".worktrees", "claude-landed")
-	runGit(t, root, "worktree", "add", "-q", "-b", "claude/landed", landed)
-	runGit(t, root, "commit", "-q", "--allow-empty", "-m", "main moves on")
-
-	st, err := Refresh(ctx, root, false)
-	if err != nil {
-		t.Fatal(err)
+func TestMergedFlagIsConcludedAnew(t *testing.T) {
+	const head, other, mainHead = "aaaaaaa", "bbbbbbb", "9999999"
+	old := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.test", Owner: "o", Repo: "old"}
+	card := func(column, sha string) []BoardCard {
+		return []BoardCard{{ID: "GT-PR-5", Number: 5, Type: "pr", Forge: "gitea", Column: column, Merged: column == "done", Branch: "claude/x", HeadSHA: sha}}
 	}
-	if wt := snapshotWorktree(t, st.Git, "claude/landed"); !wt.AncestorOfMain || !wt.MergedIntoMain || st.WorktreePRStatus(wt) != "merged (ancestor of main)" {
-		t.Errorf("claude/landed = %+v, %q; want a genuine ancestor", wt, st.WorktreePRStatus(wt))
-	}
-	if wt := snapshotWorktree(t, st.Git, "claude/x"); wt.AncestorOfMain || wt.MergedIntoMain || wt.AheadCount != 1 {
-		t.Errorf("claude/x = %+v, want one commit ahead and no ancestor", wt)
-	}
-
-	// git answers everything but the counts.
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \" $* \" in *' rev-list '*) exit 1;; esac\nexec '"+git+"' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := os.Getenv("PATH")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
-	if st, err = Refresh(ctx, root, false); err != nil {
-		t.Fatal(err)
-	}
-	for _, branch := range []string{"claude/landed", "claude/x"} {
-		wt := snapshotWorktree(t, st.Git, branch)
-		if label := st.WorktreePRStatus(wt); wt.AncestorOfMain || wt.MergedIntoMain || label != "no PR" {
-			t.Errorf("uncounted %s = %+v, %q; want unknown ancestry", branch, wt, label)
-		}
-	}
-	t.Setenv("PATH", path)
-
-	card := func(sha string) []BoardCard {
-		return []BoardCard{{ID: "GT-PR-5", Number: 5, Type: "pr", Forge: "gitea", Column: "done", Merged: true, Branch: "claude/x", HeadSHA: sha}}
-	}
-	openCard := []BoardCard{{ID: "GT-PR-5", Number: 5, Type: "pr", Forge: "gitea", Column: "in-review", Branch: "claude/x", HeadSHA: head}}
 	for _, tc := range []struct {
 		name   string
 		wt     Worktree
@@ -789,38 +749,108 @@ func TestAncestryIsGitsAnswer(t *testing.T) {
 		merged bool
 		label  string
 	}{
-		{"old cache: the flag without git's answer", Worktree{Head: head, MergedIntoMain: true}, nil, false, "no PR"},
-		{"same head as the merged PR, count unknown", Worktree{Head: head}, card(head), true, "merged via #5"},
-		{"same head as the merged PR, ahead", Worktree{Head: head, AheadCount: 1}, card(head), true, "merged via #5"},
-		{"another head, count unknown", Worktree{Head: head, MergedIntoMain: true}, card("bbbbbbb"), false, "ahead of merged #5"},
-		{"another head, ancestor", Worktree{Head: head, AncestorOfMain: true}, card("bbbbbbb"), true, "merged via #5"},
-		{"PR without a head, ancestor", Worktree{Head: head, AncestorOfMain: true}, card(""), true, "merged via #5"},
-		{"PR without a head, ahead", Worktree{Head: head, AheadCount: 2}, card(""), false, "unmerged commits ahead of main"},
-		{"PR without a head, count unknown", Worktree{Head: head, MergedIntoMain: true}, card(""), false, "ahead of merged #5"},
-		{"open PR on an ancestor", Worktree{Head: head, AncestorOfMain: true}, openCard, false, "open PR #5"},
+		{"old cache: the flag, no counts", Worktree{Head: head, MergedIntoMain: true}, nil, false, "no PR"},
+		{"ancestor", Worktree{Head: head, BehindCount: 1}, nil, true, "merged (ancestor of main)"},
+		{"diverged from main", Worktree{Head: head, AheadCount: 2, BehindCount: 1, MergedIntoMain: true}, nil, false, "no PR"},
+		{"level with main", Worktree{Head: mainHead}, nil, true, "no commits yet"},
+		{"same head as the merged PR, no counts", Worktree{Head: head}, card("done", head), true, "merged via #5"},
+		{"same head as the merged PR, ahead", Worktree{Head: head, AheadCount: 1}, card("done", head), true, "merged via #5"},
+		{"another head, the flag, no counts", Worktree{Head: head, MergedIntoMain: true}, card("done", other), false, "ahead of merged #5"},
+		{"another head, ancestor", Worktree{Head: head, BehindCount: 1}, card("done", other), true, "merged via #5"},
+		{"PR without a head, ahead", Worktree{Head: head, AheadCount: 2, MergedIntoMain: true}, card("done", ""), false, "unmerged commits ahead of main"},
+		{"open PR on an ancestor", Worktree{Head: head, BehindCount: 1}, card("in-review", head), false, "open PR #5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			clean := false
-			tc.wt.Path, tc.wt.Branch, tc.wt.Dirty = "/r/x", "claude/x", &clean
-			st := &State{Forge: p.old, Forges: []ForgeConfig{p.old}, ForgesConfigured: true, Cards: tc.cards}
-			st.Git.Branch, st.Git.Worktrees = "main", []Worktree{{Path: "/r", Branch: "main", Head: "9999999"}, tc.wt}
-			prunable := strings.HasPrefix(tc.label, "merged")
-			check := func(when string) {
-				t.Helper()
-				wt := st.Git.Worktrees[1]
-				if got := st.WorktreePRStatus(wt); got != tc.label {
-					t.Errorf("%s: label %q, want %q", when, got, tc.label)
-				}
-				if remove, why := st.PruneVerdict(wt, "claude", "", false); remove != prunable {
-					t.Errorf("%s: prune %v (%s), want %v", when, remove, why, prunable)
-				}
-			}
-			check("as loaded")
+			tc.wt.Path, tc.wt.Branch = "/r/x", "claude/x"
+			st := &State{Forge: old, Forges: []ForgeConfig{old}, ForgesConfigured: true, Cards: tc.cards}
+			st.Git.Branch, st.Git.Worktrees = "main", []Worktree{{Path: "/r", Branch: "main", Head: mainHead}, tc.wt}
 			st.ReconcileWorktrees()
-			if got := st.Git.Worktrees[1].MergedIntoMain; got != tc.merged {
-				t.Errorf("merged flag = %v, want %v", got, tc.merged)
+			if st.Git.Worktrees[0].MergedIntoMain {
+				t.Error("the default branch reads merged into itself")
 			}
-			check("reconciled")
+			wt := st.Git.Worktrees[1]
+			if label := st.WorktreePRStatus(wt); wt.MergedIntoMain != tc.merged || label != tc.label {
+				t.Errorf("merged %v, label %q; want %v, %q", wt.MergedIntoMain, label, tc.merged, tc.label)
+			}
+		})
+	}
+}
+
+// Counts belong to the two commits they were taken at. A pickup that only reads heads voids them when either moved.
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestMovedHeadVoidsItsCounts(t *testing.T) {
+	const ancestor = "merged (ancestor of main)"
+	for _, tc := range []struct {
+		name             string
+		move             func(t *testing.T, root, work string)
+		x, landed        string // labels of claude/x and claude/landed afterwards
+		xCounts, lCounts bool
+	}{
+		{"nothing moved, short for full", func(*testing.T, string, string) {}, ancestor, ancestor, true, true},
+		{"the worktree moved", func(t *testing.T, _, work string) {
+			runGit(t, work, "commit", "-q", "--allow-empty", "-m", "new work")
+		}, "no PR", ancestor, false, true},
+		{"main moved elsewhere, then checked out at a commit already seen", func(t *testing.T, root, _ string) {
+			runGit(t, root, "switch", "-q", "-c", "topic", "main")
+			st, err := Refresh(context.Background(), root, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, root, "reset", "-q", "--hard", "claude/x~1")
+			ReconcilePickup(root, st, "claude", "")
+			if _, err := Update(root, func(st *State) error { // counted while main still held claude/x
+				for i := range st.Git.Worktrees {
+					st.Git.Worktrees[i].BehindCount = 1
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			runGit(t, root, "switch", "-q", "-C", "main")
+		}, "no PR", "no PR", false, false},
+		{"main moved", func(t *testing.T, root, _ string) {
+			runGit(t, root, "commit", "-q", "--allow-empty", "-m", "main moves")
+		}, "no PR", "no PR", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := startGiteaPair(t, "", "old", "", "new")
+			root, work, _ := finishedCheckouts(t, p)
+			runGit(t, root, "merge", "-q", "--ff-only", "claude/x")
+			runGit(t, root, "worktree", "add", "-q", "-b", "claude/landed", filepath.Join(root, ".worktrees", "claude-landed"))
+			runGit(t, root, "commit", "-q", "--allow-empty", "-m", "main moves on")
+			if _, err := Refresh(context.Background(), root, false); err != nil {
+				t.Fatal(err)
+			}
+			// The same commits, spelled in full.
+			st, err := Update(root, func(st *State) error {
+				for i := range st.Git.Worktrees {
+					wt := &st.Git.Worktrees[i]
+					wt.Head = runGit(t, wt.Path, "rev-parse", "HEAD")
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.move(t, root, work)
+			ReconcilePickup(root, st, "claude", "")
+			saved, err := Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for where, got := range map[string]*State{"returned": st, "saved": saved} {
+				got.ReconcileWorktrees()
+				for branch, want := range map[string]struct {
+					label  string
+					counts bool
+				}{"claude/x": {tc.x, tc.xCounts}, "claude/landed": {tc.landed, tc.lCounts}} {
+					wt := snapshotWorktree(t, got.Git, branch)
+					if label := got.WorktreePRStatus(wt); label != want.label || (wt.BehindCount > 0) != want.counts {
+						t.Errorf("%s state: %s reads %q with behind=%d, want %q, counts kept %v", where, branch, label, wt.BehindCount, want.label, want.counts)
+					}
+				}
+			}
 		})
 	}
 }
