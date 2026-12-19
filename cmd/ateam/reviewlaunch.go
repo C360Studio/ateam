@@ -9,10 +9,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -157,8 +159,49 @@ func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, e
 	if err != nil || cfg.Provider != string(state.ForgeGitea) {
 		return cfg, err
 	}
+	if err := giteaConflict(root, cfg.BaseURL); err != nil {
+		return review.ForgeConfig{}, err
+	}
 	cfg.Token, err = gatecmd.Token(ctx, state.ForgeConfig{Provider: state.ForgeGitea})
 	return cfg, err
+}
+
+// giteaConflict refuses a read that resolved to Gitea at base while an explicit choice says GitHub, so a token never
+// goes to a forge the user did not choose (PR #822 review): detection takes a host named "gitea" over
+// ATEAM_FORGE=github, takes a github.com origin as Gitea's address under ATEAM_FORGE=gitea, and reads no forge list.
+// The errors leave the host out, as the merge check's output does.
+func giteaConflict(root, base string) error {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ATEAM_FORGE")), "github") {
+		return errors.New("forge conflict: ATEAM_FORGE is github, but GITEA_URL or origin resolves to Gitea; nothing was read; unset ATEAM_FORGE to review on Gitea, or point origin at GitHub")
+	}
+	if u, err := url.Parse(base); err == nil {
+		if host := strings.ToLower(u.Hostname()); host == "github.com" || strings.HasSuffix(host, ".github.com") {
+			return errors.New("forge conflict: Gitea is selected, but its address is github.com; nothing was read; set GITEA_URL to the Gitea server, or unset ATEAM_FORGE and GITEA_URL to review on GitHub")
+		}
+	}
+	settings, _, err := state.LoadSettings(root)
+	if err != nil {
+		return err
+	}
+	forges, source := settings.Forges, state.SettingsPath
+	if len(forges) == 0 {
+		// A list saved from the board counts only while no committed list replaces it.
+		st, err := state.Load(root)
+		if err != nil {
+			return err
+		}
+		source = "the forge list saved in .ateam/state.json"
+		switch {
+		case st.ForgesFromSettings && st.BoardForges != nil:
+			forges = st.BoardForges.Forges
+		case st.ForgesConfigured && !st.ForgesFromSettings:
+			forges = st.Forges
+		}
+	}
+	if len(forges) > 0 && !slices.ContainsFunc(forges, func(f state.ForgeConfig) bool { return f.Provider == state.ForgeGitea }) {
+		return fmt.Errorf("forge conflict: %s names only GitHub, but GITEA_URL or origin resolves to Gitea; nothing was read; add the Gitea repository there, or point origin at GitHub", source)
+	}
+	return nil
 }
 
 // codexHookTrust asks codex whether it trusts a checkout's hooks (#552); tests substitute it.

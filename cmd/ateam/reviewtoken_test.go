@@ -166,3 +166,116 @@ func TestReviewRequestGitHubConfigHoldsNoToken(t *testing.T) {
 		t.Fatalf("provider %q, token set %v, err %v; want github and no token", cfg.Provider, cfg.Token != "", err)
 	}
 }
+
+// hostLog stands in for the network: it answers every host as a Gitea holding pull request 12 and keeps each request's
+// host and Authorization, so a request to a host no test server can own, such as github.com, is seen too.
+type hostLog struct{ seen []string }
+
+func (l *hostLog) RoundTrip(r *http.Request) (*http.Response, error) {
+	l.seen = append(l.seen, r.URL.Host+" "+r.Header.Get("Authorization"))
+	w := httptest.NewRecorder()
+	giteaPull(w, r)
+	return w.Result(), nil
+}
+
+// A request whose explicit forge choice and resolved forge disagree contacts no server and launches nothing; one
+// where they agree still reads with the token. The wrong behavior this catches is a role token sent to a Gitea host
+// under an explicit GitHub choice, whichever way it was made, or to github.com under an explicit Gitea one (PR #822
+// review).
+// spec: openspec/specs/harness/spec.md#Requirement: Forge token roles
+// spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
+func TestReviewRequestForgeConflict(t *testing.T) {
+	const (
+		giteaOrigin  = "https://gitea.example.test/o/a.git"
+		plainOrigin  = "https://git.example.test/o/a.git"
+		githubOrigin = "https://github.com/o/a.git"
+		server       = "https://forge.example.test"
+		onGitHub     = `{"provider":"github","owner":"o","repo":"a"}`
+		onGitea      = `{"provider":"gitea","base_url":"https://other.example.test","owner":"o","repo":"b"}`
+		conflict     = "forge conflict: "
+	)
+	settings := func(forges string) string { return `{"version":1,"forges":[` + forges + `]}` }
+	for _, tc := range []struct {
+		name, origin, forge, giteaURL string
+		settings, saved               string // .agents/ateam.json and .ateam/state.json
+		host                          string // the one host read, or "" when the request must be refused
+		says                          string
+	}{
+		// ATEAM_FORGE against what GITEA_URL and origin resolve to.
+		{name: "github over a gitea host and GITEA_URL", origin: giteaOrigin, forge: "github", giteaURL: server, says: conflict + "ATEAM_FORGE is github"},
+		{name: "github over a gitea host", origin: giteaOrigin, forge: "github", says: conflict + "ATEAM_FORGE is github"},
+		{name: "github in other case and spaces", origin: giteaOrigin, forge: " GitHub ", says: conflict + "ATEAM_FORGE is github"},
+		{name: "gitea over a github.com origin", origin: githubOrigin, forge: "gitea", says: conflict + "Gitea is selected"},
+		{name: "gitea over an ssh.github.com origin", origin: "ssh://git@ssh.github.com:443/o/a.git", forge: "gitea", says: conflict + "Gitea is selected"},
+		{name: "GITEA_URL naming github.com", origin: githubOrigin, giteaURL: "https://GitHub.com", says: conflict + "Gitea is selected"},
+		{name: "unknown ATEAM_FORGE", origin: giteaOrigin, forge: "gitlab", says: "neither github nor gitea"},
+		{name: "gitea and a gitea host", origin: giteaOrigin, forge: "gitea", host: "gitea.example.test"},
+		{name: "gitea and a plain host", origin: plainOrigin, forge: "gitea", host: "git.example.test"},
+		{name: "gitea and GITEA_URL over a github.com origin", origin: githubOrigin, forge: "gitea", giteaURL: server, host: "forge.example.test"},
+		{name: "GITEA_URL alone over a github.com origin", origin: githubOrigin, giteaURL: server, host: "forge.example.test"},
+		{name: "nothing explicit, a gitea host", origin: giteaOrigin, host: "gitea.example.test"},
+		{name: "nothing explicit, a plain host", origin: plainOrigin, host: "git.example.test"},
+		// The committed list, which a saved one never overrides.
+		{name: "settings name only github", origin: giteaOrigin, settings: settings(onGitHub), says: conflict + ".agents/ateam.json names only GitHub"},
+		{name: "settings name only github, ATEAM_FORGE gitea", origin: giteaOrigin, forge: "gitea", settings: settings(onGitHub), says: conflict + ".agents/ateam.json names only GitHub"},
+		{name: "settings name only github, saved gitea", origin: giteaOrigin, settings: settings(onGitHub), saved: `{"forges_configured":true,"forges":[` + onGitea + `]}`, says: conflict + ".agents/ateam.json names only GitHub"},
+		{name: "settings do not parse", origin: giteaOrigin, settings: "{", says: ".agents/ateam.json"},
+		{name: "settings name gitea at another address", origin: giteaOrigin, settings: settings(onGitea), host: "gitea.example.test"},
+		{name: "settings name both", origin: giteaOrigin, settings: settings(onGitHub + "," + onGitea), host: "gitea.example.test"},
+		{name: "settings name gitea, saved only github", origin: giteaOrigin, settings: settings(onGitea), saved: `{"forges_configured":true,"forges":[` + onGitHub + `]}`, host: "gitea.example.test"},
+		{name: "settings without a list", origin: giteaOrigin, settings: `{"version":1}`, host: "gitea.example.test"},
+		// The list saved from the board.
+		{name: "saved list names only github", origin: giteaOrigin, saved: `{"forges_configured":true,"forges":[` + onGitHub + `]}`, says: conflict + "the forge list saved in .ateam/state.json names only GitHub"},
+		{name: "saved github list under a removed committed one", origin: giteaOrigin, saved: `{"forges_configured":true,"forges_from_settings":true,"forges":[` + onGitea + `],"board_forges":{"forges":[` + onGitHub + `]}}`, says: conflict + "the forge list saved"},
+		{name: "saved state cannot be opened", origin: giteaOrigin, saved: "a directory", says: "read state cache"},
+		{name: "saved list names gitea", origin: giteaOrigin, saved: `{"forges_configured":true,"forges":[` + onGitHub + "," + onGitea + `]}`, host: "gitea.example.test"},
+		{name: "a copy of a removed committed list", origin: giteaOrigin, saved: `{"forges_configured":true,"forges_from_settings":true,"forges":[` + onGitHub + `]}`, host: "gitea.example.test"},
+		{name: "detected github, not chosen", origin: giteaOrigin, saved: `{"forges":[` + onGitHub + `]}`, host: "gitea.example.test"},
+	} {
+		for _, args := range [][]string{{"12"}, {"--implementer", "claude:opus:high", "12"}} {
+			t.Run(fmt.Sprintf("%s/%d args", tc.name, len(args)), func(t *testing.T) {
+				for _, k := range forgeEnv {
+					t.Setenv(k, "")
+				}
+				t.Setenv("ATEAM_FORGE", tc.forge)
+				t.Setenv("GITEA_URL", tc.giteaURL)
+				t.Setenv("ATEAM_TOKEN_READ", "sekret-read")
+				net := &hostLog{}
+				prev := http.DefaultTransport
+				http.DefaultTransport = net
+				defer func() { http.DefaultTransport = prev }()
+				root := t.TempDir()
+				gitRun(t, root, "init", "-q")
+				gitRun(t, root, "remote", "add", "origin", tc.origin)
+				writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+				writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ncommand = [\"hostctl\", \"{sha}\"]\n")
+				if tc.settings != "" {
+					writeLaunchFile(t, root, ".agents/ateam.json", tc.settings)
+				}
+				if tc.saved == "a directory" {
+					writeLaunchFile(t, root, ".ateam/state.json/file", "")
+				} else if tc.saved != "" {
+					writeLaunchFile(t, root, ".ateam/state.json", tc.saved)
+				}
+				var out bytes.Buffer
+				var rec recorder
+				code, stderr := captureStderr(t, func() int {
+					return reviewRequest(context.Background(), root, args, envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, rec.run)
+				})
+				wantCode, wantCalls, wantSeen := 2, 0, []string(nil)
+				if tc.host != "" {
+					wantCode, wantCalls, wantSeen = 0, 1, []string{tc.host + " token sekret-read"}
+				}
+				if !slices.Equal(net.seen, wantSeen) {
+					t.Fatalf("requests %q, want %q", net.seen, wantSeen)
+				}
+				if code != wantCode || len(rec.calls) != wantCalls || (out.Len() > 0) != (wantCalls > 0) || !strings.Contains(stderr, tc.says) {
+					t.Fatalf("exit %d, %d launches, out %q, stderr %q; want exit %d, %d launches, naming %q", code, len(rec.calls), out.String(), stderr, wantCode, wantCalls, tc.says)
+				}
+				if strings.Contains(stderr, "example.test") || strings.Contains(stderr, "sekret") {
+					t.Fatalf("stderr shows a host or token: %s", stderr)
+				}
+			})
+		}
+	}
+}
