@@ -56,20 +56,7 @@
 #### Scenario: Cards of a repository no longer configured are forgotten
 
 - **WHEN** the repository a provider's cache was read from is no longer the one configured for that provider, because the committed settings, the board's forge settings or the git origin changed or the provider was removed, and `ateam` next refreshes its state or records a forge read
-- **THEN** that provider's cached cards, milestone counts and sync time SHALL be dropped before any of them is read, whether or not a sync of the new repository then succeeds, while local cards and the other provider's cards stay
+- **THEN** that provider's cached cards, milestone counts and sync time SHALL be dropped in that step, whether or not a sync of the new repository then succeeds, while local cards and the other provider's cards stay
 - **AND** `ateam state prune` SHALL remove no worktree, branch or review checkout because of a pull request of the previous repository, and SHALL list each with its keep reason
-- **AND** pickup, handoff staleness, commit statuses, review requests and the board SHALL not use the previous repository's cards
+- **AND** after that step pickup, its `Review requests:` block included, handoff staleness, commit statuses and the board SHALL not use the previous repository's cards
 - **AND** a linked worktree's own cache read from another repository SHALL supply no card
-
-#### Scenario: A review request uses only its own repository's cached pull request
-
-- **WHEN** `ateam review request <n>` runs while the cache holds a pull request `<n>`
-- **THEN** the command SHALL identify the repository the pull request is read from: on GitHub the one `gh` names for pull request `<n>`, on Gitea the one the request resolves to
-- **AND** a card read from another repository than that one, or than the one configured, SHALL neither stop the round nor supply the cached review record, also when the local state scan fails
-- **AND** a card of that repository SHALL still enforce the stop after the third rejecting review, also when origin is a fork or absent and another remote names the configured repository
-- **AND** on Gitea, when only the address differs and the owner and repository are the same, the card SHALL enforce that stop with a message naming both addresses, and SHALL supply no review record
-
-#### Scenario: A review request that cannot check its cached pull request launches nothing
-
-- **WHEN** `ateam review request <n>` runs and the state cache cannot be read, or the cache holds a pull request `<n>` and the read that names its repository fails or names none, or the committed settings cannot be read
-- **THEN** the command SHALL name the error, exit 2 and launch nothing
