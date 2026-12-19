@@ -998,9 +998,32 @@ func TestFormatMilestones(t *testing.T) {
 		{"open", map[ForgeProvider]*MilestoneSnapshot{ForgeGitHub: {Items: []MilestoneCount{{Title: "B é"}, {Title: "A", OpenIssues: 3, ClosedIssues: 1}}}},
 			"milestones:\n  A    █████░░░░░░░░░░░░░░░  1 of 4 closed\n  B é  ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n"},
 	} {
-		st := &State{Forge: gh, ForgeMilestones: tc.snap}
+		st := &State{Forge: gh, ForgeMilestones: tc.snap, BoardSyncedAt: time.Now()}
 		if got := st.FormatMilestones(); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// Every field of the two reports that a forge fills, with the three controls a title can carry.
+//
+// spec: harness / Milestone progress beside the next issue
+func TestNextReportEscapesForgeText(t *testing.T) {
+	const raw, esc = "a\n\r\x1b\u2028é", `a\n\r\x1b\u2028é`
+	res := NextResult{Milestone: raw, Number: 1, Title: raw, Skipped: []NextSkip{{Number: 2, Reason: raw}}, NoOrder: []string{raw}}
+	if got, want := res.Format(), "milestone: "+esc+"\nnext: #1 "+esc+"\nskipped: #2 "+esc+"\nno order: "+esc+"\n"; got != want {
+		t.Errorf("Format = %q, want %q", got, want)
+	}
+	if got, want := (NextResult{None: raw}).Format(), "next: none ("+esc+")\n"; got != want {
+		t.Errorf("Format = %q, want %q", got, want)
+	}
+	st := &State{Forge: ForgeConfig{Provider: ForgeGitHub}, BoardSyncedAt: time.Now()}
+	st.SetForgeMilestones(ForgeGitHub, []MilestoneCount{{Title: "A\nB"}, {Title: "longer"}}, nil)
+	if got, want := st.FormatMilestones(), "milestones:\n  A\\nB    ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n  longer  ░░░░░░░░░░░░░░░░░░░░  0 of 0 closed\n"; got != want {
+		t.Errorf("titles = %q, want %q", got, want)
+	}
+	st.ForgeMilestones[ForgeGitHub] = &MilestoneSnapshot{Unavailable: raw}
+	if got, want := st.FormatMilestones(), "milestones: unavailable ("+esc+")\n"; got != want {
+		t.Errorf("reason = %q, want %q", got, want)
 	}
 }

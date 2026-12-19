@@ -38,6 +38,10 @@ func TestFormatUsage(t *testing.T) {
 		{"a real zero", used(0), "weekly  " + none + "    0% used  resets Dec 21 14:05"},
 		{"under half a cell", used(2.4), "weekly  " + none + "    2% used  resets Dec 21 14:05"},
 		{"half a cell", used(2.5), "weekly  █░░░░░░░░░░░░░░░░░░░    3% used  resets Dec 21 14:05"},
+		{"a tie as used", used(7.5), "weekly  ██░░░░░░░░░░░░░░░░░░    8% used  resets Dec 21 14:05"},
+		{"the same tie as left", usage.Window{Window: "weekly", RemainingFraction: ptr(0.925), ResetsAt: later},
+			"weekly  ██░░░░░░░░░░░░░░░░░░    8% used  resets Dec 21 14:05"},
+		{"controls in the labels", usage.Window{Group: "Models\nOther é", Window: "a\r\x1b[31m"}, `Models\nOther é a\r\x1b[31m  unknown (usage not reported)`},
 		{"at the limit", used(100), "weekly  " + full + "  100% used  resets Dec 21 14:05"},
 		{"over the limit", used(120), "weekly  " + full + "  120% used  resets Dec 21 14:05"},
 		{"nothing left", usage.Window{Window: "5h", RemainingFraction: ptr(0.0), ResetsAt: later}, "5-hour  " + full + "  100% used  resets Dec 21 14:05"},
@@ -59,13 +63,13 @@ func TestFormatUsage(t *testing.T) {
 	}
 
 	rep := usage.Report{Hosts: []usage.Host{
-		{Host: "claude", Status: usage.StatusUnknown, Reason: "no reading yet"},
+		{Host: "claude", Status: usage.StatusUnknown, Reason: "no\nreading\r\x1byet"},
 		{Host: "codex", Status: usage.StatusOK, Windows: []usage.Window{used(27)}},
-		{Host: "antigravity", Status: usage.StatusOK, Windows: []usage.Window{{Group: "Models", Window: "5h"}}},
+		{Host: "antigravity", Status: usage.StatusOK, Windows: []usage.Window{{Group: "A\nB", Window: "5h"}}},
 	}}
-	want := "Claude Code  unknown: no reading yet\n" +
-		"Codex        weekly         █████░░░░░░░░░░░░░░░   27% used  resets Dec 21 14:05\n" +
-		"Antigravity  Models 5-hour  unknown (usage not reported)\n"
+	want := `Claude Code  unknown: no\nreading\r\x1byet` + "\n" +
+		"Codex        weekly       █████░░░░░░░░░░░░░░░   27% used  resets Dec 21 14:05\n" +
+		`Antigravity  A\nB 5-hour  unknown (usage not reported)` + "\n"
 	if got := formatUsage(rep, now); got != want {
 		t.Errorf("columns:\n%s\nwant:\n%s", got, want)
 	}

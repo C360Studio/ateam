@@ -12,6 +12,9 @@
 - [x] 2.4 D6: milestone lines on CLI and MCP `next` (premise `internal/state/queuecheck.go:35` holds the counts; `cmd/ateam/main.go:609` and `internal/mcpserver/server.go:502` print `Format()`). Accept: literal expected text for open, empty, missing and failed reads on both paths; a mutant reading a missing snapshot as no milestones is a `detection`.
 - [x] 2.5 Docs: README command table, `docs/daily-use.md`, `docs/adoption.md` (status line section names the command), `docs/mcp.md`, top-level and `state` help.
 - [x] 2.6 `task verify` and `ateam doctor --check` green; real `ateam usage` output, mutation evidence and the generated-checks decision recorded here.
+- [x] 2.7 Review round 1, finding 1: `FormatMilestones` trusts the snapshot only when the active forge target is the one last synced. Accept: CLI and MCP tests with literal output and exit or error status for none open, never read, failed read, a failed sync of the same repository, and of another one.
+- [x] 2.8 Review round 1, finding 2: control characters in forge and service text are escaped in every text field of `ateam usage` and of `next`, before widths are measured; `--json` is unchanged.
+- [x] 2.9 Review round 1, non-blocking: 7.5% used rounds the same from a used percent and from a remaining fraction.
 
 ### Evidence
 
@@ -23,6 +26,8 @@
 - Mutants, all `detection` (`ateam mutate`): print the remaining share; skip the passed-reset check, or pass at the instant; drop the reason of a figureless window, a missing reset and an unknown host; draw a bar for a figureless or a disabled window; ignore the disabled mark; accept an extra argument; round the bar down; read a missing snapshot, or a failed read, as no milestones; drop the lines from the CLI, and from MCP.
 - Generated checks: not used. Each line is the first matching case of a fixed list over one window, with no grammar, round-trip law or history; the tests name every case and the boundary between each pair.
 - 2.6: every `task verify` step, run as parallel groups rather than through the one target, `task ui:e2e` (24 journeys) and `ateam doctor --check` pass. Real `ateam usage` and `ateam state next` output from the built binary is in the PR #812 description; `ateam usage` took 2.0 s.
+- 2.7: `TestStateNextMilestoneReads` (CLI) and `TestMCPNextMilestoneReads` (MCP). 2.8: `TestNextReportEscapesForgeText`, `TestFormatUsage` and the same two caller tests for the sync warning. 2.9: two tie rows in `TestFormatUsage`.
+- Round 1 mutants, all `detection`: no target check (CLI, then MCP); a raw milestone title, unavailable reason, window label, host reason, and MCP sync warning; the subtraction left unrounded.
 
 ## 3. Close
 

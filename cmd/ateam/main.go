@@ -611,7 +611,7 @@ func runStateNext(repoRoot string, args []string) int {
 	res := st.ComputeNextIn(*milestone)
 	fmt.Print(res.Format() + st.FormatMilestones())
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
-		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", state.Printable(msg))
 	}
 	if res.Failed() {
 		return 1
@@ -630,7 +630,7 @@ func runStateQueueCheck(repoRoot string) int {
 	res := st.ComputeQueue()
 	fmt.Print(res.Format())
 	if msg := strings.TrimSpace(st.BoardSyncError); msg != "" {
-		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "WARNING: forge sync failed, computed from the cache: %s\n", state.Printable(msg))
 	}
 	if res.Unavailable == state.NextNotSynced {
 		return 1

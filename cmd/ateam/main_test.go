@@ -702,3 +702,80 @@ func TestRunStateDebtWarnsOnMissingTrigger(t *testing.T) {
 		t.Fatalf("stderr = %q, want only the line-6 warning %q", stderr, want)
 	}
 }
+
+// The milestone lines for each state of the milestones read, as the CLI prints them.
+//
+// spec: harness / Milestone progress beside the next issue
+func TestStateNextMilestoneReads(t *testing.T) {
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const (
+		named   = "milestone: A\nnext: #4 issue 4\n"
+		warning = "WARNING: forge sync failed, computed from the cache: "
+		counts  = "milestones:\n  A  ██████████░░░░░░░░░░  1 of 2 closed\n"
+	)
+	open := &state.MilestoneSnapshot{Items: []state.MilestoneCount{{Title: "A", OpenIssues: 1, ClosedIssues: 1}}}
+	for _, tc := range []struct {
+		name     string
+		snap     *state.MilestoneSnapshot
+		settings string        // .agents/ateam.json
+		age      time.Duration // of the last sync; over 30 s starts one, which the gh stub fails
+		syncErr  string
+		want     string
+		failed   bool
+		warning  string
+	}{
+		{name: "none open", snap: &state.MilestoneSnapshot{Items: []state.MilestoneCount{}}, want: named + "milestones: none open\n"},
+		{name: "never read", want: named + "milestones: unavailable (not read)\n"},
+		{name: "failed read", snap: &state.MilestoneSnapshot{Unavailable: "gh api milestones: exit status 1"},
+			want: named + "milestones: unavailable (gh api milestones: exit status 1)\n"},
+		{name: "same repository, sync fails", snap: open, age: time.Hour, want: named + counts, warning: warning},
+		{name: "another repository, sync fails", snap: open, age: time.Hour,
+			settings: `{"version":1,"forges":[{"provider":"github","owner":"o","repo":"new"}]}`,
+			want:     "next: none (not synced)\nmilestones: unavailable (not read)\n", failed: true, warning: warning},
+		{name: "controls in the sync error", snap: open, syncErr: "a\nb\x1b", want: named + counts, warning: warning + `a\nb\x1b` + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			old := state.ForgeConfig{Provider: state.ForgeGitHub, BaseURL: "https://api.github.com", Owner: "o", Repo: "r"}
+			synced := time.Now().Add(-tc.age)
+			st := &state.State{
+				Mode:             state.ModeOn,
+				Forge:            old,
+				Forges:           []state.ForgeConfig{old},
+				ForgesConfigured: true,
+				ForgeSyncedAt:    map[state.ForgeProvider]time.Time{state.ForgeGitHub: synced},
+				ForgeSyncTarget:  map[state.ForgeProvider]string{state.ForgeGitHub: "github|https://api.github.com|o|r"},
+				BoardSyncedAt:    synced,
+				BoardSyncError:   tc.syncErr,
+				Cards: []state.BoardCard{
+					{ID: "GH-4", Number: 4, Type: "issue", Forge: "github", Column: "todo", Title: "issue 4", Milestone: "A", MilestoneDescription: "Order: #4"},
+				},
+			}
+			if tc.snap != nil {
+				st.ForgeMilestones = map[state.ForgeProvider]*state.MilestoneSnapshot{state.ForgeGitHub: tc.snap}
+			}
+			if err := state.Save(root, st); err != nil {
+				t.Fatal(err)
+			}
+			if tc.settings != "" {
+				if err := os.MkdirAll(filepath.Join(root, ".agents"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, ".agents", "ateam.json"), []byte(tc.settings), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, stdout, stderr := captureBoth(t, func() int { return runState(root, []string{"next"}) })
+			if stdout != tc.want || (code != 0) != tc.failed {
+				t.Errorf("next = %d, %q; want failed %v, %q", code, stdout, tc.failed, tc.want)
+			}
+			if !strings.HasPrefix(stderr, tc.warning) || (tc.warning == "") != (stderr == "") || strings.Count(stderr, "\n") > 1 {
+				t.Errorf("stderr = %q, want one line starting %q", stderr, tc.warning)
+			}
+		})
+	}
+}

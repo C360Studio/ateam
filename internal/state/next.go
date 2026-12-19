@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -475,23 +476,42 @@ func Bar(share float64) string {
 	return strings.Repeat("█", n) + strings.Repeat("░", barCells-n)
 }
 
+// Printable escapes control characters and line separators as a Go string does (a newline reads \n), so forge or
+// service text can neither split an output line nor reach the terminal as an escape sequence. Other text is unchanged.
+func Printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // FormatMilestones renders each open milestone's progress from the active forge's last milestones read. A read that
-// never happened or failed says so, never a zero count (#806).
+// never happened, failed, or was of another repository (the forge target changed since) says so, never a zero count
+// or that repository's counts (#806).
 func (st *State) FormatMilestones() string {
 	snap := st.ForgeMilestones[st.Forge.Provider]
+	if st.SyncedAtFor(st.Forge).IsZero() {
+		snap = nil
+	}
 	switch {
 	case snap == nil:
 		return "milestones: unavailable (not read)\n"
 	case snap.Unavailable != "":
-		return "milestones: unavailable (" + snap.Unavailable + ")\n"
+		return "milestones: unavailable (" + Printable(snap.Unavailable) + ")\n"
 	case len(snap.Items) == 0:
 		return "milestones: none open\n"
 	}
 	items := slices.Clone(snap.Items)
 	sort.Slice(items, func(i, j int) bool { return items[i].Title < items[j].Title })
 	width := 0
-	for _, m := range items {
-		width = max(width, utf8.RuneCountInString(m.Title))
+	for i := range items {
+		items[i].Title = Printable(items[i].Title)
+		width = max(width, utf8.RuneCountInString(items[i].Title))
 	}
 	var b strings.Builder
 	b.WriteString("milestones:\n")
@@ -509,15 +529,15 @@ func (st *State) FormatMilestones() string {
 func (r NextResult) Format() string {
 	var b strings.Builder
 	if r.Milestone != "" {
-		fmt.Fprintf(&b, "milestone: %s\n", r.Milestone)
+		fmt.Fprintf(&b, "milestone: %s\n", Printable(r.Milestone))
 	}
 	if r.Number != 0 {
-		fmt.Fprintf(&b, "next: #%d %s\n", r.Number, r.Title)
+		fmt.Fprintf(&b, "next: #%d %s\n", r.Number, Printable(r.Title))
 	} else {
-		fmt.Fprintf(&b, "next: none (%s)\n", r.None)
+		fmt.Fprintf(&b, "next: none (%s)\n", Printable(r.None))
 	}
 	for _, s := range r.Skipped {
-		fmt.Fprintf(&b, "skipped: #%d %s\n", s.Number, s.Reason)
+		fmt.Fprintf(&b, "skipped: #%d %s\n", s.Number, Printable(s.Reason))
 	}
 	if len(r.Unplaced) > 0 {
 		parts := make([]string, len(r.Unplaced))
@@ -527,7 +547,7 @@ func (r NextResult) Format() string {
 		fmt.Fprintf(&b, "unplaced: %s\n", strings.Join(parts, " "))
 	}
 	for _, m := range r.NoOrder {
-		fmt.Fprintf(&b, "no order: %s\n", m)
+		fmt.Fprintf(&b, "no order: %s\n", Printable(m))
 	}
 	return b.String()
 }

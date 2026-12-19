@@ -59,7 +59,7 @@ func formatUsage(rep usage.Report, now time.Time) string {
 		}
 		hostWidth = max(hostWidth, utf8.RuneCountInString(name))
 		if h.Status != usage.StatusOK {
-			rows = append(rows, [3]string{name, "", "unknown: " + h.Reason})
+			rows = append(rows, [3]string{name, "", "unknown: " + state.Printable(h.Reason)})
 			continue
 		}
 		for _, w := range h.Windows {
@@ -100,7 +100,7 @@ func windowLabel(w usage.Window) string {
 	case "seven_day":
 		label = "weekly"
 	}
-	return strings.TrimSpace(w.Group + " " + label)
+	return state.Printable(strings.TrimSpace(w.Group + " " + label))
 }
 
 // windowReading is a window's bar, percent used and reset time, or unknown with the reason (design D9). Every host
@@ -113,7 +113,9 @@ func windowReading(w usage.Window, now time.Time) string {
 	case w.UsedPercent != nil:
 		used = *w.UsedPercent
 	case w.RemainingFraction != nil:
-		used = (1 - *w.RemainingFraction) * 100
+		// Nine decimals drop the float noise of the subtraction, so a tie such as 7.5% rounds as a host's own used
+		// percent does.
+		used = math.Round((1-*w.RemainingFraction)*1e9) / 1e7
 	default:
 		return "unknown (usage not reported)"
 	}
