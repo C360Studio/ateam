@@ -12,6 +12,11 @@
 - [x] 2.2 `task verify` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
   Evidence at 5ad0890 (claude, opus, medium): `task verify` exit 0 through the clean-tree check; `go run ./cmd/ateam doctor --check` exit 0, no violations (warnings only). The generated-checks decision is under 2.1.
 
-## 3. Close
+## 3. Review round 1 (comment 7870240510, REQUEST CHANGES)
 
-- [ ] 3.1 After the approving review record, archive this change in a document-only commit.
+- [x] 3.1 Refuse an explicit null in the two optional bucket fields (premise: `*string` and `bool` in `internal/usage/antigravity.go` decoded a supplied null `reset_time` or `disabled` as an omitted key). Accept: both cases the reviewer gave are rejected by `TestParseAntigravityRejectsMalformed` and read `unknown` with the field named and no window in `TestReadAntigravityRunsAgy`; the string-flag case carries a valid reset.
+  Done: both fields stay raw and `decodeSupplied` refuses null. Also covered: a null reset on an active bucket, a numeric reset, and a null fraction or window on a disabled bucket. Mutants (`ateam mutate`, overlay), all `detection`: null `disabled` and null `reset_time` each read as omitted, in both tests; a wrong-typed `disabled` ignored; and the eight of 2.1 again on the changed code.
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record, archive this change in a document-only commit.

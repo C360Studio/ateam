@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os/exec"
@@ -43,12 +44,22 @@ type agyOutput struct {
 				Buckets []struct {
 					Window            *string  `json:"window"`
 					RemainingFraction *float64 `json:"remaining_fraction"`
-					ResetTime         *string  `json:"reset_time"`
-					Disabled          bool     `json:"disabled"`
+					// Optional fields stay raw, so decodeSupplied can tell a supplied null from an omitted key.
+					ResetTime json.RawMessage `json:"reset_time"`
+					Disabled  json.RawMessage `json:"disabled"`
 				} `json:"buckets"`
 			} `json:"groups"`
 		} `json:"data"`
 	} `json:"command"`
+}
+
+// decodeSupplied decodes an optional field agy sent into v and refuses null, which encoding/json would otherwise
+// leave looking like an omitted field.
+func decodeSupplied(raw json.RawMessage, v any) error {
+	if string(raw) == "null" {
+		return errors.New("is null")
+	}
+	return json.Unmarshal(raw, v)
 }
 
 // parseAntigravity returns one window per bucket, or an error when any required field is missing, of the wrong type
@@ -78,12 +89,22 @@ func parseAntigravity(out []byte) ([]Window, error) {
 			if f == nil || math.IsNaN(*f) || *f < 0 || *f > 1 {
 				return nil, fmt.Errorf("group %q bucket %d remaining_fraction missing or outside 0-1", *g.Name, bi)
 			}
-			if b.ResetTime == nil && !b.Disabled {
+			disabled := false
+			if b.Disabled != nil {
+				if err := decodeSupplied(b.Disabled, &disabled); err != nil {
+					return nil, fmt.Errorf("group %q bucket %d disabled: %w", *g.Name, bi, err)
+				}
+			}
+			if b.ResetTime == nil && !disabled {
 				return nil, fmt.Errorf("group %q bucket %d has no reset_time", *g.Name, bi)
 			}
 			w := Window{Group: *g.Name, Window: *b.Window, RemainingFraction: f}
 			if b.ResetTime != nil {
-				reset, err := time.Parse(time.RFC3339, *b.ResetTime)
+				var sent string
+				if err := decodeSupplied(b.ResetTime, &sent); err != nil {
+					return nil, fmt.Errorf("group %q bucket %d reset_time: %w", *g.Name, bi, err)
+				}
+				reset, err := time.Parse(time.RFC3339, sent)
 				if err != nil {
 					return nil, fmt.Errorf("group %q bucket %d reset_time: %w", *g.Name, bi, err)
 				}
@@ -95,7 +116,7 @@ func parseAntigravity(out []byte) ([]Window, error) {
 					w.ResetsAt = &reset
 				}
 			}
-			if b.Disabled {
+			if disabled {
 				// agy still sends remaining_fraction 1 here; shown, it would read as a full limit.
 				w = Window{Group: *g.Name, Window: *b.Window, Disabled: true}
 			}

@@ -111,7 +111,13 @@ func TestParseAntigravityRejectsMalformed(t *testing.T) {
 		"disabled, reset_time +24:00":  bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":"2026-12-08T22:36:29+24:00"}`),
 		"disabled, window missing":     bucket(`{"disabled":true,"remaining_fraction":1}`),
 		"disabled false, no reset":     bucket(`{"window":"5h","disabled":false,"remaining_fraction":1}`),
-		"disabled as string":           bucket(`{"window":"5h","disabled":"true","remaining_fraction":1}`),
+		"disabled as string":           bucket(`{"window":"5h","disabled":"true","remaining_fraction":1,"reset_time":"2026-12-19T22:28:20Z"}`),
+		"disabled null":                bucket(`{"window":"5h","disabled":null,"remaining_fraction":1,"reset_time":"2026-12-19T22:28:20Z"}`),
+		"disabled, reset_time null":    bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":null}`),
+		"disabled, reset_time number":  bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":1797719300}`),
+		"disabled, fraction null":      bucket(`{"window":"5h","disabled":true,"remaining_fraction":null}`),
+		"disabled, window null":        bucket(`{"window":null,"disabled":true,"remaining_fraction":1}`),
+		"active, reset_time null":      bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":null}`),
 		"one bad among good":           bucket(`{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-13T11:08:50Z"},{"window":"5h","remaining_fraction":2,"reset_time":"2026-12-08T22:36:29Z"}`),
 	}
 	for name, in := range cases {
