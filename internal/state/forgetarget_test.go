@@ -22,6 +22,9 @@ type giteaPair struct {
 	old, new        ForgeConfig
 	onOldMilestones atomic.Pointer[func()]
 	newFails        atomic.Bool
+	// oldPulls are the old repository's pull requests; posted counts the statuses sent to the new one by context.
+	oldPulls []map[string]any
+	posted   map[string]int
 }
 
 func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *giteaPair {
@@ -29,7 +32,7 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 	for _, k := range []string{"ATEAM_FORGE", "GITEA_URL", "GITHUB_API_URL", "ATEAM_TOKEN_READ", "ATEAM_TOKEN_WRITE", "GITEA_TOKEN"} {
 		t.Setenv(k, "")
 	}
-	p := &giteaPair{}
+	p := &giteaPair{posted: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		title, rest := "", ""
 		// Compared with case: the server tells /Team from /team.
@@ -49,6 +52,22 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": title, "state": "open", "open_issues": 1, "closed_issues": 1}})
 		case rest == "issues" && first && r.URL.Query().Get("state") == "open":
 			_ = json.NewEncoder(w).Encode([]map[string]any{{"number": 7, "title": title + " issue", "state": "open"}})
+		case title == "Old" && rest == "pulls" && first:
+			out := []map[string]any{}
+			for _, pull := range p.oldPulls {
+				if pull["state"] == r.URL.Query().Get("state") {
+					out = append(out, pull)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case title == "New" && r.Method == http.MethodPost && strings.HasPrefix(rest, "statuses/"):
+			var status struct{ Context string }
+			_ = json.NewDecoder(r.Body).Decode(&status)
+			p.posted[status.Context]++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("{}"))
+		case strings.HasPrefix(rest, "commits/") && strings.HasSuffix(rest, "/status"):
+			_, _ = w.Write([]byte(`{"statuses":[]}`))
 		default:
 			_, _ = w.Write([]byte("[]"))
 		}

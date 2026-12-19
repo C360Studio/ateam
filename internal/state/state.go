@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2128,6 +2129,25 @@ func (st *State) branchReferenced(branch string) bool {
 	return false
 }
 
+// forgetOtherTargets drops the cards, milestones and sync time of every provider whose cache was read from a repository
+// that is no longer its configured one. A sync alone does not: MergeForgeCards keeps a merged PR card whose branch is
+// checked out, so prune removed a worktree because the previous repository had merged its PR number and head (#814).
+func (st *State) forgetOtherTargets() {
+	for p, recorded := range st.ForgeSyncTarget {
+		if recorded == forgeTargetKey(st.ResolveForge(p)) {
+			continue
+		}
+		st.Cards = slices.DeleteFunc(st.Cards, func(c BoardCard) bool { return cardForgeProvider(c) == p })
+		delete(st.ForgeSyncTarget, p)
+		delete(st.ForgeMilestones, p)
+		// A zero time and no missing key: without one SyncedAtFor can answer with BoardSyncedAt.
+		if st.ForgeSyncedAt == nil {
+			st.ForgeSyncedAt = map[ForgeProvider]time.Time{}
+		}
+		st.ForgeSyncedAt[p] = time.Time{}
+	}
+}
+
 // PublishForgeRead records one finished read of cfg's repository, cards and milestones together, under the target it
 // read. When that is no longer the provider's configured target, changed or removed while the read ran, it records
 // nothing and returns an error: the cards and counts would otherwise be stored as another repository's, and that
@@ -2138,6 +2158,8 @@ func (st *State) PublishForgeRead(cfg ForgeConfig, unconfigured bool, cards []Bo
 	if current != read && (current != "" || !unconfigured) {
 		return fmt.Errorf("the %s repository changed while %s/%s was being read, so that read was dropped; sync again", cfg.Provider, cfg.Owner, cfg.Repo)
 	}
+	// Before the new label, which would otherwise vouch for the cards the merge keeps.
+	st.forgetOtherTargets()
 	// Labelled before the merge, which reconciles worktrees by each forge's freshness.
 	if read != "" {
 		if st.ForgeSyncTarget == nil {
@@ -2392,6 +2414,8 @@ func (st *State) cachedWorktreeState(path string, minSync time.Time) *State {
 				ForgeSyncTarget: env.ForgeSyncTarget,
 				Cards:           env.Cards,
 			}
+			// An unlabelled cache is labelled from its own settings, so the caller can tell which repository it read.
+			wtState.preserveActiveForgeSync()
 		}
 	}
 	st.worktreeCacheMemo[path] = wtState
@@ -2425,7 +2449,8 @@ func (st *State) branchPRCardsForWorktree(wt Worktree) ([]BoardCard, func(ForgeP
 	newerProvider := map[ForgeProvider]time.Time{}
 	if wtState != nil {
 		for _, p := range []ForgeProvider{ForgeGitHub, ForgeGitea} {
-			wtSync := wtState.SyncedAtFor(wtState.forgeConfigForProvider(p))
+			// Against this checkout's target: the linked worktree may still be set to another repository (#814).
+			wtSync := wtState.SyncedAtFor(st.forgeConfigForProvider(p))
 			if !wtSync.IsZero() && wtSync.After(baseSyncedAt(p)) {
 				newerProvider[p] = wtSync
 			}
@@ -2831,6 +2856,7 @@ func refreshLocal(ctx context.Context, root string) (*State, error) {
 	return Update(root, func(st *State) error {
 		st.Git = gs
 		st.refreshForgeConfig(detectedForge, committedForges)
+		st.forgetOtherTargets()
 		st.Shortcuts = shortcuts
 		if holdErr == nil {
 			st.Holds = holds
