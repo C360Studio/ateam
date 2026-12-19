@@ -1,5 +1,6 @@
 # Proposal: usage-command-806
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, medium) sha256:c559f3997648
 
 ## Track
 
