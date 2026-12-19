@@ -12,7 +12,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **When a checkout is pointed at another repository, ateam forgets the issues and pull requests it cached from the previous one, at the next command that refreshes its state** (recommended). Everything that reads them is then right at once: clean-up, pickup, handoffs, review requests and the board. If the new repository cannot be read, they show nothing and "never synced" instead of the old repository's work. Pointing the checkout back means one fresh sync. Holds and decision summaries cached on those items go too, as do merged pull requests too old for a sync to list, so a worktree on one of those is kept rather than cleaned up. Alternative: keep the old items and have each of the nine readers skip them; nothing is lost on switching back, but it is more code, and a reader added later can forget to skip.
 - **A linked worktree's own cache counts only when it was read from the repository the main checkout is set to** (recommended). Today a worktree still set to the old repository can tell the main checkout that its branch is merged. Alternative: ignore linked worktrees' caches; simpler, but pickup would lose the fresher pull request labels it shows today.
 - **Removing a forge from the settings counts as a switch** (recommended), so moving the committed settings from GitHub to Gitea is covered. One side effect: cards from a one-off sync of a forge that is not in the settings last only until the next refresh; today they stay and are never updated. Alternative: keep cards of removed forges; then clean-up still removes worktrees on their word.
-- **A checkout with no committed forge list whose git origin moves from GitHub to Gitea, or back, keeps following both, as today** (recommended). ateam treats that as two forges in use and keeps reading the old one, so a merge there still counts. It affects only people who change host without a committed list; naming one forge in the committed settings ends it. Alternative: follow only the new origin; a small change, but it would also drop the second forge of anyone who uses two without listing them.
+- **A checkout with no committed forge list whose git origin moves from GitHub to Gitea, or back, keeps following both, as today** (settled: the owner chose this on 2026-12-19, [answer](https://github.com/C360Studio/ateam/pull/816#issuecomment-7872929066); follow-up #818). ateam treats that as two forges in use and keeps reading the old one, so a merge there still counts. It affects only people who change host without a committed list; naming one forge in the committed settings ends it. Alternative: follow only the new origin; a small change, but it would also drop the second forge of anyone who uses two without listing them.
 
 ## Why
 
@@ -38,7 +38,7 @@ A throwaway prototype of 1 and 2 was about 15 lines. With it all four cases keep
 
 ## Scope & Non-Goals
 
-- **Non-goals:** new keep reasons in prune, the board's code (#807), the usage text and coordinate skill (#808), the session-start hook, which shows the cache as last refreshed and removes nothing.
+- **Non-goals:** the origin that moves between GitHub and Gitea with no committed forge list (#818; run in scratch repositories, prune removes both worktrees there, with this change too), new keep reasons in prune, the board's code (#807), the usage text and coordinate skill (#808), the session-start hook, which shows the cache as last refreshed and removes nothing.
 
 ## Definition of Done
 
