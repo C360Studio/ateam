@@ -63,7 +63,13 @@
 
 #### Scenario: A review request uses only its own repository's cached pull request
 
-- **WHEN** `ateam review request <n>` runs while the cache holds a pull request `<n>` read from another repository than the one the request resolves to or the one configured, after an origin switch or with the settings and the origin naming different repositories
-- **THEN** that card SHALL neither stop the round nor supply the cached review record, also when the local state scan fails
-- **AND** a card read from the repository the request resolves to and the settings name SHALL still enforce the stop after the third rejecting review
-- **AND** when an error prevents checking a card that may apply, the command SHALL name the error, exit 2 and launch nothing
+- **WHEN** `ateam review request <n>` runs while the cache holds a pull request `<n>`
+- **THEN** the command SHALL identify the repository the pull request is read from: on GitHub the one `gh` names for pull request `<n>`, on Gitea the one the request resolves to
+- **AND** a card read from another repository than that one, or than the one configured, SHALL neither stop the round nor supply the cached review record, also when the local state scan fails
+- **AND** a card of that repository SHALL still enforce the stop after the third rejecting review, also when origin is a fork or absent and another remote names the configured repository
+- **AND** on Gitea, when only the address differs and the owner and repository are the same, the card SHALL enforce that stop with a message naming both addresses, and SHALL supply no review record
+
+#### Scenario: A review request that cannot check its cached pull request launches nothing
+
+- **WHEN** `ateam review request <n>` runs and the state cache cannot be read, or the cache holds a pull request `<n>` and the read that names its repository fails or names none, or the committed settings cannot be read
+- **THEN** the command SHALL name the error, exit 2 and launch nothing
