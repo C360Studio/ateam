@@ -1,0 +1,18 @@
+# Tasks: usage-command-806
+
+## 1. Approval
+
+- [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. Implementation
+
+- [ ] 2.1 Merge `main` once #809 (#804) and #810 (#805) have landed (premise: both modify *Subscription usage readings*, and design D8 writes this change's delta on their combined text). Accept: the delta differs from `main`'s Requirement only in the host list and the dropped `gemini` clause; any other difference is rebuilt from `main` and sent back for approval.
+- [ ] 2.2 D7: drop `gemini` from the report (premise `internal/usage/usage.go:92` `readAll`; `internal/web/usage_test.go` and `ui/e2e/usage.spec.ts` expect it). Accept: the report lists exactly claude, codex, antigravity, and a mutant restoring the entry is a `detection`.
+- [ ] 2.3 D1-D5: `ateam usage [--json]` (premise `cmd/ateam/main.go:68` has no `usage` case). Accept: table tests with literal expected lines for each spec scenario, the 0, half-cell, 100 and above-100 bar boundaries, and the instant a reset passes; `ateam usage --bogus` exits 2 and starts no `agy`; `--help` is in `TestHelpExitsZeroWithNoEffect` and `TestUsageNamesEveryCommand`; mutants that print the remaining share, skip the passed-reset check, or print a bar for a disabled or figureless window are `detection`.
+- [ ] 2.4 D6: milestone lines on CLI and MCP `next` (premise `internal/state/queuecheck.go:35` holds the counts; `cmd/ateam/main.go:609` and `internal/mcpserver/server.go:502` print `Format()`). Accept: literal expected text for open, empty, missing and failed reads on both paths; a mutant reading a missing snapshot as no milestones is a `detection`.
+- [ ] 2.5 Docs: README command table, `docs/daily-use.md`, `docs/adoption.md` (status line section names the command), `docs/mcp.md`, top-level and `state` help.
+- [ ] 2.6 `task verify` and `ateam doctor --check` green; real `ateam usage` output, mutation evidence and the generated-checks decision recorded here.
+
+## 3. Close
+
+- [ ] 3.1 After the approving review record, merge `main`, then archive this change in a document-only commit.
