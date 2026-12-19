@@ -2117,6 +2117,33 @@ func (st *State) branchReferenced(branch string) bool {
 	return false
 }
 
+// PublishForgeRead records one finished read of cfg's repository, cards and milestones together. When the
+// provider's configured target changed while the read ran, it records nothing and returns an error: the cards and
+// counts would otherwise be stored as the new repository's, and that repository would look freshly synced (#806).
+// A provider with no configured target has nothing to compare, so its read is recorded under the target it read.
+func (st *State) PublishForgeRead(cfg ForgeConfig, cards []BoardCard, milestones []MilestoneCount, milestonesErr error) error {
+	key := func(c ForgeConfig) string {
+		// The sync list fills GitHub's API address in, the cached config may leave it blank; both name one target.
+		if c.Provider == ForgeGitHub && c.BaseURL == "" {
+			c.BaseURL = "https://api.github.com"
+		}
+		return forgeTargetKey(c)
+	}
+	current, read := key(st.ResolveForge(cfg.Provider)), key(cfg)
+	if current != "" && current != read {
+		return fmt.Errorf("the %s repository changed while %s/%s was being read, so that read was dropped; sync again", cfg.Provider, cfg.Owner, cfg.Repo)
+	}
+	st.MergeForgeCards(cards, cfg.Provider)
+	if current == "" && read != "" {
+		if st.ForgeSyncTarget == nil {
+			st.ForgeSyncTarget = map[ForgeProvider]string{}
+		}
+		st.ForgeSyncTarget[cfg.Provider] = read
+	}
+	st.SetForgeMilestones(cfg.Provider, milestones, milestonesErr)
+	return nil
+}
+
 // MergeForgeCards reconciles newly fetched remote cards for provider into the board,
 // pruning legacy demo cards and stale remote cards belonging to provider while preserving
 // legitimate local dashboard cards, cards from the other forge, and local hold/decision fields.
@@ -2821,8 +2848,9 @@ func Refresh(ctx context.Context, root string, syncRemote bool) (*State, error) 
 		st.OpenSpecSpecs = specs
 		st.QueueMaxMilestoneIssues = settings.queueMaxMilestoneIssues()
 		if syncRemote {
-			st.MergeForgeCards(syncedCards, forgeCfg.Provider)
-			st.SetForgeMilestones(forgeCfg.Provider, milestones, milestonesErr)
+			if err := st.PublishForgeRead(forgeCfg, syncedCards, milestones, milestonesErr); err != nil {
+				return err
+			}
 		}
 		st.ReconcileWorktrees()
 		st.refreshHandoffStaleness(false, false)
@@ -2866,7 +2894,7 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 		return st, nil
 	}
 	type syncedForge struct {
-		provider      ForgeProvider
+		cfg           ForgeConfig
 		cards         []BoardCard
 		milestones    []MilestoneCount
 		milestonesErr error
@@ -2885,12 +2913,13 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 		}
 		milestones, milestonesErr := SyncForgeMilestones(sctx, root, cfg)
 		cancel()
-		syncedResults = append(syncedResults, syncedForge{provider: cfg.Provider, cards: cards, milestones: milestones, milestonesErr: milestonesErr})
+		syncedResults = append(syncedResults, syncedForge{cfg: cfg, cards: cards, milestones: milestones, milestonesErr: milestonesErr})
 	}
 	updated, err := Update(root, func(cur *State) error {
 		for _, res := range syncedResults {
-			cur.MergeForgeCards(res.cards, res.provider)
-			cur.SetForgeMilestones(res.provider, res.milestones, res.milestonesErr)
+			if err := cur.PublishForgeRead(res.cfg, res.cards, res.milestones, res.milestonesErr); err != nil {
+				syncErrors = append(syncErrors, err.Error())
+			}
 		}
 		cur.BoardSyncError = strings.Join(syncErrors, "; ")
 		return nil

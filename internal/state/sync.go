@@ -36,9 +36,7 @@ func Sync(ctx context.Context, root string, provider ForgeProvider) (SyncResult,
 	}
 	milestones, milestonesErr := SyncForgeMilestones(ctx, root, cfg)
 	if _, err := Update(root, func(cur *State) error {
-		cur.MergeForgeCards(cards, cfg.Provider)
-		cur.SetForgeMilestones(cfg.Provider, milestones, milestonesErr)
-		return nil
+		return cur.PublishForgeRead(cfg, cards, milestones, milestonesErr)
 	}); err != nil {
 		return SyncResult{}, err
 	}
