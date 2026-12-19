@@ -13,6 +13,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A linked worktree's own cache counts only when it was read from the repository the main checkout is set to** (recommended). Today a worktree still set to the old repository can tell the main checkout that its branch is merged. Alternative: ignore linked worktrees' caches; simpler, but pickup would lose the fresher pull request labels it shows today.
 - **Removing a forge from the settings counts as a switch** (recommended), so moving the committed settings from GitHub to Gitea is covered. One side effect: cards from a one-off sync of a forge that is not in the settings last only until the next refresh; today they stay and are never updated. Alternative: keep cards of removed forges; then clean-up still removes worktrees on their word.
 - **A checkout with no committed forge list whose git origin moves from GitHub to Gitea, or back, keeps following both, as today** (settled: the owner chose this on 2026-12-19, [answer](https://github.com/C360Studio/ateam/pull/816#issuecomment-7872929066); follow-up #818). ateam treats that as two forges in use and keeps reading the old one, so a merge there still counts. It affects only people who change host without a committed list; naming one forge in the committed settings ends it. Alternative: follow only the new origin; a small change, but it would also drop the second forge of anyone who uses two without listing them.
+- **`ateam review request` uses a cached pull request only when it comes from the repository the request is for, and stops with an error when it cannot tell** (recommended). Today a pull request with the same number in another repository can stop a round, or supply the wrong earlier review. New for the user: a state cache or settings file that cannot be read now stops a request it used to let through, so the three-round limit cannot be skipped that way. Alternative: carry on without the cached pull request; nothing new can stop a request, but a broken file then lifts the limit.
 
 ## Why
 
@@ -31,10 +32,10 @@ So the issue understates it: a successful sync does not clear the old cards, bec
 
 1. `internal/state/state.go`: one function drops a provider's cards, milestones and sync time when the recorded target is not the configured one, using the existing `forgeTargetKey`. The local refresh and `PublishForgeRead` call it.
 2. Same file: a linked worktree's cache is checked with `SyncedAtFor` against this checkout's target instead of its own.
-3. `cmd/ateam/reviewlaunch.go`: `ateam review request` refreshes the cache before reading a card from it.
-4. The spec delta adds one scenario and amends two. It also splits three long steps of the same Requirement, wording kept, because the check warns on them once they are copied.
+3. `cmd/ateam/reviewlaunch.go`, with the target check in `internal/state/state.go`: For review request, retain the repository resolved for the PR by `gatecmd.Forge`. Use the loaded card for the round stop and cached record only if it belongs to that target and the current configured target, using the existing state target identity. Ignore a known mismatch. If an error prevents checking a potentially applicable card, report the error and stop before launch so the three-round guard cannot be bypassed. Test same-number PRs after an origin switch with a local scan failure, with settings and origin disagreeing, and with a matching cache that still enforces the stop.
+4. The spec delta adds two scenarios and amends two. It also splits three long steps of the same Requirement, wording kept, because the check warns on them once they are copied.
 
-A throwaway prototype of 1 and 2 was about 15 lines. With it all four cases keep both worktrees, and the existing tests of `internal/state`, `hook`, `mcpserver`, `web` and `cmd/ateam` pass. With 3 added, the `cmd/ateam` review tests I reran pass.
+A throwaway prototype of 1 and 2 was about 15 lines. With it all four cases keep both worktrees, and the existing tests of `internal/state`, `hook`, `mcpserver`, `web` and `cmd/ateam` pass. For 3, a second prototype of the rule was run against the first version of this proposal (refresh, else the cached card): with a failing local scan, and with settings and origin disagreeing, the first version stopped the round on the other repository's pull request; the rule did not, and a matching cache still stopped it.
 
 ## Scope & Non-Goals
 
@@ -43,5 +44,6 @@ A throwaway prototype of 1 and 2 was about 15 lines. With it all four cases keep
 ## Definition of Done
 
 - In each case above prune removes nothing and prints why each worktree was kept (`no PR`; `head is not PR #<n>'s head in the forge cache`), after the sync warning when the sync failed.
-- Tests cover the four cases and each reader the issue lists, fail on today's code, and kill mutants of each changed rule.
+- `ateam review request` neither stops a round nor takes a record from another repository's pull request of the same number, still stops on a matching one, and stops with an error when it cannot check.
+- Tests cover the four cases, the three review request cases and each reader the issue lists, and kill mutants of each changed rule. Each fails on today's code except the matching cache, which guards against a regression.
 - `task verify` and `ateam doctor --check` green; change archived per the Close rule.

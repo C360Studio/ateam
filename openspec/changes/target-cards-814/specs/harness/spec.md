@@ -60,3 +60,10 @@
 - **AND** `ateam state prune` SHALL remove no worktree, branch or review checkout because of a pull request of the previous repository, and SHALL list each with its keep reason
 - **AND** pickup, handoff staleness, commit statuses, review requests and the board SHALL not use the previous repository's cards
 - **AND** a linked worktree's own cache read from another repository SHALL supply no card
+
+#### Scenario: A review request uses only its own repository's cached pull request
+
+- **WHEN** `ateam review request <n>` runs while the cache holds a pull request `<n>` read from another repository than the one the request resolves to or the one configured, after an origin switch or with the settings and the origin naming different repositories
+- **THEN** that card SHALL neither stop the round nor supply the cached review record, also when the local state scan fails
+- **AND** a card read from the repository the request resolves to and the settings name SHALL still enforce the stop after the third rejecting review
+- **AND** when an error prevents checking a card that may apply, the command SHALL name the error, exit 2 and launch nothing
