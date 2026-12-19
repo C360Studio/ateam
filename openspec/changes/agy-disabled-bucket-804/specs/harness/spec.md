@@ -8,15 +8,15 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 
 #### Scenario: Antigravity reading
 
-- **WHEN** `agy usage --json` exits 0 with groups of buckets carrying `window`, `remaining_fraction` between 0 and 1 and `reset_time`
+- **WHEN** `agy usage --json` exits 0 with groups of buckets, none carrying `disabled` true, each carrying `window`, `remaining_fraction` between 0 and 1 and `reset_time`
 - **THEN** `antigravity` is `ok`, labelled `documented`, with one window per bucket carrying its group, window, remaining fraction and reset time, and `read_at` the time the command returned
 - **AND** a `reset_time` at the Unix epoch is omitted, and a request less than 60 seconds after a reading reuses it without running the command again, and concurrent requests share one run
 
 #### Scenario: Antigravity disabled limit
 
-- **WHEN** one bucket in otherwise valid `agy usage --json` output carries `disabled` true, whatever its `remaining_fraction` and with or without a `reset_time`
-- **THEN** `antigravity` is `ok`, that bucket's window carries its group, window and `disabled` true with no figure and no reset time, and every other window carries its figure and reset time
-- **AND** a bucket without `disabled` true that has no `reset_time` still makes `antigravity` `unknown` with the reason
+- **WHEN** a bucket in `agy usage --json` output carries `disabled` true, a `window`, a `remaining_fraction` between 0 and 1 and either no `reset_time` or a valid one, and every other bucket is valid
+- **THEN** `antigravity` is `ok`, that bucket's window carries its group, window and `disabled` true with no figure and no reset time, and every other bucket is read as in *Antigravity reading*, a Unix epoch `reset_time` omitted included
+- **AND** any other parse failure makes `antigravity` `unknown` with its reason: a disabled bucket whose `remaining_fraction` is missing or outside 0–1 or whose supplied `reset_time` is malformed, or a bucket without `disabled` true that has no `reset_time`
 
 #### Scenario: Codex reading from the latest usage event
 
@@ -39,7 +39,7 @@ The board SHALL serve `GET /api/usage` as a protected read under the same loopba
 
 ### Requirement: Subscription usage panel on the board
 
-The board SHALL show a read-only Subscription usage panel from `GET /api/usage`, loaded apart from the board state and refreshed every 60 seconds while the page is visible. Per host it SHALL show the source, stability label, reading age, and per window its label, its figure as the host gave it ("left" or "used", unclamped) and its reset time. Wherever `/api/usage` gives no reading, figure, reset or reading time, it SHALL show "unknown", never 0. A disabled window SHALL read "disabled".
+The board SHALL show a read-only Subscription usage panel from `GET /api/usage`, loaded apart from the board state and refreshed every 60 seconds while the page is visible. Per host it SHALL show the source, stability label, reading age, and per window its label, its figure as the host gave it ("left" or "used", unclamped) and its reset time. A disabled window SHALL read "disabled". Any other missing reading, figure, reset or reading time SHALL read "unknown", never 0.
 
 #### Scenario: Readings with source, stability and age
 
