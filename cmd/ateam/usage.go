@@ -17,9 +17,11 @@ import (
 const usageUsage = `Usage: ateam usage [--json]
 
 Print subscription usage for Claude Code, Codex and Antigravity, one line per limit: a bar, the percent used and the
-local reset time. A value the service does not give reads unknown, with the reason.
+local reset time. A value the service does not give reads unknown, with the reason. A service that is not installed (no
+command on PATH, no folder of its own, no reading) is left out.
 
-  --json   Print the report itself: each service's own figures (Antigravity's are the share left) and reading times
+  --json   Print the report itself: all three services, each with its own figures (Antigravity's are the share left)
+           and reading time
 
 Claude Code reads unknown until ateam statusline install has logged a reading (macOS).`
 
@@ -48,11 +50,14 @@ func runUsage(args []string) int {
 
 var usageHostNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
 
-// formatUsage renders one line per window, with reset times in now's location.
+// formatUsage renders one line per window of each installed host, with reset times in now's location.
 func formatUsage(rep usage.Report, now time.Time) string {
 	var rows [][3]string // host, window, reading
 	var hostWidth, windowWidth int
 	for _, h := range rep.Hosts {
+		if h.NotInstalled {
+			continue
+		}
 		name := h.Host
 		if n, ok := usageHostNames[name]; ok {
 			name = n
@@ -67,6 +72,9 @@ func formatUsage(rep usage.Report, now time.Time) string {
 			windowWidth = max(windowWidth, utf8.RuneCountInString(label))
 			rows = append(rows, [3]string{name, label, windowReading(w, now)})
 		}
+	}
+	if len(rows) == 0 {
+		return "no service found: Claude Code, Codex and Antigravity are not installed\n"
 	}
 	var b strings.Builder
 	for _, r := range rows {
