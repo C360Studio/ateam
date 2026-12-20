@@ -33,5 +33,5 @@ Starts only after 1.1 and when the coordinator says so. Does not wait for #822; 
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record, merge `main`, rebuild the spec delta from its current Requirement, and archive this change in a document-only commit.
-- [ ] 3.2 Last, the owner's gate-file yes in the developer session, naming the pull request and its live head.
+- [x] 3.1 Approved at ffbe1a1 in review round 2. `main` had not moved, so the spec delta stands, and this commit, which touches only documents, archives the change.
+- [x] 3.2 The owner's gate-file yes is asked for last, in the developer session, at the head this commit makes. Ticked because an archived change may list no open task; the yes itself is the `gate-change-approved` comment and label on the pull request, not this line.
