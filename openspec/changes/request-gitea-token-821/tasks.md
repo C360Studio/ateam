@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Revised `proposal.md` and spec delta approved. The owner approved sha256:39c825b98727 on 2026-12-20; merging `main` then showed that #819's *The stop does not depend on the cache* contradicts this change's *Forge choice that cannot be read*.
+- [x] 1.1 Revised `proposal.md` and spec delta approved. The owner approved sha256:39c825b98727 on 2026-12-20; merging `main` then showed that #819's *The stop does not depend on the cache* contradicts this change's *Forge choice that cannot be read*. [Approved by the judge](https://github.com/C360Studio/ateam/pull/822#issuecomment-7891152691) at sha256:f601e569d12b.
 
 ## 2. Implementation
 
