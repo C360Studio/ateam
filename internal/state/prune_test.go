@@ -1119,3 +1119,94 @@ func TestApproveLineSurvivesTheShell(t *testing.T) {
 		t.Run(fmt.Sprintf("force=%v/all", force), func(t *testing.T) { run(t, force, names...) })
 	}
 }
+
+func TestPruneReviewCheckoutRequiresExactFullCommitSHA(t *testing.T) {
+	base := t.TempDir()
+	origin := filepath.Join(base, "origin.git")
+	root := filepath.Join(base, "repo")
+
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGitInit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	runGitInit("init", "--bare", "-q", "-b", "main", origin)
+	runGitInit("clone", "-q", origin, root)
+	git(root, "config", "user.email", "test@example.com")
+	git(root, "config", "user.name", "Test")
+	git(root, "commit", "-q", "--allow-empty", "-m", "init")
+	git(root, "push", "-q", "-u", "origin", "main")
+
+	wtDir := filepath.Join(root, ".worktrees", "claude-review-pr-6")
+	git(root, "worktree", "add", "-q", "--detach", wtDir, "main")
+	fullHead := git(root, "rev-parse", "main")
+
+	ctx := context.Background()
+	st, err := Refresh(ctx, root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name       string
+		headSHA    string
+		wantRemove bool
+	}{
+		{"one char prefix", fullHead[:1], false},
+		{"one short", fullHead[:len(fullHead)-1], false},
+		{"one over", fullHead + "0", false},
+		{"exact full sha", fullHead, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st.Cards = []BoardCard{{
+				ID:      "GH-PR-6",
+				Number:  6,
+				Type:    "pr",
+				Column:  "done",
+				HeadSHA: tc.headSHA,
+				Merged:  true,
+			}}
+			st.ReconcileWorktrees()
+
+			// Preview (dry-run) check
+			var preview bytes.Buffer
+			if Prune(ctx, root, st, "claude", true, false, nil, &preview) {
+				t.Fatalf("dry-run prune failed:\n%s", preview.String())
+			}
+			wantDry := "kept claude-review-pr-6: head is not PR #6's head in the forge cache\n"
+			if tc.wantRemove {
+				wantDry = "would remove claude-review-pr-6: review of closed PR #6\n"
+			}
+			if !strings.Contains(preview.String(), wantDry) {
+				t.Fatalf("dry-run output missing %q:\n%s", wantDry, preview.String())
+			}
+
+			// Real run check
+			var out bytes.Buffer
+			if Prune(ctx, root, st, "claude", false, false, nil, &out) {
+				t.Fatalf("prune failed:\n%s", out.String())
+			}
+			_, statErr := os.Stat(wtDir)
+			if tc.wantRemove && statErr == nil {
+				t.Fatalf("worktree %s still exists after exact-SHA prune:\n%s", wtDir, out.String())
+			}
+			if !tc.wantRemove && statErr != nil {
+				t.Fatalf("worktree %s was removed for partial SHA %q:\n%s", wtDir, tc.headSHA, out.String())
+			}
+		})
+	}
+}

@@ -315,6 +315,14 @@ func (st *State) mergedAt(wt Worktree, head string) bool {
 	})
 }
 
+// closedReviewAt reports whether a closed PR card with number reviewPR has HeadSHA equal to exactly head,
+// a full commit ID. SameCommitSHA in pruneVerdict accepts prefixes, so approvedHead re-checks the full ID.
+func (st *State) closedReviewAt(reviewPR int, head string) bool {
+	return slices.ContainsFunc(st.Cards, func(c BoardCard) bool {
+		return isPRCard(c) && cardPRNumber(c) == reviewPR && c.Column == "done" && strings.EqualFold(strings.TrimSpace(c.HeadSHA), head)
+	})
+}
+
 // inLocalDefault asks git whether commit is in the local default branch. No such branch, or a failed read, is no.
 func inLocalDefault(ctx context.Context, root, configured, commit string) bool {
 	base := localDefaultCommit(ctx, root, configured)
@@ -344,6 +352,14 @@ func (st *State) approvedHead(ctx context.Context, root string, wt Worktree, bra
 	}
 	if branch != "" && !st.mergedAt(wt, head) && !inLocalDefault(ctx, root, st.Git.DefaultBranch, head) {
 		return "", "moved since refresh", nil
+	}
+	if branch == "" {
+		if m := reviewCheckoutRe.FindStringSubmatch(filepath.Base(wt.Path)); m != nil {
+			reviewPR, _ := strconv.Atoi(m[2])
+			if !st.closedReviewAt(reviewPR, head) {
+				return "", fmt.Sprintf("head is not PR #%d's head in the forge cache", reviewPR), nil
+			}
+		}
 	}
 	return head, "", nil
 }
