@@ -35,7 +35,7 @@ func writeCorrupt(t *testing.T, root string) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestCorruptCachePreservedThenRecovered(t *testing.T) {
 	root := t.TempDir()
 	writeCorrupt(t, root)
@@ -77,7 +77,7 @@ func TestCorruptCachePreservedThenRecovered(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestCorruptCacheReplacesIncompleteCopy(t *testing.T) {
 	root := t.TempDir()
 	writeCorrupt(t, root)
@@ -94,7 +94,7 @@ func TestCorruptCacheReplacesIncompleteCopy(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestCorruptCachePreservationFailureLeavesFile(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
@@ -115,7 +115,7 @@ func TestCorruptCachePreservationFailureLeavesFile(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestCorruptCacheConcurrentRecovery(t *testing.T) {
 	root := t.TempDir()
 	writeCorrupt(t, root)
@@ -143,7 +143,7 @@ func TestCorruptCacheConcurrentRecovery(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestUnreadableCacheStaysAnError(t *testing.T) {
 	root := t.TempDir()
 	// A directory where the file should be: a read error, not a parse failure.
@@ -197,7 +197,7 @@ func (f *failingCopy) Close() error {
 	return err
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestCorruptCacheCopyFailuresFailTheLoad(t *testing.T) {
 	errDisk := errors.New("no space left on device")
 	errIO := errors.New("input/output error")

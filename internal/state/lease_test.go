@@ -279,7 +279,7 @@ func blockLeaseRemoval(t *testing.T, root string) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestResolveSessionFromClaudeCodeEnv(t *testing.T) {
 	// Claude Code exports CLAUDE_CODE_SESSION_ID to its Bash tool and no CLAUDE_SESSION_ID (#293).
 	clearAgentSessionEnv(t)

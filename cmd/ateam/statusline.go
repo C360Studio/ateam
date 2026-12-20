@@ -18,7 +18,7 @@ var statuslineGOOS = runtime.GOOS
 const statuslineUsage = `Usage: ateam statusline <install | uninstall | run --state <state>>
 
 Opt-in Claude Code status line wrapper (#743). Claude Code sends plan usage only to the status line command; the
-wrapper saves that reading for ateam serve's /api/usage and runs your own status line command unchanged.
+wrapper saves that reading for ateam usage and runs your own status line command unchanged.
 
   install     Replace only the command of the statusLine setting in ~/.claude/settings.json with the wrapper, which
               carries your original command. Nothing else (init, doctor, upgrades) ever installs it. macOS only (#756).

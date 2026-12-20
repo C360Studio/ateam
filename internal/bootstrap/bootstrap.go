@@ -1323,56 +1323,6 @@ func CheckUnarchivedOpenSpecChanges(root string) []string {
 	return warnings
 }
 
-// ParseRunningServeProcesses extracts PIDs of active `ateam serve` processes from `ps -eo pid=,args=` output.
-func ParseRunningServeProcesses(psOutput string, selfPID int) []int {
-	var pids []int
-	seen := make(map[int]bool)
-	for _, rawLine := range strings.Split(strings.ReplaceAll(psOutput, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		pid, err := strconv.Atoi(fields[0])
-		if err != nil || pid <= 0 || pid == selfPID || seen[pid] {
-			continue
-		}
-		base := filepath.Base(fields[1])
-		if (base == "ateam" || base == "ateam.exe") && fields[2] == "serve" {
-			seen[pid] = true
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
-// CheckDuplicateServeProcesses returns a doctor warning when multiple `ateam serve` processes are running concurrently.
-func CheckDuplicateServeProcesses(pids []int) []string {
-	if len(pids) <= 1 {
-		return nil
-	}
-	parts := make([]string, len(pids))
-	for i, p := range pids {
-		parts[i] = strconv.Itoa(p)
-	}
-	return []string{fmt.Sprintf("multiple ateam serve processes detected (%d running: PIDs %s); stop extra servers to prevent .ateam/state.json cache races", len(pids), strings.Join(parts, ", "))}
-}
-
-// InspectRunningServeProcesses queries OS processes and warns if duplicate `ateam serve` instances are running.
-func InspectRunningServeProcesses(ctx context.Context) ([]int, []string) {
-	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(cctx, "ps", "-eo", "pid=,args=").Output()
-	if err != nil {
-		return nil, nil
-	}
-	pids := ParseRunningServeProcesses(string(out), os.Getpid())
-	return pids, CheckDuplicateServeProcesses(pids)
-}
-
 func parsePSStartTime(tokens []string) (time.Time, string, bool) {
 	if len(tokens) != 5 {
 		return time.Time{}, "", false

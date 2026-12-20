@@ -399,6 +399,10 @@ func PublishCommitStatuses(ctx context.Context, root string, cfg ForgeConfig, sh
 	var w statusWriter
 	switch cfg.Provider {
 	case ForgeGitHub:
+		// Not left to gh here: with a second remote it would pick a repository nobody named (#823 D2).
+		if err := review.UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+			return res, err
+		}
 		repo := "{owner}/{repo}" // gh resolves these from root's remote
 		if cfg.Owner != "" || cfg.Repo != "" {
 			validated, err := normalizeForgeConfig(cfg)
@@ -409,7 +413,7 @@ func PublishCommitStatuses(ctx context.Context, root string, cfg ForgeConfig, sh
 		}
 		w = ghStatusWriter{root: root, repo: repo}
 	case ForgeGitea:
-		validated, err := normalizeForgeConfig(cfg)
+		validated, err := giteaTarget(cfg)
 		if err != nil {
 			return res, err
 		}
@@ -681,7 +685,7 @@ const statusPublishLimit = 8
 
 // SyncCommitStatuses publishes the three statuses for every open, unmerged PR card with a head SHA whose branch has a
 // local worktree, reading each handoff from that worktree's cache (D1 A). Only runStateSync calls it: a pickup,
-// prune, board, MCP or UI sync never writes a status. The outcome is recorded for doctor (D7 A).
+// prune, board or MCP sync never writes a status. The outcome is recorded for doctor (D7 A).
 func SyncCommitStatuses(ctx context.Context, root string, cfg ForgeConfig, baseRef string, cards []BoardCard) (StatusResult, error) {
 	worktrees := map[string]string{}
 	for _, wt := range parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain")) {

@@ -22,6 +22,11 @@ type giteaPair struct {
 	old, new        ForgeConfig
 	onOldMilestones atomic.Pointer[func()]
 	newFails        atomic.Bool
+	// oldFailure, when set, makes every read of the old repository fail once it has run.
+	oldFailure atomic.Pointer[func()]
+	// oldPulls are the old repository's pull requests; posted counts the statuses sent to the new one by context.
+	oldPulls []map[string]any
+	posted   map[string]int
 }
 
 func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *giteaPair {
@@ -29,7 +34,7 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 	for _, k := range []string{"ATEAM_FORGE", "GITEA_URL", "GITHUB_API_URL", "ATEAM_TOKEN_READ", "ATEAM_TOKEN_WRITE", "GITEA_TOKEN"} {
 		t.Setenv(k, "")
 	}
-	p := &giteaPair{}
+	p := &giteaPair{posted: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		title, rest := "", ""
 		// Compared with case: the server tells /Team from /team.
@@ -39,6 +44,11 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 			title, rest = "New", s
 		}
 		first := r.URL.Query().Get("page") == "" || r.URL.Query().Get("page") == "1"
+		if f := p.oldFailure.Load(); title == "Old" && f != nil {
+			(*f)()
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		switch {
 		case title == "" || title == "New" && p.newFails.Load():
 			w.WriteHeader(http.StatusInternalServerError)
@@ -49,6 +59,22 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 			_ = json.NewEncoder(w).Encode([]map[string]any{{"title": title, "state": "open", "open_issues": 1, "closed_issues": 1}})
 		case rest == "issues" && first && r.URL.Query().Get("state") == "open":
 			_ = json.NewEncoder(w).Encode([]map[string]any{{"number": 7, "title": title + " issue", "state": "open"}})
+		case title == "Old" && rest == "pulls" && first:
+			out := []map[string]any{}
+			for _, pull := range p.oldPulls {
+				if pull["state"] == r.URL.Query().Get("state") {
+					out = append(out, pull)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case title == "New" && r.Method == http.MethodPost && strings.HasPrefix(rest, "statuses/"):
+			var status struct{ Context string }
+			_ = json.NewDecoder(r.Body).Decode(&status)
+			p.posted[status.Context]++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("{}"))
+		case strings.HasPrefix(rest, "commits/") && strings.HasSuffix(rest, "/status"):
+			_, _ = w.Write([]byte(`{"statuses":[]}`))
 		default:
 			_, _ = w.Write([]byte("[]"))
 		}
@@ -59,7 +85,7 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 	return p
 }
 
-// targetSources are the three places a forge target is configured. set changes it there; load has a command read it
+// targetSources are the three places a forge target comes from; saved is the list an earlier release's board left in the cache. set changes it there; load has a command read it
 // into the cache, as ateam state status does.
 var targetSources = map[string]func(t *testing.T, root string, cfg ForgeConfig){
 	"settings": func(t *testing.T, root string, cfg ForgeConfig) {
@@ -74,8 +100,8 @@ var targetSources = map[string]func(t *testing.T, root string, cfg ForgeConfig){
 			t.Error(err)
 		}
 	},
-	"board": func(t *testing.T, root string, cfg ForgeConfig) {
-		if _, err := Update(root, func(st *State) error { return st.UpsertForge(cfg) }); err != nil {
+	"saved": func(t *testing.T, root string, cfg ForgeConfig) {
+		if _, err := Update(root, func(st *State) error { return saveForge(st, cfg) }); err != nil {
 			t.Error(err)
 		}
 	},
@@ -248,9 +274,9 @@ func TestForgeReadDroppedWhenProviderRemoved(t *testing.T) {
 	for writer, sync := range syncWriters {
 		t.Run(writer, func(t *testing.T) {
 			p, root := startGiteaPair(t, "", "old", "", "new"), t.TempDir()
-			targetSources["board"](t, root, p.old)
+			targetSources["saved"](t, root, p.old)
 			remove := func() {
-				if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitea); return nil }); err != nil {
+				if _, err := Update(root, saveNoForge); err != nil {
 					t.Error(err)
 				}
 			}

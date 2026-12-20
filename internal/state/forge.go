@@ -134,6 +134,20 @@ func normalizeForgeConfig(cfg ForgeConfig) (ForgeConfig, error) {
 	return cfg, nil
 }
 
+// giteaTarget validates cfg as the target of a Gitea request. Every Gitea send goes through it. The address check is
+// not in normalizeForgeConfig, which parses the committed list: refusing the list there makes the settings file
+// invalid, and sync and handoff would fall back to origin and send it the token (#823 D4).
+func giteaTarget(cfg ForgeConfig) (ForgeConfig, error) {
+	if err := review.UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+		return ForgeConfig{}, err
+	}
+	cfg, err := normalizeForgeConfig(cfg)
+	if err != nil {
+		return ForgeConfig{}, err
+	}
+	return cfg, review.CheckGiteaAddress(cfg.BaseURL)
+}
+
 var forgePathComponent = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 // SyncForgeBoard fetches issues and PR claims from GitHub or Gitea and converts them into BoardCards.
@@ -161,9 +175,6 @@ func SyncForgeBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardC
 		if cards[i].Review != nil {
 			rec := policy.Canonical(*cards[i].Review)
 			cards[i].Review = &rec
-		}
-		for j := range cards[i].Rejections {
-			cards[i].Rejections[j].RecordComment = policy.Canonical(cards[i].Rejections[j].RecordComment)
 		}
 	}
 	return cards, err
@@ -203,16 +214,9 @@ type forgeIssuePayload struct {
 	// unknown, and a PR keeps the review fields the cache already holds (#611).
 	CommentsUnread bool `json:"-"`
 	// Review, ReviewURL and HandoffURL are filled only for an open PR whose branch has a local worktree.
-	Review         *review.RecordComment `json:"-"`
-	ReviewURL      string                `json:"-"`
-	HandoffURL     string                `json:"-"`
-	Rejections     []ReviewRound         `json:"-"`
-	RoundsContinue int                   `json:"-"`
-	// GateApprovedSHA and Rulings come from the same PR comments read (#741); IssueComments holds an open Gitea
-	// issue's comments, which arrive outside Comments.
-	GateApprovedSHA string         `json:"-"`
-	Rulings         []Ruling       `json:"-"`
-	IssueComments   []forgeComment `json:"-"`
+	Review     *review.RecordComment `json:"-"`
+	ReviewURL  string                `json:"-"`
+	HandoffURL string                `json:"-"`
 }
 
 // forgeComment is one issue or PR comment: gh names its link url, Gitea html_url.
@@ -220,16 +224,6 @@ type forgeComment struct {
 	Body    string `json:"body"`
 	URL     string `json:"url"`
 	HTMLURL string `json:"html_url"`
-	// CreatedAt is gh's name for when the comment was posted, GiteaCreatedAt Gitea's.
-	CreatedAt      time.Time `json:"createdAt,omitzero"`
-	GiteaCreatedAt time.Time `json:"created_at,omitzero"`
-}
-
-func (c forgeComment) created() time.Time {
-	if !c.CreatedAt.IsZero() {
-		return c.CreatedAt
-	}
-	return c.GiteaCreatedAt
 }
 
 func (c forgeComment) link() string {
@@ -243,9 +237,6 @@ func (c forgeComment) link() string {
 // oldest first.
 func (it *forgeIssuePayload) setPRComments(comments []forgeComment) {
 	it.Review, it.ReviewURL = latestReview(comments)
-	it.Rejections, it.RoundsContinue = reviewRounds(comments)
-	it.GateApprovedSHA = gateApprovedSHA(comments)
-	it.Rulings = judgeRulings(comments)
 	for i := len(comments) - 1; i >= 0; i-- {
 		if isHandoffComment(comments[i].Body) {
 			it.HandoffURL = comments[i].link()
@@ -314,19 +305,6 @@ func reviewRounds(comments []forgeComment) ([]ReviewRound, int) {
 	return rounds, allowed
 }
 
-// issueCommentList decodes gh's comment list, nil for a count or anything else.
-func issueCommentList(raw json.RawMessage) []forgeComment {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '[' {
-		return nil
-	}
-	var list []forgeComment
-	if json.Unmarshal(trimmed, &list) != nil {
-		return nil
-	}
-	return list
-}
-
 func parseIssueComments(raw json.RawMessage) ([]string, int) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
@@ -353,7 +331,7 @@ func parseIssueComments(raw json.RawMessage) ([]string, int) {
 
 func syncGiteaBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardCard, error) {
 	if cfg.BaseURL != "" || cfg.Owner != "" || cfg.Repo != "" {
-		validated, err := normalizeForgeConfig(cfg)
+		validated, err := giteaTarget(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -420,7 +398,7 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 					slots <- struct{}{}
 					defer func() { <-slots }()
 					// One unpaged call returns only the server's first page, so a long PR would hide its newest
-					// records and rejections (#411); without a comment count, keep that one call.
+					// record (#411); without a comment count, keep that one call.
 					if count == 0 {
 						comments := fetchGiteaIssueComments(ctx, client, token, commentsURL)
 						item.CommentsUnread = comments == nil
@@ -428,7 +406,7 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 						return
 					}
 					comments, complete := fetchGiteaAllIssueComments(ctx, client, token, commentsURL, count)
-					// A short read could drop a REQUEST CHANGES record, so the cached review fields stand (#611).
+					// A short read could miss the newest record, so the cached review fields stand (#611).
 					item.CommentsUnread = !complete
 					item.setPRComments(comments)
 				})
@@ -451,7 +429,6 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 				for _, c := range comments {
 					item.CommentBodies = append(item.CommentBodies, c.Body)
 				}
-				item.IssueComments = comments
 			})
 		}
 	}
@@ -661,6 +638,9 @@ func ghRepoArgs(cfg ForgeConfig) ([]string, error) {
 	if cfg.Owner == "" && cfg.Repo == "" && cfg.BaseURL == "" {
 		return nil, nil
 	}
+	if err := review.UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+		return nil, err
+	}
 	validated, err := normalizeForgeConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -843,14 +823,12 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 	}
 	var dependsOn, claims []int
 	var dependsElsewhere bool
-	rulings := it.Rulings
 	open := strings.EqualFold(it.State, "open")
 	if open && isPR {
 		claims = parseClaims(it.Body, u)
 	} else if open {
 		bodies, _ := parseIssueComments(it.Comments)
 		dependsOn, dependsElsewhere = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
-		rulings = judgeRulings(append(issueCommentList(it.Comments), it.IssueComments...))
 	}
 	prefix := "GH"
 	if forgeName == "gitea" {
@@ -879,10 +857,6 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		Claims:               claims,
 		CommentsUnread:       open && it.CommentsUnread,
 		Review:               it.Review,
-		Rejections:           it.Rejections,
-		RoundsContinue:       it.RoundsContinue,
-		GateApprovedSHA:      it.GateApprovedSHA,
-		Rulings:              rulings,
 		ReviewURL:            it.ReviewURL,
 		HandoffURL:           it.HandoffURL,
 		Forge:                forgeName,
@@ -1120,8 +1094,9 @@ func PostPRHandoffComment(ctx context.Context, root string, cfg ForgeConfig, bra
 		return ghPostPRHandoffComment(ctx, root, repoArgs, branch, body)
 
 	case ForgeGitea:
-		if cfg.BaseURL == "" || cfg.Owner == "" || cfg.Repo == "" {
-			return post, fmt.Errorf("gitea PR comment requires BaseURL, Owner, and Repo")
+		cfg, err := giteaTarget(cfg)
+		if err != nil {
+			return post, err
 		}
 		client := &http.Client{Timeout: handoffPostTimeout}
 		token := giteaToken(WriteToken())
@@ -1250,11 +1225,12 @@ func BootstrapForgeLabels(ctx context.Context, root string, cfg ForgeConfig) ([]
 	var created []string
 	switch cfg.Provider {
 	case ForgeGitea:
+		cfg, err := giteaTarget(cfg)
+		if err != nil {
+			return nil, err
+		}
 		client := &http.Client{Timeout: 5 * time.Second}
 		token := giteaToken(WriteToken())
-		if cfg.BaseURL == "" || cfg.Owner == "" || cfg.Repo == "" {
-			return nil, fmt.Errorf("gitea label bootstrap requires BaseURL, Owner, and Repo")
-		}
 		endpoint := fmt.Sprintf("%s/api/v1/repos/%s/%s/labels", strings.TrimRight(cfg.BaseURL, "/"), cfg.Owner, cfg.Repo)
 		for _, lbl := range StandardLabels {
 			payload, _ := json.Marshal(map[string]string{

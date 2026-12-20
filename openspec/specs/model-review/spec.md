@@ -121,41 +121,6 @@ ATeam SHALL install owner-approved model policy and portable role instructions o
 - **WHEN** `.agents/contracts/architect.md` is missing a paragraph of the generated architect contract
 - **THEN** `ateam review setup` refuses before writing and doctor reports the path, while an architect contract that adds its own paragraphs to the generated ones remains valid
 
-### Requirement: Read-only dashboard model routing
-
-The authenticated dashboard API SHALL expose configured developer and reviewer model IDs, providers and reasoning efforts separately from model strength, Ponytail discipline mode, runtime identity and PR approval. It SHALL also expose the live merge gate a policy's tiers declare. The UI SHALL render live, eligible, blocked, unconfigured (policy file absent), invalid and unavailable states with textual reasons.
-
-#### Scenario: Safe routing reads
-
-- **WHEN** routing is read or refreshed
-- **THEN** Blocked routes SHALL retain configured identities; missing, unreadable or malformed policy SHALL never imply eligibility. Reads SHALL be bounded to 1 MiB and confined to regular policy files within the selected repository. Routing reads SHALL NOT mutate policy or launch models. Responses SHALL prohibit caching and re-read policy on refresh.
-
-#### Scenario: Configured eligible and blocked routes
-
-- **WHEN** the selected repository contains a valid review policy with configured routes
-- **THEN** API and UI display exact developer/reviewer model, provider and effort, with eligibility determined by the existing policy validator and a reason when blocked
-
-#### Scenario: Tiers-only policy shows the live gate
-
-- **WHEN** the selected repository's valid policy declares model tiers and no routes
-- **THEN** API and UI report `live` with each tier's models and the effective values of `cross_provider`, `hold_my_beer` and `review_launch` (omitted switches are off and omitted `review_launch` is manual), state "Routes are optional. This policy configures none.", and do not report unconfigured or present a route as eligible
-- **AND** a valid policy that declares routes and tiers reports its route status as above together with the same live-gate summary
-
-#### Scenario: Absent or unusable policy
-
-- **WHEN** policy is absent, malformed, oversized, unreadable or not a regular confined file
-- **THEN** the routing summary reports unconfigured, invalid or unavailable as appropriate without failing the rest of the dashboard or presenting routes as eligible
-
-#### Scenario: Authenticated fresh display
-
-- **WHEN** a client requests routing or refreshes the dashboard after policy changes
-- **THEN** existing read authentication applies, mutation methods are rejected, and the latest non-cacheable summary is returned without changing the policy
-
-#### Scenario: Honest rendering
-
-- **WHEN** the panel receives routing metadata or no metadata from an older server
-- **THEN** it displays escaped exact identities and arbitrary effort strings, or unavailable for absent metadata, and explains that configuration is neither runtime identity nor PR approval and effort is separate from strength and Ponytail mode
-
 ### Requirement: Model tiers and effort bands policy
 
 ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `workhorse`, `light`, each a list of `claude:`, `codex:` or `gemini:` model names) and `effort_bands` (for each of `claude`, `codex` and `gemini`, native effort values listed under `low`, `mid` and `high`) per ADR 0002. Tier entries SHALL be unique across tiers and name a supported provider. Each provider SHALL map at least one effort value, and no value SHALL appear twice for one provider.
@@ -164,7 +129,7 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 
 - **WHEN** `.agents/review-policy.json` declares only `version`, `model_tiers`, `effort_bands` and `cross_provider`
 - **THEN** the policy parses, `ateam doctor --check` reports no review violations, and `ateam review route` exits non-zero stating that the policy declares model tiers only
-- **AND** the policy configures no routes: `review route` and `review check` fail closed naming the missing routes, setup and doctor install and expect no route cards, and the dashboard reports the live gate (`live`), not `unconfigured`
+- **AND** the policy configures no routes: `review route` and `review check` fail closed naming the missing routes, setup and doctor install and expect no route cards
 
 #### Scenario: Malformed tiers
 
@@ -307,14 +272,14 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **AND** a `--return-to` equal to the reviewer's own session, from the environment or `--from`, exits 2 and sends nothing
 
 ### Requirement: Re-review to the reviewing session
-`ateam review request --reviewer-session <id> <pr>` SHALL send the fixed re-review text to `<id>` through the host manifest's `notify` action only when the cached newest record is `REQUEST CHANGES` or `APPROVE` at a sha other than the PR head and its reviewer run passes the gate comparison against the current implementers; otherwise, or with `--fresh`, it SHALL print the fresh launch spec naming why.
+`ateam review request --reviewer-session <id> <pr>` SHALL send the fixed re-review text to `<id>` through the host manifest's `notify` action only when the newest review record among the PR's comments, read from the forge by that request, is `REQUEST CHANGES` or `APPROVE` at a sha other than the PR head and its reviewer run passes the gate comparison against the current implementers; otherwise, or with `--fresh`, it SHALL print the fresh launch spec naming why.
 
 #### Scenario: Same reviewer after changes requested
-- **WHEN** the cached record is `REQUEST CHANGES` at an older sha and its run still passes the comparison
+- **WHEN** the newest record on the PR is `REQUEST CHANGES` at an older sha and its run still passes the comparison
 - **THEN** the re-review text naming the record sha and the head is sent to the reviewer session and no launch runs
 
 #### Scenario: Same reviewer after an approved PR moved
-- **WHEN** the cached record is `APPROVE` at an older sha, as after a catch-up merge of `main` touching the PR's files, and its run still passes the comparison
+- **WHEN** the newest record on the PR is `APPROVE` at an older sha, as after a catch-up merge of `main` touching the PR's files, and its run still passes the comparison
 - **THEN** the re-review text naming `APPROVE`, the record sha and the head is sent to the reviewer session and no launch runs
 
 #### Scenario: Fresh launch instead
@@ -351,22 +316,22 @@ The reviewer contract SHALL define the findings that block approval, SHALL let i
 - **THEN** the text asks the reviewer to review `<record>..<head>` without asking it to confirm findings closed, and does not ask for the full base-to-head diff
 
 ### Requirement: Owner decision after the third rejecting review
-`ateam review request <pr>` SHALL exit 2, launching nothing and sending nothing to a reviewer session, when the last sync that read the PR's comments in full read three or more review records with `Verdict: REQUEST CHANGES` on the PR and the newest unfenced `review-rounds-continue: <n>` comment line does not name that count. Its stderr SHALL name the line to post, offer an outside design read by an architect run, and list each rejecting round's reviewed sha and reviewer run.
+`ateam review request <pr>` SHALL exit 2, launching nothing and sending nothing to a reviewer session, when the PR's comments, read by that request, hold three or more review records with `Verdict: REQUEST CHANGES` on the PR and the newest unfenced `review-rounds-continue: <n>` comment line does not name that count. Its stderr SHALL name the line to post, offer an outside design read by an architect run, and list each rejecting round's reviewed sha and reviewer run.
 
 #### Scenario: Third rejection stops the next round
-- **WHEN** the cache holds three `REQUEST CHANGES` records for the PR and no continue line
+- **WHEN** the PR holds three `REQUEST CHANGES` records for the PR and no continue line
 - **THEN** the command exits 2, runs no command, prints no tool text, and stderr names `review-rounds-continue: 3`
 
 #### Scenario: Third rejection offers an outside design read
-- **WHEN** the cache holds three `REQUEST CHANGES` records for the PR and no continue line
+- **WHEN** the PR holds three `REQUEST CHANGES` records for the PR and no continue line
 - **THEN** stderr names an outside design read by an architect run before the continue line
 
 #### Scenario: Two rejections pass
-- **WHEN** the cache holds two `REQUEST CHANGES` records
+- **WHEN** the PR holds two `REQUEST CHANGES` records
 - **THEN** the request proceeds as before
 
 #### Scenario: The decision lifts one round
-- **WHEN** the cache holds three `REQUEST CHANGES` records and a comment line `review-rounds-continue: 3`
+- **WHEN** the PR holds three `REQUEST CHANGES` records and a comment line `review-rounds-continue: 3`
 - **THEN** the request proceeds
 - **AND** after a fourth `REQUEST CHANGES` record with only that line, the command exits 2 naming `review-rounds-continue: 4`
 
@@ -379,8 +344,19 @@ The reviewer contract SHALL define the findings that block approval, SHALL let i
 - **THEN** it does not lift the stop
 
 #### Scenario: An unread comments page keeps the rejections
-- **WHEN** the cache holds three `REQUEST CHANGES` records for the PR and the next sync's read of its comments fails on GitHub or comes back short on Gitea
-- **THEN** the cache still holds the three records and the command exits 2 naming `review-rounds-continue: 3`
+- **WHEN** the PR holds three `REQUEST CHANGES` records and the request's read of its comments fails, answers something other than a list, or on Gitea holds a different number of comments than `X-Total-Count` names
+- **THEN** the command exits 2 naming the reason, runs no command, prints no launch spec, and uses no cached record in its place
+- **AND** it does the same when the PR's number of records is not known, with or without a cached card
+
+#### Scenario: Another repository's pull request of the same number
+- **WHEN** `.ateam/state.json` holds a PR of the requested number with three `REQUEST CHANGES` records from another repository, after the origin or the committed settings changed or while the two name different repositories, and the requested PR holds none
+- **THEN** the request proceeds, and its re-review uses no record of the other PR
+- **AND** the same holds when the local state scan fails
+
+#### Scenario: The stop does not depend on the cache
+- **WHEN** the requested PR holds three `REQUEST CHANGES` records and no continue line, and the cache has no card for it, cannot be opened, or was cleared by a change of repository whose sync failed
+- **THEN** the command exits 2 naming `review-rounds-continue: 3`
+- **AND** it does so in a fork checkout whose `upstream` is the PR's repository, with no origin, after a GitHub repository rename whether the checkout names the old or the new name, and when the settings and the request reach one Gitea server by two addresses
 
 ### Requirement: Every implementing run on the implemented-by line
 

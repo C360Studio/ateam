@@ -35,7 +35,7 @@ func Sync(ctx context.Context, root string, provider ForgeProvider) (SyncResult,
 		return SyncResult{}, err
 	}
 	out := SyncResult{Synced: len(cards), Forge: cfg}
-	// Only an explicit sync and posting handoffs write commit statuses; pickup, prune, board and UI syncs never do.
+	// Only an explicit sync and posting handoffs write commit statuses; pickup, prune and board syncs never do.
 	if (cfg.Provider == ForgeGitHub || cfg.Provider == ForgeGitea) && CommitStatusesEnabled(root) {
 		res, err := SyncCommitStatuses(ctx, root, cfg, st.Git.DefaultRemoteRef, cards)
 		if err != nil {

@@ -53,7 +53,7 @@ func TestVerificationRunsAttributionGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry verify: %v: %s", err, out)
 	}
-	if !strings.Contains(string(out), "go run ./cmd/ateam test-spec") || !strings.Contains(string(out), "npm --prefix ui run test:unit -- scripts/testspec.test.js") {
+	if !strings.Contains(string(out), "go run ./cmd/ateam test-spec") || !strings.Contains(string(out), "node_modules/.bin/vitest run --dir internal/testspec") {
 		t.Fatalf("attribution gate disconnected: %s", out)
 	}
 	bin := t.TempDir()
@@ -74,7 +74,7 @@ func TestVerificationRunsAttributionGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "run ./cmd/ateam test-spec") || strings.Contains(string(data), "mod tidy") || strings.Contains(string(data), "--prefix") {
+	if !strings.Contains(string(data), "run ./cmd/ateam test-spec") || strings.Contains(string(data), "mod tidy") || strings.Contains(string(out), "vitest") {
 		t.Fatalf("verify did not stop at attribution: %s; %s", data, out)
 	}
 }

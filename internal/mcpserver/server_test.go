@@ -66,7 +66,7 @@ func TestMCPToolsListDescribesPostDefault(t *testing.T) {
 	t.Fatalf("ateam_state missing from tools/list: %s", out.String())
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestMCPStdioRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	input := strings.Join([]string{
@@ -97,7 +97,7 @@ func TestMCPStdioRoundTrip(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Two-tool MCP context budget
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestMCPWriterLeaseSameSessionNoWarning(t *testing.T) {
 	dir := t.TempDir()
 	// Write a lease with a live PID that differs from ResolveClientPID() (os.Getpid() vs os.Getppid()),
@@ -139,9 +139,7 @@ func TestMCPBoardAndPickupStaleCacheFallback(t *testing.T) {
 
 	oldSync := time.Date(2026, 10, 19, 13, 3, 0, 0, time.UTC)
 	if _, err := state.Update(dir, func(cur *state.State) error {
-		if err := cur.UpsertForge(state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}); err != nil {
-			return err
-		}
+		cur.Forge, cur.ForgesConfigured = state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}, true
 		cur.BoardSyncedAt = oldSync
 		cur.Cards = []state.BoardCard{{ID: "GH-1", Number: 1, Title: "Cached card", Column: "backlog", Forge: "github"}}
 		return nil
@@ -184,9 +182,7 @@ func TestMCPBoardScope(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := state.Update(dir, func(cur *state.State) error {
-		if err := cur.UpsertForge(state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}); err != nil {
-			return err
-		}
+		cur.Forge, cur.ForgesConfigured = state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}, true
 		cur.Cards = []state.BoardCard{
 			{ID: "GH-1", Number: 1, Title: "Open card", Column: "backlog", Forge: "github"},
 			{ID: "GH-2", Number: 2, Title: "Closed card", Column: "done", Forge: "github"},
@@ -276,7 +272,7 @@ func TestMCPPickupBuildProvenanceAndStaleBinaryWarning(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestMCPHandoffRefusesAnotherSessionsFreshHandoff(t *testing.T) {
 	// #135: the MCP handoff is a tool error naming the holder; force replaces it.
 	dir := t.TempDir()

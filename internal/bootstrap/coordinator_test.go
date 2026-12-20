@@ -432,7 +432,7 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 }
 
 // spec: harness / Optional coordinator role
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestInitShipsDogfoodFrictionText(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {
@@ -839,8 +839,8 @@ func TestInitShipsUsageHold(t *testing.T) {
 	for _, s := range []string{
 		"a window of its service with `used_percent` of at least 100 or `remaining_fraction` 0, its `resets_at` still ahead, and that service's `read_at` at most 24 hours old",
 		"A Claude Code run spends every `claude` window and a Codex run every `codex` window.",
-		"spends only the `antigravity` windows whose `group` names its model's family: `Gemini Models` for a Gemini model, `Claude and GPT models` for a Claude or GPT model.",
-		"Nothing else holds a launch for usage: not a service that is `unknown` or not listed (the Gemini CLI has no reading), an older reading, a window that is `disabled` or has no figure or no `resets_at`, a service or model group you cannot identify, or a command that fails.",
+		"A Gemini run through Antigravity (`agy`, or one your host starts through it) spends every `antigravity` window; a run on another model through it has no reading, so never hold it for usage.",
+		"Nothing else holds a launch for usage: not a service that is `unknown` or not listed (the Gemini CLI has no reading), an older reading, a window that is `disabled` or has no figure or no `resets_at`, a service or model you cannot identify, or a command that fails.",
 		"Hold only that launch, and start it when the owner says to start it anyway, which lifts its usage hold and no other limit.",
 		"`#641 held: Codex weekly limit spent, resets Dec 21 16:58`",
 		"When a usage hold leaves no run in flight to wake you, send the owner message now and ask the owner to message you after the reset.",

@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,102 +143,20 @@ type launchSpec struct {
 
 // readPullBody reads a pull request's description and head; tests substitute it.
 var readPullBody = func(ctx context.Context, root string, pr int) (string, string, error) {
-	cfg, err := requestForgeConfig(ctx, root)
+	cfg, _, err := gatecmd.Forge(ctx, root, false)
 	if err != nil {
 		return "", "", err
 	}
 	return review.ReadPullBody(ctx, cfg, pr)
 }
 
-// requestForgeConfig is the forge a review request reads, with the read token gatecmd.Run uses on Gitea: a private
-// Gitea repository answers 404 without one (#821). GitHub is read through gh, which has its own login.
-//
-// The token goes only to the Gitea address, owner and repository the user chose (PR #822 review). The first of these
-// that exists is the choice: the committed forge list, the list saved from the board, GITEA_URL with origin's owner and
-// repository, origin. Detection reads no list, so a list can disagree with what it resolved: the read then goes out
-// without the token, which still serves a public repository and two addresses of one server. ATEAM_FORGE=github, or an
-// address at github.com, rules a Gitea out altogether, so nothing is read.
-func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, error) {
+// readRounds reads the pull request's review rounds from the forge readPullBody reads it from; tests substitute it.
+var readRounds = func(ctx context.Context, root string, pr int, policy review.Policy) (state.ReviewRounds, error) {
 	cfg, _, err := gatecmd.Forge(ctx, root, false)
-	if err != nil || cfg.Provider != string(state.ForgeGitea) {
-		return cfg, err
-	}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("ATEAM_FORGE")), "github") {
-		return review.ForgeConfig{}, errors.New("forge conflict: ATEAM_FORGE is github, but GITEA_URL or origin resolves to Gitea; nothing was read; unset ATEAM_FORGE to review on Gitea, or point origin at GitHub")
-	}
-	if host := parseForgeAddress(cfg.BaseURL).host; host == "github.com" || strings.HasSuffix(host, ".github.com") {
-		return review.ForgeConfig{}, errors.New("forge conflict: Gitea is selected, but its address is github.com; nothing was read; set GITEA_URL to the Gitea server, or unset ATEAM_FORGE and GITEA_URL to review on GitHub")
-	}
-	token, err := gatecmd.Token(ctx, state.ForgeConfig{Provider: state.ForgeGitea})
-	if err != nil || token == "" {
-		return cfg, err
-	}
-	if why := notChosen(root, cfg); why != "" {
-		fmt.Fprintf(os.Stderr, "ateam review: warning: reading without the token, so a private repository answers 404: %s\n", why)
-		return cfg, nil
-	}
-	cfg.Token = token
-	return cfg, nil
-}
-
-// notChosen says why cfg, resolved from GITEA_URL and origin, is not the Gitea a forge list chose, or returns "" when
-// it is or no list chooses. It names the sources, never a host.
-func notChosen(root string, cfg review.ForgeConfig) string {
-	settings, _, err := state.LoadSettings(root)
 	if err != nil {
-		return fmt.Sprintf("the forge list cannot be checked: %v", err)
+		return state.ReviewRounds{}, err
 	}
-	forges, source := settings.Forges, state.SettingsPath
-	if len(forges) == 0 {
-		// A saved list counts only while no committed list replaces it; under one, BoardForges holds it.
-		st, err := state.Load(root)
-		if err != nil {
-			return fmt.Sprintf("the saved forge list cannot be checked: %v", err)
-		}
-		source = "the forge list saved in .ateam/state.json"
-		switch {
-		case st.ForgesFromSettings && st.BoardForges != nil:
-			forges = st.BoardForges.Forges
-		case st.ForgesConfigured && !st.ForgesFromSettings:
-			forges = st.Forges
-		}
-	}
-	if len(forges) == 0 {
-		return ""
-	}
-	resolved := "origin"
-	if strings.TrimSpace(os.Getenv("GITEA_URL")) != "" {
-		resolved = "GITEA_URL with origin's repository"
-	}
-	for _, f := range forges {
-		if f.Provider != state.ForgeGitea {
-			continue
-		}
-		addr := parseForgeAddress(cfg.BaseURL)
-		// Gitea reads owner and repository names without regard to case.
-		if addr.host != "" && addr == parseForgeAddress(f.BaseURL) && strings.EqualFold(cfg.Owner, f.Owner) && strings.EqualFold(cfg.Repo, f.Repo) {
-			return ""
-		}
-		return fmt.Sprintf("%s and %s name different Gitea addresses or repositories; make them agree", source, resolved)
-	}
-	return fmt.Sprintf("%s names no Gitea, but %s resolves to one; add the Gitea repository there", source, resolved)
-}
-
-// forgeAddress is a forge's base URL made comparable: a lower-case host without its final root dot, and no default
-// port. Detection and the forge lists have already trimmed a trailing slash.
-type forgeAddress struct{ scheme, host, port, path string }
-
-// parseForgeAddress returns an address with no host when base does not parse.
-func parseForgeAddress(base string) forgeAddress {
-	u, err := url.Parse(strings.TrimSpace(base))
-	if err != nil {
-		return forgeAddress{}
-	}
-	a := forgeAddress{scheme: u.Scheme, host: strings.TrimRight(strings.ToLower(u.Hostname()), "."), port: u.Port(), path: u.Path}
-	if (a.scheme == "https" && a.port == "443") || (a.scheme == "http" && a.port == "80") {
-		a.port = ""
-	}
-	return a
+	return state.ReadReviewRounds(ctx, cfg, pr, policy)
 }
 
 // codexHookTrust asks codex whether it trusts a checkout's hooks (#552); tests substitute it.
@@ -267,10 +184,6 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 	}
 	if *reviewerSession != "" && !sessionID.MatchString(*reviewerSession) {
 		fmt.Fprintln(os.Stderr, "ateam review: --reviewer-session must be 1 to 128 of A-Z a-z 0-9 . _ : -")
-		return 2
-	}
-	if why := roundsStop(cachedCard(root, requestForge(ctx, root), pr)); why != "" {
-		fmt.Fprintln(os.Stderr, "ateam review: "+why)
 		return 2
 	}
 	var policy review.Policy
@@ -301,6 +214,10 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			return 2
 		}
 	}
+	rounds, ok := allowedRounds(ctx, root, pr, head, policy)
+	if !ok {
+		return 2
+	}
 	host, envReturn := detectHost(getenv)
 	spec := launchSpec{PR: pr, HeadSHA: head, Implementers: implementers,
 		Eligible: policy.EligibleReviewers(implementers), Host: host, ReturnTo: envReturn, Launch: review.LaunchManual}
@@ -324,10 +241,10 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		}
 		spec.Rereview = "fresh"
 		if !*fresh {
-			spec.Rereview = rereview(ctx, root, &spec, policy, manifest, *reviewerSession, notify, *dryRun, run)
+			spec.Rereview = rereview(ctx, rounds.Review, &spec, policy, manifest, *reviewerSession, notify, *dryRun, run)
 		}
 		if spec.Rereview == "same-session" {
-			recordRequest(ctx, root, spec, previousReviewer(ctx, root, pr), *reviewerSession, *dryRun)
+			recordRequest(ctx, root, spec, previousReviewer(rounds.Review), *reviewerSession, *dryRun)
 			return encodeSpec(out, spec)
 		}
 	}
@@ -380,9 +297,9 @@ func recordRequest(ctx context.Context, root string, spec launchSpec, reviewer r
 	}
 }
 
-// previousReviewer is the run of the cached record a same-session re-review goes back to.
-func previousReviewer(ctx context.Context, root string, pr int) review.Run {
-	if rec := cachedRecord(ctx, root, pr); rec != nil {
+// previousReviewer is the run of the record a same-session re-review goes back to.
+func previousReviewer(rec *review.RecordComment) review.Run {
+	if rec != nil {
 		return review.Run{Provider: rec.Agent, Model: rec.Model, Effort: rec.Effort}
 	}
 	return review.Run{}
@@ -461,11 +378,10 @@ func encodeSpec(out io.Writer, spec launchSpec) int {
 // commit (an approved PR whose catch-up merge touched its files needs a new record, #452),
 // to a reviewer run the merge gate still accepts against these implementers.
 // The notify command runs, as a launch command does, only under review_launch: agent.
-func rereview(ctx context.Context, root string, spec *launchSpec, policy review.Policy, m *hostManifest, session, notify string, dryRun bool, run launchRunner) string {
-	rec := cachedRecord(ctx, root, spec.PR)
+func rereview(ctx context.Context, rec *review.RecordComment, spec *launchSpec, policy review.Policy, m *hostManifest, session, notify string, dryRun bool, run launchRunner) string {
 	switch {
 	case rec == nil:
-		return "no cached record; run ateam state sync"
+		return "no review record on the pull request"
 	case rec.Verdict != "REQUEST CHANGES" && rec.Verdict != "APPROVE":
 		return "record verdict is " + strings.ToLower(cmp.Or(rec.Verdict, "missing"))
 	case spec.HeadSHA == "" || strings.HasPrefix(spec.HeadSHA, rec.SHA):
@@ -501,15 +417,6 @@ func rereview(ctx context.Context, root string, spec *launchSpec, policy review.
 	return "same-session"
 }
 
-// cachedRecord is the newest review record the last ateam state sync cached
-// for the pull request, or nil.
-func cachedRecord(ctx context.Context, root string, pr int) *review.RecordComment {
-	if c := cachedCard(root, requestForge(ctx, root), pr); c != nil {
-		return c.Review
-	}
-	return nil
-}
-
 // requestForge is the forge readPullBody reads the PR from, "github" or "gitea", or "" when none resolves; tests
 // substitute it.
 var requestForge = func(ctx context.Context, root string) string {
@@ -520,43 +427,42 @@ var requestForge = func(ctx context.Context, root string) string {
 	return cfg.Provider
 }
 
-// cachedCard is the PR's card from forge in the sync cache, or nil. The cache keeps both forges' cards (MergeForgeCards),
-// so a number alone could pick the other forge's PR and stop, or let through, the wrong review round (PR #438 review).
-func cachedCard(root, forge string, pr int) *state.BoardCard {
-	st, err := state.Load(root)
+// allowedRounds reads the PR's review rounds and reports whether another one may start, printing why not. A failed
+// read allows none: the records it could not see may already wait for the owner.
+func allowedRounds(ctx context.Context, root string, pr int, head string, policy review.Policy) (state.ReviewRounds, bool) {
+	rounds, err := readRounds(ctx, root, pr, policy)
 	if err != nil {
-		return nil
+		fmt.Fprintf(os.Stderr, "ateam review: request could not check the review rounds: %v; nothing was launched, run it again\n", err)
+		return rounds, false
 	}
-	for i, c := range st.Cards {
-		if c.Type == "pr" && c.Number == pr && c.Forge == forge {
-			return &st.Cards[i]
-		}
+	if why := roundsStop(pr, head, rounds); why != "" {
+		fmt.Fprintln(os.Stderr, "ateam review: "+why)
+		return rounds, false
 	}
-	return nil
+	return rounds, true
 }
 
-// roundsStop says why another review round waits for the owner, or returns "": the last sync read three or more
-// REQUEST CHANGES records on the PR and no review-rounds-continue: line naming that count (#411), offering an outside
-// design read by an architect run before the continue line (#639). It reads the cache,
-// so a round requested before the sync that reads the third record still runs; the coordinator's own stop covers it.
-func roundsStop(c *state.BoardCard) string {
-	if c == nil || len(c.Rejections) < 3 || c.RoundsContinue == len(c.Rejections) {
+// roundsStop says why another review round waits for the owner, or returns "": the PR holds three or more
+// REQUEST CHANGES records and no review-rounds-continue: line naming that count (#411), offering an outside
+// design read by an architect run before the continue line (#639).
+func roundsStop(pr int, head string, rounds state.ReviewRounds) string {
+	n := len(rounds.Rejections)
+	if n < 3 || rounds.Continue == n {
 		return ""
 	}
-	n := len(c.Rejections)
 	var b strings.Builder
-	fmt.Fprintf(&b, "PR #%d has %d REQUEST CHANGES records, so the next review round waits for the owner's decision.\n", c.Number, n)
+	fmt.Fprintf(&b, "PR #%d has %d REQUEST CHANGES records, so the next review round waits for the owner's decision.\n", pr, n)
 	b.WriteString("When the findings share one mechanism, pick an outside design read first: the coordinator starts a read-only architect run on a different model (.agents/contracts/architect.md) that answers in the change's design.md, and the revised design is approved before code resumes.\n")
 	fmt.Fprintf(&b, "To allow one more round, the owner, or a judge the coordinator started, posts this line in a PR comment:\n%s %d\n",
 		state.RoundsContinuePrefix, n)
-	for i, r := range c.Rejections {
+	for i, r := range rounds.Rejections {
 		who := cmp.Or(r.Agent, "unnamed agent")
 		if r.Model != "" {
 			who += " (" + r.Model + ", " + cmp.Or(r.Effort, "no effort") + ")"
 		}
 		fmt.Fprintf(&b, "  REQUEST CHANGES %d: at %s by %s %s\n", i+1, r.SHA, who, r.URL)
 	}
-	fmt.Fprintf(&b, "  PR head at the last sync: %s", cmp.Or(c.HeadSHA, "unknown"))
+	fmt.Fprintf(&b, "  PR head: %s", cmp.Or(head, "unknown"))
 	return b.String()
 }
 

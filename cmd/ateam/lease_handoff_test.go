@@ -116,7 +116,7 @@ func TestStateHandoffReportsUnreleasedLease(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestStateHandoffRecordsClaudeCodeSession(t *testing.T) {
 	// /handoff from Claude Code's Bash tool passes no --session; the export must still name the session (#293).
 	dir := t.TempDir()
