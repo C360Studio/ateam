@@ -56,13 +56,14 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 	fixed := func(answer string) func(string) string { return func(string) string { return answer } }
 	type remotes map[string]string
 	type change struct{ origin, settings string }
-	const reads, other, refused = "reads o/a", "reads another PR", "refused"
+	// stopped is a request that cannot tell which repository was chosen, so it reads nothing (#821).
+	const reads, other, refused, stopped = "reads o/a", "reads another PR", "refused", "stopped"
 	for _, tc := range []struct {
 		name     string
 		gitea    bool
 		remotes  remotes // origin o/a when nil
 		settings string  // the committed forge, "" for no file
-		base     string  // the committed Gitea address; "" is the server's own
+		url      string  // GITEA_URL; "" is the server's own address, which the settings always name
 		renamed  bool    // o/a answers as o/new
 		move     *change // applied before a sync that fails
 		cache    string  // "": o/a's card; "none", "broken" or "unreadable"
@@ -88,10 +89,10 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		{name: "renamed, origin holds the old name", renamed: true, want: reads},
 		{name: "renamed, settings moved to the new name, sync fails", settings: "o/a", renamed: true, move: &change{settings: "o/new"}, want: reads},
 		{name: "renamed, origin moved to the new name, sync fails", renamed: true, move: &change{origin: "o/new"}, want: reads},
-		{name: "settings do not parse", settings: "{nope", want: reads},
+		{name: "settings do not parse", settings: "{nope", want: stopped},
 		{name: "no cached card", cache: "none", want: reads},
 		{name: "cache does not parse", cache: "broken", want: reads},
-		{name: "cache cannot be opened", cache: "unreadable", want: reads},
+		{name: "cache cannot be opened", cache: "unreadable", want: stopped},
 		{name: "records on the second page", answer: func(list string) string { return comments("x", "y") + list }, want: reads},
 		{name: "ATEAM_FORGE github over GITEA_URL", forge: "github", want: reads},
 		{name: "read fails", answer: fixed(""), want: refused},
@@ -106,11 +107,12 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		{name: "gitea, ATEAM_FORGE over a github.com origin", gitea: true, forge: "gitea", want: reads},
 		{name: "gitea, origin moved, sync fails", gitea: true, move: &change{origin: "o/b"}, want: other},
 		{name: "gitea, origin moved, sync and scan fail", gitea: true, move: &change{origin: "o/b"}, badScan: true, want: other},
-		{name: "gitea, settings and origin differ", gitea: true, settings: "o/a", remotes: remotes{"origin": "o/b"}, want: other},
-		{name: "gitea, two addresses", gitea: true, settings: "o/a", base: "localhost", want: reads},
-		{name: "gitea, two addresses, another repository", gitea: true, settings: "o/a", base: "localhost", remotes: remotes{"origin": "o/b"}, want: other},
-		{name: "gitea, settings name the old server", gitea: true, settings: "o/a", base: "https://old.example.test", want: reads},
-		{name: "gitea, server moved, no records there", gitea: true, settings: "o/a", base: "https://old.example.test", answer: fixed("[]"), want: other},
+		{name: "gitea, settings and origin differ", gitea: true, settings: "o/a", remotes: remotes{"origin": "o/b"}, want: reads},
+		{name: "gitea, settings and origin differ the other way", gitea: true, settings: "o/b", want: other},
+		{name: "gitea, two addresses", gitea: true, settings: "o/a", url: "localhost", want: reads},
+		{name: "gitea, two addresses, another repository", gitea: true, settings: "o/b", url: "localhost", want: other},
+		{name: "gitea, GITEA_URL names the old server", gitea: true, settings: "o/a", url: "http://127.0.0.1:1", want: reads},
+		{name: "gitea, server moved, no records there", gitea: true, settings: "o/a", url: "http://127.0.0.1:1", answer: fixed("[]"), want: other},
 		{name: "gitea, read fails", gitea: true, answer: fixed(""), want: refused},
 		{name: "gitea, read answers null", gitea: true, answer: fixed("null"), want: refused},
 		{name: "gitea, short answer", gitea: true, total: "9", want: refused},
@@ -120,9 +122,6 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 	} {
 		// Three rejections, then one rejection with the session that wrote it.
 		for _, rejections := range []int{3, 1} {
-			if rejections == 1 && tc.settings == "{nope" {
-				continue // the host's notify text needs the settings, so such a request is refused later on
-			}
 			t.Run(fmt.Sprintf("%s/%d", tc.name, rejections), func(t *testing.T) {
 				var bodies []string
 				for i := range rejections {
@@ -165,7 +164,7 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 					t.Setenv("GITEA_URL", "http://127.0.0.1:1") // nothing answers there
 				}
 				provider, host, key := "github", "https://github.com/", "github|https://api.github.com|o|a"
-				base := tc.base
+				base := ""
 				var online atomic.Bool // a sync that gave up can leave the server still answering it
 				online.Store(true)
 				if tc.gitea {
@@ -180,13 +179,12 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 						_, _ = w.Write(data)
 					}))
 					defer srv.Close()
-					t.Setenv("GITEA_URL", srv.URL)
-					switch base {
-					case "":
-						base = srv.URL
-					case "localhost":
-						base = strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+					base = srv.URL
+					giteaURL := cmp.Or(tc.url, base)
+					if tc.url == "localhost" {
+						giteaURL = strings.Replace(base, "127.0.0.1", "localhost", 1)
 					}
+					t.Setenv("GITEA_URL", giteaURL)
 					provider, host, key = "gitea", "https://git.example.test/", "gitea|"+base+"|o|a"
 					if tc.forge == "gitea" {
 						host = "https://github.com/"
@@ -283,10 +281,15 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 					ran = rec.calls[0][1]
 				}
 				switch {
-				case tc.want == refused || tc.want == reads && rejections == 3:
+				case tc.want == refused || tc.want == stopped || tc.want == reads && rejections == 3:
 					why := "review-rounds-continue: 3"
-					if tc.want == refused {
+					switch {
+					case tc.want == refused:
 						why = "could not check the review rounds"
+					case tc.cache == "unreadable":
+						why = "read state cache"
+					case tc.want == stopped:
+						why = ".agents/ateam.json"
 					}
 					if code != 2 || len(rec.calls) != 0 || out.Len() != 0 || !strings.Contains(stderr, why) {
 						t.Fatalf("exit %d, calls %q, output %q, stderr %q; want 2 naming %q, with nothing run or printed", code, rec.calls, out.String(), stderr, why)

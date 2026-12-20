@@ -141,9 +141,29 @@ type launchSpec struct {
 	Rereview string `json:"rereview,omitempty"`
 }
 
+// requestForgeConfig is the one repository every forge read of a review request goes to: the forge list's when one is
+// committed or saved, else the one the merge check detects. On Gitea it carries the merge check's read token, because a
+// private repository answers 404 without one (#821); gh has its own login.
+func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, error) {
+	listed, ok, err := state.ListedForge(ctx, root)
+	if err != nil {
+		return review.ForgeConfig{}, err
+	}
+	cfg := review.ForgeConfig{Provider: string(listed.Provider), BaseURL: listed.BaseURL, Owner: listed.Owner, Repo: listed.Repo}
+	if !ok {
+		if cfg, _, err = gatecmd.Forge(ctx, root, false); err != nil {
+			return review.ForgeConfig{}, err
+		}
+	}
+	if cfg.Provider == string(state.ForgeGitea) {
+		cfg.Token, err = gatecmd.Token(ctx, state.ForgeConfig{Provider: state.ForgeGitea})
+	}
+	return cfg, err
+}
+
 // readPullBody reads a pull request's description and head; tests substitute it.
 var readPullBody = func(ctx context.Context, root string, pr int) (string, string, error) {
-	cfg, _, err := gatecmd.Forge(ctx, root, false)
+	cfg, err := requestForgeConfig(ctx, root)
 	if err != nil {
 		return "", "", err
 	}
@@ -152,7 +172,7 @@ var readPullBody = func(ctx context.Context, root string, pr int) (string, strin
 
 // readRounds reads the pull request's review rounds from the forge readPullBody reads it from; tests substitute it.
 var readRounds = func(ctx context.Context, root string, pr int, policy review.Policy) (state.ReviewRounds, error) {
-	cfg, _, err := gatecmd.Forge(ctx, root, false)
+	cfg, err := requestForgeConfig(ctx, root)
 	if err != nil {
 		return state.ReviewRounds{}, err
 	}
@@ -420,7 +440,7 @@ func rereview(ctx context.Context, rec *review.RecordComment, spec *launchSpec, 
 // requestForge is the forge readPullBody reads the PR from, "github" or "gitea", or "" when none resolves; tests
 // substitute it.
 var requestForge = func(ctx context.Context, root string) string {
-	cfg, _, err := gatecmd.Forge(ctx, root, false)
+	cfg, err := requestForgeConfig(ctx, root)
 	if err != nil {
 		return ""
 	}

@@ -2848,6 +2848,25 @@ func (st *State) refreshForgeConfig(detected ForgeConfig, committed []ForgeConfi
 	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
 }
 
+// ListedForge is the active entry of the forge list committed in .agents/ateam.json, else of the one saved in the
+// cache, as a refresh selects it; ok is false with neither (#821). It saves nothing. Settings that do not validate and a
+// cache that cannot be opened are errors, because the list they may hold is then unknown.
+func ListedForge(ctx context.Context, root string) (cfg ForgeConfig, ok bool, err error) {
+	settings, _, err := LoadSettings(root)
+	if err != nil {
+		return ForgeConfig{}, false, err
+	}
+	st, err := Load(root)
+	if err != nil {
+		return ForgeConfig{}, false, err
+	}
+	st.refreshForgeConfig(DetectForge(ctx, root, runGitLine(ctx, root, "remote", "get-url", "origin")), settings.Forges)
+	if !st.ForgesConfigured {
+		return ForgeConfig{}, false, nil
+	}
+	return st.Forge, true, nil
+}
+
 // ResolveForge returns the ForgeConfig for provider from st.Forges, or falls back to st.Forge.
 func (st *State) ResolveForge(provider ForgeProvider) ForgeConfig {
 	p := ForgeProvider(strings.ToLower(strings.TrimSpace(string(provider))))
