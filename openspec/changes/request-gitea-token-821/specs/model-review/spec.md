@@ -46,7 +46,7 @@
 - **AND** for a claude or gemini reviewer, or when no run is eligible, they are `/review-pr <n>`
 
 #### Scenario: Repository a forge list names
-- **WHEN** a forge list is committed, or with none committed one is saved from the board, and the entry active for state is a Gitea one
+- **WHEN** a forge list is committed, or with none committed an earlier release's board saved one in `.ateam/state.json`, and the entry active for state is a Gitea one
 - **THEN** the PR is read at that entry's address, owner and repository, wherever origin or `GITEA_URL` points, and no other server gets a request
 - **AND** with no list it is read where forge detection resolves, and on GitHub through `gh`, which picks the repository itself
 - **AND** a forge only remembered from an earlier sync, or a copy of a removed committed list, is not a list
@@ -57,6 +57,50 @@
 - **AND** with no token set the read is anonymous
 
 #### Scenario: Forge choice that cannot be read
-- **WHEN** `.agents/ateam.json` is invalid, `.ateam/state.json` cannot be opened, or the saved list is empty
+- **WHEN** `.agents/ateam.json` is invalid or `.ateam/state.json` cannot be opened
 - **THEN** the command exits 2 naming the cause and contacts no server
 - **AND** a state file that does not parse is recovered as everywhere else, and the request goes on as with no saved list
+
+### Requirement: Owner decision after the third rejecting review
+`ateam review request <pr>` SHALL exit 2, launching nothing and sending nothing to a reviewer session, when the PR's comments, read by that request, hold three or more review records with `Verdict: REQUEST CHANGES` on the PR and the newest unfenced `review-rounds-continue: <n>` comment line does not name that count. Its stderr SHALL name the line to post, offer an outside design read by an architect run, and list each rejecting round's reviewed sha and reviewer run.
+
+#### Scenario: Third rejection stops the next round
+- **WHEN** the PR holds three `REQUEST CHANGES` records for the PR and no continue line
+- **THEN** the command exits 2, runs no command, prints no tool text, and stderr names `review-rounds-continue: 3`
+
+#### Scenario: Third rejection offers an outside design read
+- **WHEN** the PR holds three `REQUEST CHANGES` records for the PR and no continue line
+- **THEN** stderr names an outside design read by an architect run before the continue line
+
+#### Scenario: Two rejections pass
+- **WHEN** the PR holds two `REQUEST CHANGES` records
+- **THEN** the request proceeds as before
+
+#### Scenario: The decision lifts one round
+- **WHEN** the PR holds three `REQUEST CHANGES` records and a comment line `review-rounds-continue: 3`
+- **THEN** the request proceeds
+- **AND** after a fourth `REQUEST CHANGES` record with only that line, the command exits 2 naming `review-rounds-continue: 4`
+
+#### Scenario: Same-session re-review stops too
+- **WHEN** `--reviewer-session` is given and the stop applies
+- **THEN** nothing is sent to the reviewer session and the command exits 2
+
+#### Scenario: Fenced line ignored
+- **WHEN** the only continue line sits inside a code fence
+- **THEN** it does not lift the stop
+
+#### Scenario: An unread comments page keeps the rejections
+- **WHEN** the PR holds three `REQUEST CHANGES` records and the request's read of its comments fails, answers something other than a list, or on Gitea holds a different number of comments than `X-Total-Count` names
+- **THEN** the command exits 2 naming the reason, runs no command, prints no launch spec, and uses no cached record in its place
+- **AND** it does the same when the PR's number of records is not known, with or without a cached card
+
+#### Scenario: Another repository's pull request of the same number
+- **WHEN** `.ateam/state.json` holds a PR of the requested number with three `REQUEST CHANGES` records from another repository, after the origin or the committed settings changed or while the two name different repositories, and the requested PR holds none
+- **THEN** the request proceeds, and its re-review uses no record of the other PR
+- **AND** the same holds when the local state scan fails
+
+#### Scenario: The stop does not depend on the cache
+- **WHEN** the requested PR holds three `REQUEST CHANGES` records and no continue line, and the cache has no card for it or was cleared by a change of repository whose sync failed
+- **THEN** the command exits 2 naming `review-rounds-continue: 3`
+- **AND** it does so in a fork checkout whose `upstream` is the PR's repository, with no origin, after a GitHub repository rename whether the checkout names the old or the new name, and when the settings and the request reach one Gitea server by two addresses
+- **AND** with a cache that cannot be opened the request stops before it reads the PR, as *Forge choice that cannot be read* says
