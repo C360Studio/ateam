@@ -25,4 +25,4 @@ No task changes a gate file.
 
 ## 3. Close
 
-- [ ] 3.1 After merging `main`, rebuild the spec delta from `main`'s current Requirements. After the approving review record, archive this change in a document-only commit.
+- [x] 3.1 Approved at 64b5963 in review round 2. `main` had not moved since the last merge and both Requirements are unchanged there, so the spec delta stands; this commit, which touches only documents, archives the change.
