@@ -73,6 +73,12 @@ func TestFormatUsage(t *testing.T) {
 	if got := formatUsage(rep, now); got != want {
 		t.Errorf("columns:\n%s\nwant:\n%s", got, want)
 	}
+
+	// A host that is not installed has no line and does not widen the columns.
+	rep.Hosts[0].NotInstalled, rep.Hosts[2].NotInstalled = true, true
+	if got, want := formatUsage(rep, now), "Codex  weekly  █████░░░░░░░░░░░░░░░   27% used  resets Dec 21 14:05\n"; got != want {
+		t.Errorf("one installed:\n got %q\nwant %q", got, want)
+	}
 }
 
 // spec: harness / Usage command
@@ -86,6 +92,7 @@ func TestUsageCommand(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir()) // installed, so unknown keeps its line on a machine without claude
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 
@@ -114,5 +121,31 @@ func TestUsageCommand(t *testing.T) {
 	if h := rep.Hosts[2]; h.Host != "antigravity" || h.ReadAt == nil || len(h.Windows) != 1 ||
 		h.Windows[0].RemainingFraction == nil || *h.Windows[0].RemainingFraction != 0.41 || h.Windows[0].UsedPercent != nil {
 		t.Errorf("--json antigravity = %+v, want the host's own remaining fraction", h)
+	}
+}
+
+// spec: harness / Usage command
+func TestUsageNoServiceInstalled(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	code, stdout, stderr := captureBoth(t, func() int { return run([]string{"usage"}) })
+	if want := "no service found: Claude Code, Codex and Antigravity are not installed\n"; code != 0 || stdout != want || stderr != "" {
+		t.Errorf("usage = %d, stdout %q, stderr %q; want 0 and %q", code, stdout, stderr, want)
+	}
+	code, stdout, _ = captureBoth(t, func() int { return run([]string{"usage", "--json"}) })
+	var rep struct{ Hosts []map[string]any }
+	if err := json.Unmarshal([]byte(stdout), &rep); err != nil || code != 0 || len(rep.Hosts) != 3 {
+		t.Fatalf("usage --json = %d, %v:\n%s", code, err, stdout)
+	}
+	// The members an unknown host had before #808, and no other.
+	for i, name := range []string{"claude", "codex", "antigravity"} {
+		h := rep.Hosts[i]
+		if h["host"] != name || h["status"] != "unknown" || h["reason"] == "" || h["source"] == nil || h["stability"] == nil || len(h) != 5 {
+			t.Errorf("--json host %d = %v, want %s unknown with a reason and no new member", i, h, name)
+		}
 	}
 }

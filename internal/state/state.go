@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -926,12 +927,25 @@ func (st *State) syncWorktreeHead(branch, sha string) bool {
 	for i := range st.Git.Worktrees {
 		if strings.TrimSpace(st.Git.Worktrees[i].Branch) == branch {
 			if st.Git.Worktrees[i].Head != sha {
-				st.Git.Worktrees[i].Head = sha
+				st.setWorktreeHead(i, branch, sha)
 				changed = true
 			}
 		}
 	}
 	return changed
+}
+
+// setWorktreeHead moves a cached worktree to a branch and head read without counting. Counts and merges concluded before
+// say nothing about them, and a moved default branch voids every worktree's (#814).
+func (st *State) setWorktreeHead(i int, branch, sha string) {
+	if old := st.Git.Worktrees[i]; strings.TrimSpace(old.Branch) != branch || !SameCommitSHA(old.Head, sha) {
+		for k := range st.Git.Worktrees {
+			if wt := &st.Git.Worktrees[k]; k == i || st.isDefaultBranch(branch) {
+				wt.AheadCount, wt.BehindCount, wt.MergedIntoMain = 0, 0, false
+			}
+		}
+	}
+	st.Git.Worktrees[i].Branch, st.Git.Worktrees[i].Head = branch, sha
 }
 
 // SetHandoff records h in st.Handoffs under its "<agent>@<branch>" slot and aliases st.LastHandoff to that slot.
@@ -1343,8 +1357,7 @@ func (st *State) reconcileLiveBranchHeads(root string) bool {
 			if wtBr == "HEAD" {
 				wtBr = ""
 			}
-			st.Git.Worktrees[i].Branch = wtBr
-			st.Git.Worktrees[i].Head = wtSHA
+			st.setWorktreeHead(i, wtBr, wtSHA)
 		}
 	}
 	return updated
@@ -2128,6 +2141,36 @@ func (st *State) branchReferenced(branch string) bool {
 	return false
 }
 
+// forgetOtherTargets drops the cards, milestones and sync time of every provider whose cache was read from a repository
+// that is no longer its configured one. A sync alone does not: MergeForgeCards keeps a merged PR card whose branch is
+// checked out, so prune removed a worktree because the previous repository had merged its PR number and head (#814).
+// What was concluded from those cards, worktrees read as merged and handoffs marked stale, the caller redoes with
+// ReconcileWorktrees and refreshHandoffStaleness before it saves.
+func (st *State) forgetOtherTargets() {
+	forgot := false
+	for p, recorded := range st.ForgeSyncTarget {
+		if recorded == forgeTargetKey(st.ResolveForge(p)) {
+			continue
+		}
+		st.Cards = slices.DeleteFunc(st.Cards, func(c BoardCard) bool { return cardForgeProvider(c) == p })
+		delete(st.ForgeSyncTarget, p)
+		delete(st.ForgeMilestones, p)
+		// A zero time, not a missing one: it says the provider was synced before, which keeps RefreshWithBestEffortSync
+		// reading it when it is not the active one.
+		if st.ForgeSyncedAt == nil {
+			st.ForgeSyncedAt = map[ForgeProvider]time.Time{}
+		}
+		st.ForgeSyncedAt[p] = time.Time{}
+		forgot = true
+	}
+	if !forgot {
+		return
+	}
+	// Cleared first: with no forge left SyncedAtFor answers with BoardSyncedAt itself, the forgotten read's time.
+	st.BoardSyncedAt = time.Time{}
+	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
+}
+
 // PublishForgeRead records one finished read of cfg's repository, cards and milestones together, under the target it
 // read. When that is no longer the provider's configured target, changed or removed while the read ran, it records
 // nothing and returns an error: the cards and counts would otherwise be stored as another repository's, and that
@@ -2138,6 +2181,8 @@ func (st *State) PublishForgeRead(cfg ForgeConfig, unconfigured bool, cards []Bo
 	if current != read && (current != "" || !unconfigured) {
 		return fmt.Errorf("the %s repository changed while %s/%s was being read, so that read was dropped; sync again", cfg.Provider, cfg.Owner, cfg.Repo)
 	}
+	// Before the new label, which would otherwise vouch for the cards the merge keeps.
+	st.forgetOtherTargets()
 	// Labelled before the merge, which reconciles worktrees by each forge's freshness.
 	if read != "" {
 		if st.ForgeSyncTarget == nil {
@@ -2251,6 +2296,12 @@ func selectDoneBranchPR(branchPRs []BoardCard, wtHead string, wantMerged bool) *
 	return fallback
 }
 
+// ancestorOfMain reports whether the cached git snapshot shows wt's head in the default branch: counted none ahead and
+// some behind, or at the default branch's own head. Two zero counts alone can also mean git could not count.
+func (st *State) ancestorOfMain(wt Worktree) bool {
+	return wt.AheadCount == 0 && (wt.BehindCount > 0 || wt.Head != "" && SameCommitSHA(wt.Head, st.defaultBranchHead()))
+}
+
 // ReconcileWorktrees updates each Worktree.MergedIntoMain using synced PR cards (matching UI's rule) with branch ancestry (ahead == 0) as fallback.
 func (st *State) ReconcileWorktrees() {
 	if st == nil {
@@ -2262,6 +2313,8 @@ func (st *State) ReconcileWorktrees() {
 		if branch == "" || st.isDefaultBranch(branch) || branch == "detached" || branch == "HEAD" {
 			continue
 		}
+		// From the snapshot each time: a merge known only from a PR card must not outlive that card (#814).
+		wt.MergedIntoMain = st.ancestorOfMain(*wt)
 		branchPRs, _ := st.branchPRCardsForWorktree(*wt)
 		hasOpenPR := false
 		for _, c := range branchPRs {
@@ -2298,10 +2351,15 @@ func (st *State) ReconcileWorktrees() {
 // ForgeCacheStaleThreshold is the age beyond which cached forge PR labels carry a cache-age caveat.
 const ForgeCacheStaleThreshold = 10 * time.Minute
 
+// cardForgeProvider is the forge c came from, "" for a local card. Only a card that names no forge is placed by its ID:
+// a card made on the board can have any ID and stays this checkout's own (#814).
 func cardForgeProvider(c BoardCard) ForgeProvider {
 	p := ForgeProvider(strings.ToLower(strings.TrimSpace(c.Forge)))
 	if p == ForgeGitHub || p == ForgeGitea {
 		return p
+	}
+	if p != "" {
+		return ""
 	}
 	id := strings.ToUpper(strings.TrimSpace(c.ID))
 	if strings.HasPrefix(id, "GH-") {
@@ -2425,7 +2483,17 @@ func (st *State) branchPRCardsForWorktree(wt Worktree) ([]BoardCard, func(ForgeP
 	newerProvider := map[ForgeProvider]time.Time{}
 	if wtState != nil {
 		for _, p := range []ForgeProvider{ForgeGitHub, ForgeGitea} {
-			wtSync := wtState.SyncedAtFor(wtState.forgeConfigForProvider(p))
+			// Only what was read from the repository this checkout names for p: the linked worktree may be set to another
+			// one, or have let gh pick it (#814). An unlabelled cache was read from the one in its own settings.
+			ours := st.ResolveForge(p)
+			read := wtState.ForgeSyncTarget[p]
+			if read == "" {
+				read = forgeTargetKey(wtState.ResolveForge(p))
+			}
+			if ours.Provider != p || read != forgeTargetKey(ours) {
+				continue
+			}
+			wtSync := wtState.SyncedAtFor(ours)
 			if !wtSync.IsZero() && wtSync.After(baseSyncedAt(p)) {
 				newerProvider[p] = wtSync
 			}
@@ -2831,6 +2899,7 @@ func refreshLocal(ctx context.Context, root string) (*State, error) {
 	return Update(root, func(st *State) error {
 		st.Git = gs
 		st.refreshForgeConfig(detectedForge, committedForges)
+		st.forgetOtherTargets()
 		st.Shortcuts = shortcuts
 		if holdErr == nil {
 			st.Holds = holds
@@ -2871,7 +2940,8 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 	var toSync []ForgeConfig
 	for _, cfg := range MergeConfiguredForges(st.Forge, st.Forges) {
 		syncedAt := st.SyncedAtFor(cfg)
-		if cfg.Provider != st.Forge.Provider && syncedAt.IsZero() && !st.hasCardsForProvider(cfg.Provider) {
+		_, syncedBefore := st.ForgeSyncedAt[cfg.Provider]
+		if cfg.Provider != st.Forge.Provider && !syncedBefore && !st.hasCardsForProvider(cfg.Provider) {
 			continue
 		}
 		if maxAge > 0 && !syncedAt.IsZero() && time.Since(syncedAt) < maxAge {
@@ -2905,12 +2975,17 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 		syncedResults = append(syncedResults, syncedForge{cfg: cfg, cards: cards, milestones: milestones, milestonesErr: milestonesErr})
 	}
 	updated, err := Update(root, func(cur *State) error {
+		// The board can have changed the target since the refresh above, and a failed or superseded read publishes nothing.
+		cur.forgetOtherTargets()
 		for _, res := range syncedResults {
 			if err := cur.PublishForgeRead(res.cfg, false, res.cards, res.milestones, res.milestonesErr); err != nil {
 				syncErrors = append(syncErrors, err.Error())
 			}
 		}
 		cur.BoardSyncError = strings.Join(syncErrors, "; ")
+		// Also when nothing was forgotten: a linked cache alone can have called a worktree merged.
+		cur.ReconcileWorktrees()
+		cur.refreshHandoffStaleness(false, false)
 		return nil
 	})
 	if err != nil {
@@ -3098,17 +3173,7 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 			break
 		}
 	}
-	// With default_branch unset, main or master is the default branch, so ahead/behind counts against whichever
-	// exists locally, main first (#461).
-	aheadBase := gs.DefaultBranch
-	if aheadBase == "" {
-		for _, b := range fallbackDefaultBranches {
-			if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+b) != "" {
-				aheadBase = b
-				break
-			}
-		}
-	}
+	aheadBase := localDefaultCommit(ctx, root, gs.DefaultBranch)
 	gs.Worktrees = parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
 	for i := range gs.Worktrees {
 		wt := &gs.Worktrees[i]
@@ -3145,6 +3210,22 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 		}
 	}
 	return gs
+}
+
+// localDefaultCommit is the full commit ID of the local branch worktrees are judged against: the configured one, else
+// whichever of main and master exists, main first (#461), else "". show-ref reads that branch alone; rev-parse would
+// also take a tag named main, or one named refs/heads/main when the branch is missing (#814).
+func localDefaultCommit(ctx context.Context, root, configured string) string {
+	branches := fallbackDefaultBranches[:]
+	if configured != "" {
+		branches = []string{configured}
+	}
+	for _, b := range branches {
+		if commit := runGitLine(ctx, root, "show-ref", "--verify", "--hash", "refs/heads/"+b); commit != "" {
+			return commit
+		}
+	}
+	return ""
 }
 
 func currentOSUser() string {
