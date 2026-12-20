@@ -50,7 +50,7 @@ func TestFormatUsage(t *testing.T) {
 		{"resets one second from now", usage.Window{Window: "seven_day", UsedPercent: ptr(50.0), ResetsAt: ptr(now.Add(time.Second))},
 			"weekly  ██████████░░░░░░░░░░   50% used  resets Dec 19 12:00"},
 		{"resets now", usage.Window{Window: "seven_day", UsedPercent: ptr(50.0), ResetsAt: &now}, "weekly  unknown (reset passed at Dec 19 12:00)"},
-		{"disabled", usage.Window{Group: "Claude and GPT models", Window: "5h", Disabled: true}, "Claude and GPT models 5-hour  disabled"},
+		{"disabled", usage.Window{Group: "Gemini Models", Window: "5h", Disabled: true}, "Gemini Models 5-hour  disabled"},
 		{"other name", usage.Window{Window: "spend_limit", ResetsAt: later}, "spend_limit  unknown (usage not reported)"},
 		{"five hours in minutes", usage.Window{Window: "primary", WindowMinutes: ptr(int64(300))}, "5-hour  unknown (usage not reported)"},
 		{"days", usage.Window{Window: "primary", WindowMinutes: ptr(int64(4320))}, "3-day  unknown (usage not reported)"},
