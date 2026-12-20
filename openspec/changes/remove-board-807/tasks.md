@@ -18,10 +18,16 @@ Gate files this change edits: `Taskfile.yml`, `.github/workflows/ci.yml`, `.gite
 - [x] 2.4 D2, D3, D4, D7: delete code and fields only the board used, with the keeping of hand-made cards and the sample-card filter (premise: design Context). Tests that only used a hand-made card as a fixture use a forge card; assertions that one survives go. Accept: `deadcode ./cmd/ateam` reports only what it reported at the merged base; the four `State` methods are gone; a cache file holding a forge chosen in the board still loads with it in effect; doctor's report has no `running_serve_pids`. Done; `user_name` and `user_email`, which only the board's badge read, go from the cached git facts by the same rule.
 - [x] 2.5 Retarget citations in tests that stay: those of removed Requirements (premise: `internal/state/board_card_test.go`, `openspec_specs_test.go`, `worktree_changes_test.go`, `state_test.go:715,738`) and the 50 of *Durable shared state and five-field handoff*, to its new name. Accept: `task test:spec` passes.
 - [x] 2.6 Gate file `Taskfile.yml`: remove the `ui:*` and `serve` tasks and their steps in `build`, `verify` and `test:spec` (premise: `Taskfile.yml:78-154`). Accept: `task build` in a fresh clone works without Node or npm; `TestVerificationRunsAttributionGate` pins the new command.
-- [ ] 2.7 Gate files `.github/workflows/ci.yml` and `.gitea/workflows/ci.yml`: remove the `ui` installs, cache paths, journeys and trace upload; D6 for Chromium (premise: lines 35-86 and 103-121 of each). Accept: the parity tests over both workflows pass; `Verify` and `Adoption` pass on the pull request.
+- [x] 2.7 Gate files `.github/workflows/ci.yml` and `.gitea/workflows/ci.yml`: remove the `ui` installs, cache paths, journeys and trace upload; D6 for Chromium (premise: lines 35-86 and 103-121 of each). Accept: the parity tests over both workflows pass; `Verify` and `Adoption` pass on the pull request (the run is named in the ready handoff).
 - [x] 2.8 Docs: README, AGENTS.md (under 24,000 bytes), `.agents/README.md`, `.agents/protocol.md` § 2 Gate 1, the preflight skill, `docs/daily-use.md`, `adoption.md`, `brownfield.md`, `mcp.md`, `hook-flow.md`, `hosts.md`, `model-review.md`, `openspec/config.yaml`, `ateam statusline` help, and the shipped templates that repeat any of it. Accept: a search for `ateam serve`, `ui:` tasks, `/api/` routes and webhooks finds only archived changes, ADRs and adopter examples; the docs name `ateam usage` and `ateam state next`.
 - [x] 2.9 `.gitignore` (D9), and the release note in the pull request description.
-- [ ] 2.10 `task verify`, `task adoption:check` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
+- [x] 2.10 `task verify`, `task adoption:check` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here. At 002c306, clean tree, macOS, Node 26: `task verify` exit 0, `task adoption:check` exit 0 (four fixtures), `./bin/ateam doctor --check` exit 0. A fresh clone runs `task build` with no Node on `PATH`; `ateam serve` exits 1.
+  - Decision: generated checks stay for the sync history (`TestPropMergeForgeCardsHistory`, less hand-made cards); examples suffice for the rest, which removes code.
+  - Rule: a sync drops its own provider's missing cards and keeps the other forge's.
+  - Inputs: sync batches from both forges in random order.
+  - Run: seed 1320, 100 histories, at least 300 steps checked; every decision branch reached.
+  - Mutation: `detection` for a sync that keeps its own stale cards (`TestMergeForgeCardsSyncRules`) and for a parser that reads past the listed sections (`TestParseSpecRequirements`).
+  - Not covered: the workflow steps on Gitea.
 
 ## 3. Close
 
