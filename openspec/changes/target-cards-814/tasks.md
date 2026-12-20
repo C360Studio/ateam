@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md`. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md` and `design.md`. Approved by the judge for the owner ([ruling](https://github.com/C360Studio/ateam/pull/816#issuecomment-7888468010)).
 - [x] 1.2 Earlier approval, of the target rules alone, at `sha256:71447bfc9678` (2026-12-19); and of the design, by the judge for the owner, at `sha256:4a194e0e3163` ([ruling](https://github.com/C360Studio/ateam/pull/816#issuecomment-7874708767)).
 
 ## 2. Implementation
