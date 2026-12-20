@@ -214,13 +214,8 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			return 2
 		}
 	}
-	rounds, err := readRounds(ctx, root, pr, policy)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ateam review: request could not check the review rounds: %v; nothing was launched, run it again\n", err)
-		return 2
-	}
-	if why := roundsStop(pr, head, rounds); why != "" {
-		fmt.Fprintln(os.Stderr, "ateam review: "+why)
+	rounds, ok := allowedRounds(ctx, root, pr, head, policy)
+	if !ok {
 		return 2
 	}
 	host, envReturn := detectHost(getenv)
@@ -430,6 +425,21 @@ var requestForge = func(ctx context.Context, root string) string {
 		return ""
 	}
 	return cfg.Provider
+}
+
+// allowedRounds reads the PR's review rounds and reports whether another one may start, printing why not. A failed
+// read allows none: the records it could not see may already wait for the owner.
+func allowedRounds(ctx context.Context, root string, pr int, head string, policy review.Policy) (state.ReviewRounds, bool) {
+	rounds, err := readRounds(ctx, root, pr, policy)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ateam review: request could not check the review rounds: %v; nothing was launched, run it again\n", err)
+		return rounds, false
+	}
+	if why := roundsStop(pr, head, rounds); why != "" {
+		fmt.Fprintln(os.Stderr, "ateam review: "+why)
+		return rounds, false
+	}
+	return rounds, true
 }
 
 // roundsStop says why another review round waits for the owner, or returns "": the PR holds three or more
