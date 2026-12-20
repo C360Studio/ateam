@@ -1,5 +1,6 @@
 # Proposal: request-gitea-token-821
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, medium) sha256:f601e569d12b
 
 ## Track
 

@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Revised `proposal.md` and spec delta approved. The owner approved sha256:39c825b98727 on 2026-12-20; merging `main` then showed that #819's *The stop does not depend on the cache* contradicts this change's *Forge choice that cannot be read*. Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.1 Revised `proposal.md` and spec delta approved. The owner approved sha256:39c825b98727 on 2026-12-20; merging `main` then showed that #819's *The stop does not depend on the cache* contradicts this change's *Forge choice that cannot be read*.
 
 ## 2. Implementation
 
