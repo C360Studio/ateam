@@ -41,6 +41,13 @@ func TestStateHandoffAndPickupSurviveStrayHold(t *testing.T) {
 	if !strings.Contains(st.HoldScanError, "openspec/changes/stray/tasks.md:3: Hold: outside task block") {
 		t.Fatalf("HoldScanError = %q, want the stray line named", st.HoldScanError)
 	}
+	// A change whose tasks.md cannot be read stops the queue scan too, and both errors are kept.
+	if err := os.MkdirAll(filepath.Join(dir, "openspec", "changes", "unreadable", "tasks.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = state.Refresh(t.Context(), dir, false); err != nil || !strings.Contains(st.HoldScanError, "queue unavailable: cannot read openspec/changes/unreadable/tasks.md") {
+		t.Fatalf("refresh: %v, HoldScanError %q; want the queue error recorded", err, st.HoldScanError)
+	}
 	if len(st.Holds) != 1 || st.Holds[0].Text != "Hold: cached" {
 		t.Fatalf("expected the cached holds kept, got %+v", st.Holds)
 	}

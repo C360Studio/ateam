@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,19 +59,12 @@ func gitOrigin(t *testing.T, root string, args ...string) {
 	}
 }
 
-// giteaSends are the six places internal/state sends a request to a Gitea.
+// giteaSends are the five places internal/state sends a request to a Gitea.
 var giteaSends = map[string]func(cfg ForgeConfig) error{
 	"board":      func(cfg ForgeConfig) error { _, err := SyncForgeBoard(context.Background(), ".", cfg); return err },
 	"milestones": func(cfg ForgeConfig) error { _, err := SyncForgeMilestones(context.Background(), ".", cfg); return err },
 	"statuses": func(cfg ForgeConfig) error {
 		_, err := PublishCommitStatuses(context.Background(), ".", cfg, strings.Repeat("1", 40), []CommitStatus{{Context: "c", State: "success"}})
-		return err
-	},
-	"files": func(cfg ForgeConfig) error {
-		f, err := NewForgeFiles(".", cfg)
-		if err == nil {
-			_, err = f.Login(context.Background())
-		}
 		return err
 	},
 	"handoff": func(cfg ForgeConfig) error {
@@ -109,7 +103,7 @@ func TestGiteaSendsRefuseGitHubAddress(t *testing.T) {
 // spec: openspec/specs/harness/spec.md#Requirement: Forge token roles
 func TestListedGitHubAddressNeverFallsBackToOrigin(t *testing.T) {
 	bad := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://github.com", Owner: "o", Repo: "a"}
-	for _, source := range []string{"settings", "board"} {
+	for _, source := range []string{"settings", "saved"} {
 		t.Run(source, func(t *testing.T) {
 			root, sent, _ := explicitForgeRepo(t, "https://gitea.example.test/o/a.git")
 			targetSources[source](t, root, bad)
@@ -207,7 +201,7 @@ func TestExplicitForgeForgetsTheOther(t *testing.T) {
 		})
 	}
 	listed := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://listed.example.test", Owner: "o", Repo: "b"}
-	for _, source := range []string{"settings", "board"} {
+	for _, source := range []string{"settings", "saved"} {
 		t.Run(source+" list wins", func(t *testing.T) {
 			root, sent, ghLog := explicitForgeRepo(t, github)
 			targetSources[source](t, root, listed)
@@ -220,5 +214,78 @@ func TestExplicitForgeForgetsTheOther(t *testing.T) {
 				t.Error("gh was run against the list")
 			}
 		})
+	}
+}
+
+// What was cached from the other forge goes with it: its cards, milestones and sync time, also when the chosen forge
+// cannot be read. With ATEAM_FORGE unset they stay, which shows that the first sync did cache them.
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Forge token roles
+func TestExplicitForgeForgetsCachedData(t *testing.T) {
+	const ghOne = `case "$*" in *comments*) exit 1;; "issue list"*"--state open"*) printf '[{"number":9,"title":"GH issue","state":"OPEN"}]';; ` +
+		`api*milestones*) printf '[{"title":"GH","state":"open","open_issues":1,"closed_issues":1}]';; *) printf '[]';; esac` + "\n"
+	const github, giteaHost = "https://github.com/o/a.git", "https://gitea.example.test/o/old.git"
+	commands := map[string]func(root string) error{
+		"sync":    func(root string) error { _, err := Sync(context.Background(), root, ""); return err },
+		"refresh": func(root string) error { _, err := Refresh(context.Background(), root, false); return err },
+		"pickup": func(root string) error {
+			_, err := RefreshWithBestEffortSync(context.Background(), root, time.Nanosecond)
+			return err
+		},
+	}
+	for _, tc := range []struct {
+		name, first, second, forge string
+		kept, unreadable           bool
+	}{
+		{"unset keeps the gitea", giteaHost, github, "", true, false},
+		{"github forgets the gitea", giteaHost, github, "github", false, false},
+		{"github on the same gitea origin forgets it", giteaHost, giteaHost, "github", false, true},
+		{"unset keeps the github repository", github, giteaHost, "", true, false},
+		{"gitea forgets the github repository", github, giteaHost, "gitea", false, false},
+	} {
+		for command, run := range commands {
+			t.Run(tc.name+"/"+command, func(t *testing.T) {
+				p := startGiteaPair(t, "", "old", "", "new")
+				installForgeCLI(t, "gh", ghOne)
+				root := t.TempDir()
+				gitOrigin(t, root, "init", "-q")
+				gitOrigin(t, root, "remote", "add", "origin", tc.first)
+				point := func(origin string) {
+					gitOrigin(t, root, "remote", "set-url", "origin", origin)
+					t.Setenv("GITEA_URL", "")
+					if origin == giteaHost {
+						t.Setenv("GITEA_URL", p.old.BaseURL)
+					}
+				}
+				point(tc.first)
+				other, card, title := ForgeGitea, "GT-7", "Old"
+				if tc.first == github {
+					other, card, title = ForgeGitHub, "GH-9", "GH"
+				}
+				cached := func() (bool, bool, bool) {
+					st, err := Load(root)
+					if err != nil {
+						t.Fatal(err)
+					}
+					hasCard := slices.ContainsFunc(st.Cards, func(c BoardCard) bool { return c.ID == card })
+					m := st.ForgeMilestones[other]
+					return hasCard, m != nil && len(m.Items) == 1 && m.Items[0].Title == title, !st.ForgeSyncedAt[other].IsZero()
+				}
+				if _, err := Sync(context.Background(), root, ""); err != nil {
+					t.Fatal(err)
+				}
+				if c, m, s := cached(); !c || !m || !s {
+					t.Fatalf("first sync cached card %v, milestones %v, time %v; want all", c, m, s)
+				}
+				point(tc.second)
+				t.Setenv("ATEAM_FORGE", tc.forge)
+				if err := run(root); (err != nil) != (tc.unreadable && command == "sync") {
+					t.Fatalf("%s: %v", command, err)
+				}
+				if c, m, s := cached(); c != tc.kept || m != tc.kept || s != tc.kept {
+					t.Errorf("after the choice: card %v, milestones %v, time %v; want all %v", c, m, s, tc.kept)
+				}
+			})
+		}
 	}
 }

@@ -5,6 +5,8 @@
     "spec:check": "openspec validate --all --strict --no-interactive"
   },
   "devDependencies": {
-    "@fission-ai/openspec": "1.14.3"
+    "@fission-ai/openspec": "1.14.3",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
   }
 }

@@ -24,12 +24,12 @@ Starts only after 1.1 and when the coordinator says so. Does not wait for #822; 
 - Generated checks: not used. The setting, the address and the origin have few kinds, so the table holds every combination. The histories are sync on one forge, then move origin with each setting; both directions are cases. Host spellings are Go's own conversion, not a grammar of ours.
 - Replay on a binary built from this code, with dummy tokens and a transport that records and sends nothing: every route in `design.md` sent no token to a forge that was not chosen, or to github.com as a Gitea; `bücher.example.test:3000/git` was still read with the token; the SSH alias and a plain host behave as before; with `ATEAM_FORGE` unset the requests match `main`'s, except how many `gh` calls start before the first failure cancels the rest.
 - The rows with `ATEAM_FORGE` unset pass on `main`'s `DetectForge`.
-- Not run: a real Gitea, MCP and the board.
+- Not run: a real Gitea.
 
 ### Review round 1
 
 - [x] 2.8 `review notify` no longer leaves the repository to `gh` when GitHub is chosen over a `gitea` host (`PublishCommitStatuses`). Every CLI and MCP command that takes the forge from the state cache has a test starting from a cache that holds the other forge: `TestCommandsIgnoreTheCachedForge`, `TestMCPActionsIgnoreTheCachedForge`. Eight more mutants, all `detection`.
-- [ ] 2.9 After #814 and #807 are in `main`: merge it, confirm that the board's sync and approve handlers and `internal/state/forgefiles.go` are gone, and add the reviewer's history with nonempty cached data (sync a Gitea, move origin, choose GitHub: its cards, milestones and sync time go). If #807 does not land, fix both handlers here.
+- [x] 2.9 `main` merged at 71ec990 (#814 and #807 in). The board's sync and approve handlers and `internal/state/forgefiles.go` are gone, which closes round 1's finding by removal; the case that tested the file writer went too, so five Gitea sends are left. *Forge token roles* is unchanged on `main`, so the spec delta and the digest are as approved. The reviewer's history is `TestExplicitForgeForgetsCachedData`: sync one forge with a card, a milestone and a sync time, move origin, choose a forge, then sync, refresh or pickup; all three go, in both directions, also when GitHub is chosen over the same `gitea` origin and cannot be read, and all three stay with `ATEAM_FORGE` unset. On the merged code 37 mutants, three of them for this test, are all `detection`.
 
 ## 3. Close
 

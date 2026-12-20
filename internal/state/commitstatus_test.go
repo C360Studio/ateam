@@ -274,7 +274,7 @@ func TestRecordStillCurrent(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Informational commit statuses on the PR head
-// spec: harness / Approval digest covers the change's spec deltas
+// spec: harness / Approval digest includes spec deltas
 func TestTouchedChangesAtHead(t *testing.T) {
 	repo := t.TempDir()
 	gitIn(t, repo, "init", "-q", "-b", "main")
@@ -697,7 +697,7 @@ func TestStatusWriteErrorRecordedAndCleared(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Informational commit statuses on the PR head
 func TestBestEffortSyncWritesNoStatus(t *testing.T) {
-	// Pickup, prune, board, MCP and the UI all sync through RefreshWithBestEffortSync; none may write a status.
+	// Pickup, prune, board and MCP all sync through RefreshWithBestEffortSync; none may write a status.
 	root, wt, head := statusRepo(t)
 	gitIn(t, root, "remote", "add", "origin", "https://github.com/o/r.git")
 	if err := Save(wt, &State{Handoffs: map[string]*Handoff{"claude@claude/pr-7": {Branch: "claude/pr-7", CheckpointSHA: head}}}); err != nil {

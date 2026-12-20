@@ -49,30 +49,26 @@ func TestParseTasksMarkdownSpecExamples(t *testing.T) {
 }
 
 // TestMergeForgeCardsSyncRules pins the sync's prune and keep rules with a literal before/batch/after history
-// (#476), taken from the scenario's text: a sync drops legacy demo cards and its own provider's cards it no
-// longer returns, keeps local dashboard cards and the other forge's cards, and keeps a cached hold reason only
-// when the synced card has none.
+// (#476), taken from the scenario's text: a sync drops its own provider's cards it no longer returns, keeps the
+// other forge's cards, and takes the rest as the forge returned them.
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestMergeForgeCardsSyncRules(t *testing.T) {
 	st := State{Cards: []BoardCard{
-		{ID: "ATEAM-1", Number: 1, Title: "Universal CLI lifecycle hooks (Claude, Codex, Gemini) <5ms", Column: "done", Type: "epic", Agent: "gemini", Branch: "gemini/universal-hooks", Milestone: "v0.1 Foundation", Forge: "github"},
-		{ID: "ATEAM-LOCAL-1", Title: "Local", Column: "backlog", Forge: "local"},
 		{ID: "GT-9", Number: 9, Type: "issue", Column: "backlog", Forge: "gitea"},
 		{ID: "GH-2", Number: 2, Type: "issue", Column: "backlog", Forge: "github"},
-		{ID: "GH-3", Number: 3, Type: "issue", Column: "backlog", Forge: "github", HoldReason: "cached"},
-		{ID: "GH-4", Number: 4, Type: "issue", Column: "backlog", Forge: "github", HoldReason: "old"},
+		{ID: "GH-3", Number: 3, Type: "issue", Column: "backlog", Forge: "github"},
+		{ID: "GH-4", Number: 4, Type: "issue", Column: "backlog", Forge: "github"},
 	}}
 	st.MergeForgeCards([]BoardCard{
 		{ID: "GH-3", Number: 3, Type: "issue", Column: "in-progress", Forge: "github"},
-		{ID: "GH-4", Number: 4, Type: "issue", Column: "backlog", Forge: "github", HoldReason: "new"},
+		{ID: "GH-4", Number: 4, Type: "issue", Column: "backlog", Forge: "github"},
 		{ID: "GH-5", Number: 5, Type: "issue", Column: "backlog", Forge: "github"},
 	}, ForgeGitHub)
-	want := []struct{ id, column, hold string }{
-		{"ATEAM-LOCAL-1", "backlog", ""},
-		{"GT-9", "backlog", ""},
-		{"GH-3", "in-progress", "cached"},
-		{"GH-4", "backlog", "new"},
-		{"GH-5", "backlog", ""},
+	want := []struct{ id, column string }{
+		{"GT-9", "backlog"},
+		{"GH-3", "in-progress"},
+		{"GH-4", "backlog"},
+		{"GH-5", "backlog"},
 	}
 	check := func(step string) {
 		t.Helper()
@@ -81,8 +77,8 @@ func TestMergeForgeCardsSyncRules(t *testing.T) {
 		}
 		for i, w := range want {
 			c := st.Cards[i]
-			if c.ID != w.id || c.Column != w.column || c.HoldReason != w.hold {
-				t.Errorf("%s: card %d = {%s %s %q}, want %+v", step, i, c.ID, c.Column, c.HoldReason, w)
+			if c.ID != w.id || c.Column != w.column {
+				t.Errorf("%s: card %d = {%s %s}, want %+v", step, i, c.ID, c.Column, w)
 			}
 		}
 	}
@@ -90,6 +86,6 @@ func TestMergeForgeCardsSyncRules(t *testing.T) {
 
 	// An empty Gitea sync drops only the Gitea card.
 	st.MergeForgeCards(nil, ForgeGitea)
-	want = slices.Delete(want, 1, 2)
+	want = slices.Delete(want, 0, 1)
 	check("empty gitea sync")
 }

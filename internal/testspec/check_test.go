@@ -235,7 +235,7 @@ func TestVitestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modules := filepath.Clean(filepath.Join(cwd, "../../ui/node_modules"))
+	modules := filepath.Clean(filepath.Join(cwd, "../../node_modules"))
 	if err := os.Symlink(modules, filepath.Join(root, "ui/node_modules")); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestTypeScriptResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modules := filepath.Clean(filepath.Join(cwd, "../../ui/node_modules"))
+	modules := filepath.Clean(filepath.Join(cwd, "../../node_modules"))
 	uncited := "import {test} from 'vitest';\ntest('x',()=>{});\n"
 	for _, tc := range []struct {
 		name    string
@@ -325,7 +325,7 @@ func TestModuleTestExtensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../ui/node_modules")), filepath.Join(root, "node_modules")); err != nil {
+	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../node_modules")), filepath.Join(root, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
 	uncited := "import {test} from 'vitest';\ntest('x',()=>{});\n"
@@ -475,7 +475,7 @@ func TestPlaywrightFixtureModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../ui/node_modules")), filepath.Join(root, "node_modules")); err != nil {
+	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../node_modules")), filepath.Join(root, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
 	writeFiles(t, root, map[string]string{

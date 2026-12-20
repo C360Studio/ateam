@@ -51,7 +51,7 @@ func handoffComments(t *testing.T, bodies []string) []forgeComment {
 	return out
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPostPRHandoffCommentSkipsARepeatOfTheNewestHandoff(t *testing.T) {
 	for _, tc := range handoffPostCases {
 		t.Run("github/"+tc.name, func(t *testing.T) {
@@ -119,7 +119,7 @@ func checkHandoffPost(t *testing.T, post HandoffPost, err error, sent, existing 
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPostPRHandoffCommentReportsATimedOutSendAsUncertain(t *testing.T) {
 	old := handoffPostTimeout
 	handoffPostTimeout = 300 * time.Millisecond
@@ -216,7 +216,7 @@ func TestPostPRHandoffCommentReportsATimedOutSendAsUncertain(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPostPRHandoffCommentOnGitHubPostsOnlyToAnOpenPR(t *testing.T) {
 	// The fake answers like real gh: `pr view <branch>` and `pr comment <branch>` find the branch's merged PR #444,
 	// while the open-PR list is empty. A post that addressed the branch would land on the merged PR (#445).
@@ -255,7 +255,7 @@ func TestPostPRHandoffCommentOnGitHubPostsOnlyToAnOpenPR(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPostPRHandoffCommentBoundsAStalledOpenPRLookup(t *testing.T) {
 	// The CLI passes context.Background(), so only the lookup's own budget can end a stalled gh pr list (#483 review).
 	old := HandoffCommentReadTimeout
@@ -301,7 +301,7 @@ func TestPostPRHandoffCommentBoundsAStalledOpenPRLookup(t *testing.T) {
 // TestPostPRHandoffCommentOnGitHubUsesTheConfiguredRepo: every gh call the GitHub handoff post makes carries the
 // configured repository's --repo, as sync's calls do, and none when the configuration names no repository (#623 D4).
 //
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPostPRHandoffCommentOnGitHubUsesTheConfiguredRepo(t *testing.T) {
 	for _, tc := range []struct {
 		name string

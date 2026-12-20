@@ -157,13 +157,13 @@ func TestCommittedForgesAuthoritative(t *testing.T) {
 	detected := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "detected", Repo: "repo"}
 	committedGitHub := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "team", Repo: "app"}
 	committedGitea := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://git.example", Owner: "team", Repo: "app"}
-	uiEdited := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://other.example", Owner: "ui", Repo: "edit"}
+	savedGitea := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://other.example", Owner: "ui", Repo: "edit"}
 
-	t.Run("committed list beats detection, ATEAM_FORGE and a board edit", func(t *testing.T) {
+	t.Run("committed list beats detection, ATEAM_FORGE and a saved list", func(t *testing.T) {
 		t.Setenv("ATEAM_FORGE", "gitea")
 		t.Setenv("GITEA_URL", "https://env.example")
 		root := newRepo(t)
-		if _, err := Update(root, func(st *State) error { return st.UpsertForge(uiEdited) }); err != nil {
+		if _, err := Update(root, func(st *State) error { return saveForge(st, savedGitea) }); err != nil {
 			t.Fatal(err)
 		}
 		writeSettings(t, root, `{"version":1,"forges":[{"provider":"github","owner":"team","repo":"app"}]}`)
@@ -292,7 +292,7 @@ func TestCommittedForgesTransitions(t *testing.T) {
 	t.Setenv("GITEA_URL", "")
 	detected := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "detected", Repo: "repo"}
 	committed := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "team", Repo: "app"}
-	board := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://board.example", Owner: "ui", Repo: "edit"}
+	saved := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://saved.example", Owner: "ui", Repo: "edit"}
 	const committedFile = `{"version":1,"forges":[{"provider":"github","owner":"team","repo":"app"}]}`
 	type want struct {
 		forge        ForgeConfig
@@ -302,7 +302,7 @@ func TestCommittedForgesTransitions(t *testing.T) {
 	}
 	auto := want{forge: detected, forges: []ForgeConfig{detected}}
 	fromFile := want{forge: committed, forges: []ForgeConfig{committed}, configured: true, fromSettings: true}
-	boardEdit := want{forge: detected, forges: []ForgeConfig{detected, board}, configured: true}
+	savedList := want{forge: detected, forges: []ForgeConfig{detected, saved}, configured: true}
 	newRepo := func(t *testing.T) string {
 		t.Helper()
 		root := t.TempDir()
@@ -339,56 +339,18 @@ func TestCommittedForgesTransitions(t *testing.T) {
 			check(t, root, name, auto)
 		})
 	}
-	t.Run("a board edit survives the file coming and going", func(t *testing.T) {
+	t.Run("a saved list survives the file coming and going", func(t *testing.T) {
 		root := newRepo(t)
 		check(t, root, "absent", auto)
-		if _, err := Update(root, func(st *State) error { return st.UpsertForge(board) }); err != nil {
+		if _, err := Update(root, func(st *State) error { return saveForge(st, saved) }); err != nil {
 			t.Fatal(err)
 		}
-		check(t, root, "board edit", boardEdit)
+		check(t, root, "saved list", savedList)
 		writeSettings(t, root, committedFile)
 		check(t, root, "committed", fromFile)
 		check(t, root, "committed again", fromFile)
 		writeSettings(t, root, `{"version":1}`)
-		check(t, root, "key removed", boardEdit)
-		check(t, root, "key removed again", boardEdit)
+		check(t, root, "key removed", savedList)
+		check(t, root, "key removed again", savedList)
 	})
-	// A board edit accepted after the list left the file, before any refresh, must survive the next
-	// refresh (#337 re-review).
-	removeFile := func(t *testing.T, root string) {
-		t.Helper()
-		if err := os.Remove(settingsFile(root)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, c := range []struct {
-		name       string
-		priorBoard bool
-		edit       func(st *State) error
-		want       want
-	}{
-		{name: "add with no saved board edit", edit: func(st *State) error { return st.UpsertForge(board) },
-			want: want{forge: board, forges: []ForgeConfig{board}, configured: true}},
-		{name: "remove with no saved board edit", edit: func(st *State) error { st.RemoveForge(ForgeGitHub); return nil },
-			want: want{forge: ForgeConfig{Provider: ForgeLocal}, configured: true}},
-		{name: "remove with a saved board edit", priorBoard: true, edit: func(st *State) error { st.RemoveForge(ForgeGitea); return nil },
-			want: want{forge: detected, forges: []ForgeConfig{detected}, configured: true}},
-	} {
-		t.Run("committed, file deleted, then "+c.name, func(t *testing.T) {
-			root := newRepo(t)
-			check(t, root, "absent", auto)
-			if c.priorBoard {
-				if _, err := Update(root, func(st *State) error { return st.UpsertForge(board) }); err != nil {
-					t.Fatal(err)
-				}
-			}
-			writeSettings(t, root, committedFile)
-			check(t, root, "committed", fromFile)
-			removeFile(t, root)
-			if _, err := Update(root, c.edit); err != nil {
-				t.Fatal(err)
-			}
-			check(t, root, "after the edit", c.want)
-		})
-	}
 }

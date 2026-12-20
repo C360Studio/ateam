@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"time"
 )
 
@@ -18,10 +17,6 @@ const (
 	StatusOK      = "ok"
 	StatusUnknown = "unknown"
 )
-
-// cacheTTL is how long one reading of every source is reused (design D1): a board polling every few seconds starts
-// at most one agy process and one Codex scan a minute.
-const cacheTTL = 60 * time.Second
 
 // Window is one usage window as its host reported it. Pointer fields keep a real 0 distinct from absence. A
 // Disabled window is one its host says does not currently apply; it carries no figure and no reset time.
@@ -54,51 +49,19 @@ type Report struct {
 	Hosts []Host `json:"hosts"`
 }
 
-// Reader reads all sources on demand and keeps the result for cacheTTL. The zero value is not usable; use NewReader.
+// Reader reads all sources on demand. The zero value is not usable; use NewReader.
 type Reader struct {
 	now        func() time.Time
 	agyTimeout time.Duration
-	read       func(ctx context.Context) Report // tests replace it to count reads
-
-	mu       sync.Mutex // held for a whole read, so concurrent requests share one run
-	cached   Report
-	cachedAt time.Time
-	have     bool
-
-	// Per-run tokens (#745) keep their own lock, so a token read never waits on agy.
-	tokMu     sync.Mutex
-	tokCached TokenReport
-	tokKey    string
-	tokAt     time.Time
-	tokHave   bool
-
-	// The memos serve the token read only: the usage read opens too few Codex logs to need one (#805).
-	claudeMemo fileMemo[claudeFile]
-	codexMemo  fileMemo[codexFile]
 }
 
 // NewReader returns a Reader using the real clock, agy on PATH and Codex logs under $CODEX_HOME or ~/.codex.
 func NewReader() *Reader {
-	r := &Reader{now: time.Now, agyTimeout: 10 * time.Second}
-	r.read = r.readAll
-	return r
+	return &Reader{now: time.Now, agyTimeout: 10 * time.Second}
 }
 
-// Read returns the cached report when it is younger than cacheTTL, else reads every source again.
+// Read reads every source.
 func (r *Reader) Read(ctx context.Context) Report {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.have && r.now().Sub(r.cachedAt) < cacheTTL {
-		return r.cached
-	}
-	// The reading is shared by every later request for a minute, so one client going away must not cut it short
-	// and cache a spurious failure for everyone else.
-	rep := r.read(context.WithoutCancel(ctx))
-	r.cached, r.cachedAt, r.have = rep, r.now(), true
-	return rep
-}
-
-func (r *Reader) readAll(ctx context.Context) Report {
 	rep := Report{Hosts: []Host{
 		readClaude(r.now()),
 		readCodex(),

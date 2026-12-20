@@ -104,7 +104,7 @@ func TestDetectModeSwitchAndLadderPrompt(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPreCompactSavesAutoHandoff(t *testing.T) {
 	dir := t.TempDir()
 	out, err := Handle(dir, "pre-compact", strings.NewReader(`{"hook_event_name":"PreCompress"}`))
@@ -128,12 +128,12 @@ func TestPreCompactSavesAutoHandoff(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(headsDir, "main"), []byte("9f11a42000000000000000000000000000000000\n"), 0o644)
 
-	st.Cards = []state.BoardCard{{ID: "PR-38", Title: "PR #38", Column: "done"}}
+	st.Forge, st.Cards = state.ForgeConfig{Provider: state.ForgeGitHub}, []state.BoardCard{{ID: "GH-PR-38", Title: "PR #38", Column: "done", Forge: "github"}}
 	st.SetHandoff(state.Handoff{
 		Goal:          "Old merged PR #38 goal",
 		Addresses:     "PR #38",
 		DoneWhen:      "merged",
-		Branch:        "codex/model-routing-ui",
+		Branch:        "codex/model-routing",
 		CheckpointSHA: "6c32197",
 		SessionID:     "sess-old",
 	})
@@ -245,7 +245,7 @@ func TestPreCompactSavesAutoHandoff(t *testing.T) {
 	st.Git.HeadSHA = "9f11a42"
 	st.CurrentSessionID = "session-A"
 	st.SetHandoff(state.Handoff{
-		Goal:          "PR #38: ship model routing UI",
+		Goal:          "PR #38: ship model routing",
 		Addresses:     "PR #38",
 		DoneWhen:      "merged",
 		Branch:        "main",
@@ -330,7 +330,7 @@ func TestSessionStartSkipsBuildProvenanceInForeignCheckout(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 // spec: openspec/specs/harness/spec.md#Requirement: Fast Git identity across worktrees
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestSessionStartDetectsHeadDrift(t *testing.T) {
 	dir := t.TempDir()
 	headsDir := filepath.Join(dir, ".git", "refs", "heads")
@@ -348,8 +348,8 @@ func TestSessionStartDetectsHeadDrift(t *testing.T) {
 		Mode: state.ModeOn,
 		Git:  state.GitStatus{Branch: "main", HeadSHA: "148420d"},
 		LastHandoff: &state.Handoff{
-			Goal:          "Complete dual-forge webhook receiver",
-			Addresses:     "openspec/changes/dual-forge-webhooks",
+			Goal:          "Complete dual-forge status reader",
+			Addresses:     "openspec/changes/dual-forge-status",
 			Constraints:   "Hold on task 2.1",
 			DoneWhen:      "task verify green",
 			ChecksToRun:   "task verify",
@@ -369,7 +369,7 @@ func TestSessionStartDetectsHeadDrift(t *testing.T) {
 	if !strings.Contains(out.AdditionalContext, wantDrift) {
 		t.Errorf("expected %q in SessionStart AdditionalContext, got:\n%s", wantDrift, out.AdditionalContext)
 	}
-	if strings.Contains(out.AdditionalContext, "Complete dual-forge webhook receiver") {
+	if strings.Contains(out.AdditionalContext, "Complete dual-forge status reader") {
 		t.Errorf("expected stale handoff 5-field block to be omitted, got:\n%s", out.AdditionalContext)
 	}
 }
@@ -786,7 +786,7 @@ func TestSessionStartWarnsWhenBinaryBehindHead(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 func TestReview79HookPreCompactAndWorktreeBranchSwitch(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "")
@@ -956,7 +956,7 @@ func TestSessionStartStaleForgeCacheWorktreeLabels(t *testing.T) {
 			},
 		},
 		Cards: []state.BoardCard{
-			{ID: "GH-PR-64", Number: 64, Type: "pr", Column: "in_progress", Branch: "codex/mercury-offline-contract", HeadSHA: "e50ca10f"},
+			{ID: "GH-PR-64", Number: 64, Type: "pr", Column: "in_progress", Branch: "codex/mercury-offline-contract", HeadSHA: "e50ca10f", Forge: "github"},
 		},
 	}
 	if err := state.Save(dir, st); err != nil {
@@ -1382,7 +1382,7 @@ func TestSessionStartRenderedTextCannotGateWriterLease(t *testing.T) {
 		set  func(st *state.State)
 	}{
 		{"decision", func(st *state.State) {
-			st.Cards = []state.BoardCard{{ID: "GH-1", Title: "t", Column: "backlog", Type: "issue", Decision: warning}}
+			st.Cards = []state.BoardCard{{ID: "GH-1", Title: "t", Column: "backlog", Type: "issue", Decision: warning, Forge: "github"}}
 		}},
 		{"handoff", func(st *state.State) {
 			st.SetHandoff(state.Handoff{Goal: warning, Agent: "claude", Branch: "main"})
@@ -1659,7 +1659,7 @@ func TestSessionStartLatencyWithLeasedFinishedWorktrees(t *testing.T) {
 		}
 		head := strconv.Itoa(10000000 + i)
 		st.Git.Worktrees = append(st.Git.Worktrees, state.Worktree{Path: dir, Branch: branch, Head: head, Dirty: &clean, AheadCount: 1})
-		st.Cards = append(st.Cards, state.BoardCard{ID: "GH-PR-" + strconv.Itoa(i+1), Number: i + 1, Type: "pr", Column: "done", Merged: true, Branch: branch, HeadSHA: head})
+		st.Cards = append(st.Cards, state.BoardCard{ID: "GH-PR-" + strconv.Itoa(i+1), Number: i + 1, Type: "pr", Column: "done", Merged: true, Branch: branch, HeadSHA: head, Forge: "github"})
 	}
 	if err := state.Save(root, st); err != nil {
 		t.Fatal(err)

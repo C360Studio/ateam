@@ -58,9 +58,6 @@ type OpenSpecChange struct {
 	// hasDecisions says proposal.md has the decisions heading; decisions holds its bullets (#398).
 	hasDecisions bool
 	decisions    []string
-	// proposal is the proposal.md bytes Approval was computed from, so the board shows exactly the text its digest
-	// covers (#464); a second read could return a later save under the first read's digest.
-	proposal []byte
 }
 
 // maxProposalLines is the one-page limit for proposal.md; spec:check warns, never fails, past it.
@@ -150,19 +147,19 @@ func deltaLengthFindings(root, change string) (failures, warnings []string, err 
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot read %s", rel)
 		}
-		sp, blocks, err := parseSpecBlocks(filepath.Base(filepath.Dir(abs)), rel, data)
+		reqs, err := parseSpecRequirements(rel, data)
 		if err != nil {
 			return nil, nil, err
 		}
-		for i, req := range sp.Requirements {
+		for _, req := range reqs {
 			// shortcut: counts runes where OpenSpec counts UTF-16 units; they differ only past the BMP, when an emoji-heavy Requirement appears.
-			if n := utf8.RuneCountInString(requirementBody(blocks[i])); n > maxRequirementChars {
-				failures = append(failures, fmt.Sprintf("%s: Requirement %q is %d characters, over the limit of %d; OpenSpec refuses it after archive, so move detail into scenarios or split it", rel, req.Name, n, maxRequirementChars))
+			if n := utf8.RuneCountInString(requirementBody(req.body)); n > maxRequirementChars {
+				failures = append(failures, fmt.Sprintf("%s: Requirement %q is %d characters, over the limit of %d; OpenSpec refuses it after archive, so move detail into scenarios or split it", rel, req.name, n, maxRequirementChars))
 			}
-			for _, sc := range req.Scenarios {
-				for _, step := range sc.Steps {
+			for _, sc := range req.scenarios {
+				for _, step := range sc.steps {
 					if n := len(strings.Fields(step)); n > maxScenarioStepWords {
-						warnings = append(warnings, fmt.Sprintf("warning: %s: Requirement %q scenario %q has a %d-word step, over the limit of %d", rel, req.Name, sc.Name, n, maxScenarioStepWords))
+						warnings = append(warnings, fmt.Sprintf("warning: %s: Requirement %q scenario %q has a %d-word step, over the limit of %d", rel, req.name, sc.name, n, maxScenarioStepWords))
 					}
 				}
 			}
@@ -190,27 +187,18 @@ func (ch OpenSpecChange) IsCompletedUnarchived() bool {
 	return ch.TotalTasks > 0 && ch.CompletedTasks == ch.TotalTasks && len(ch.Caveats) == 0
 }
 
-// OpenSpecScenario represents a scenario block (#### Scenario: <Name>) under a requirement.
-type OpenSpecScenario struct {
-	Name  string   `json:"name"`
-	Steps []string `json:"steps,omitempty"`
+// specScenario is one #### Scenario: block of a Requirement.
+type specScenario struct {
+	name  string
+	steps []string
 }
 
-// OpenSpecRequirement represents a normative requirement (### Requirement: <Name>) in a spec.md.
-type OpenSpecRequirement struct {
-	ID        string             `json:"id"`
-	Name      string             `json:"name"`
-	Spec      string             `json:"spec"`
-	Statement string             `json:"statement"`
-	Scenarios []OpenSpecScenario `json:"scenarios,omitempty"`
-}
-
-// OpenSpecSpec represents a canonical specification file under openspec/specs/<name>/spec.md.
-type OpenSpecSpec struct {
-	Name         string                `json:"name"`
-	Path         string                `json:"path"`
-	Purpose      string                `json:"purpose"`
-	Requirements []OpenSpecRequirement `json:"requirements,omitempty"`
+// specRequirement is one ### Requirement: block; body is its raw lines after the header, up to the next Requirement
+// or `## ` section.
+type specRequirement struct {
+	name      string
+	body      []string
+	scenarios []specScenario
 }
 
 var (
@@ -464,7 +452,6 @@ func ScanOpenSpecQueue(root string) ([]OpenSpecChange, error) {
 			return nil, fmt.Errorf("queue unavailable: cannot read %s", designRel)
 		}
 		ch.hasProposal, ch.hasDesign = hasProposal, design != nil
-		ch.proposal = prop
 		if hasProposal {
 			specsRel := filepath.ToSlash(filepath.Join("openspec", "changes", name, "specs"))
 			specs, err := readSpecDeltas(filepath.Join(root, "openspec", "changes", name))
@@ -483,36 +470,6 @@ func ScanOpenSpecQueue(root string) ([]OpenSpecChange, error) {
 		out = append(out, ch)
 	}
 	return out, nil
-}
-
-// WorktreeChange is an in-flight OpenSpec change as one worktree's branch holds it, with its proposal text (#181).
-type WorktreeChange struct {
-	OpenSpecChange
-	Branch   string `json:"branch"`
-	Worktree string `json:"worktree"`
-	Proposal string `json:"proposal,omitempty"`
-}
-
-// ScanWorktreeChanges runs ScanOpenSpecQueue in every worktree on a branch, because a change awaiting approval
-// lives on its agent's branch, not in the checkout the board serves. Detached worktrees (review checkouts) are
-// left out, since the branch they review is listed already. A worktree whose changes cannot be read is named in
-// skipped and the rest are still returned.
-func ScanWorktreeChanges(ctx context.Context, root string) (changes []WorktreeChange, skipped []string) {
-	for _, wt := range parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain")) {
-		if wt.Branch == "" {
-			continue
-		}
-		queue, err := ScanOpenSpecQueue(wt.Path)
-		if err != nil {
-			skipped = append(skipped, fmt.Sprintf("%s: %v", wt.Path, err))
-			continue
-		}
-		for _, ch := range queue {
-			// The text is the one read the approval digest covers; a missing proposal.md leaves it empty.
-			changes = append(changes, WorktreeChange{OpenSpecChange: ch, Branch: wt.Branch, Worktree: wt.Path, Proposal: string(ch.proposal)})
-		}
-	}
-	return changes, skipped
 }
 
 // ScanHolds scans openspec/changes/*/tasks.md for active Hold: lines in open tasks, failing closed on read or parse errors.
@@ -839,150 +796,50 @@ func requirementBody(lines []string) string {
 	return strings.Join(metadata, "\n")
 }
 
-// ParseSpecMarkdown parses a canonical openspec/specs/<name>/spec.md file into Purpose, Requirements, and Scenarios.
-func ParseSpecMarkdown(specName, relPath string, data []byte) (OpenSpecSpec, error) {
-	spec, _, err := parseSpecBlocks(specName, relPath, data)
-	return spec, err
-}
-
-// parseSpecBlocks is ParseSpecMarkdown that also returns, for each Requirement, the raw lines after its header up to
-// the next Requirement or `## ` section. A heading inside a code fence is text, as it is to OpenSpec.
-func parseSpecBlocks(specName, relPath string, data []byte) (OpenSpecSpec, [][]string, error) {
+// parseSpecRequirements returns the Requirements of a spec delta's ADDED and MODIFIED sections, or of a canonical
+// spec's Requirements section. A heading inside a code fence is text, as it is to OpenSpec.
+func parseSpecRequirements(relPath string, data []byte) ([]specRequirement, error) {
 	if !utf8.Valid(data) {
-		return OpenSpecSpec{}, nil, fmt.Errorf("cannot read %s: invalid UTF-8", relPath)
-	}
-	spec := OpenSpecSpec{
-		Name: specName,
-		Path: relPath,
+		return nil, fmt.Errorf("cannot read %s: invalid UTF-8", relPath)
 	}
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	fenced := openspecFenceMask(lines)
-	var blocks [][]string
-	section := ""
-	var purposeLines []string
-	var curReq *OpenSpecRequirement
-	var curScen *OpenSpecScenario
-
-	flushScenario := func() {
-		if curReq != nil && curScen != nil {
-			curReq.Scenarios = append(curReq.Scenarios, *curScen)
-			curScen = nil
-		}
-	}
-	flushReq := func() {
-		flushScenario()
-		if curReq != nil {
-			curReq.Statement = strings.TrimSpace(curReq.Statement)
-			spec.Requirements = append(spec.Requirements, *curReq)
-			curReq = nil
-		}
-	}
-
+	var reqs []specRequirement
+	listed, inReq := false, false
 	for i, raw := range lines {
 		trimmed := strings.TrimSpace(raw)
 		if !fenced[i] && strings.HasPrefix(trimmed, "## ") {
-			flushReq()
 			heading := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
-			switch {
-			case strings.HasPrefix(heading, "purpose"):
-				section = "purpose"
-			case strings.HasPrefix(heading, "requirements"), heading == "added requirements", heading == "modified requirements":
-				// A change's spec delta lists Requirements under ADDED/MODIFIED headings (#398).
-				section = "requirements"
-			default:
-				section = heading
-			}
+			// A change's spec delta lists Requirements under ADDED/MODIFIED headings (#398).
+			listed = strings.HasPrefix(heading, "requirements") || heading == "added requirements" || heading == "modified requirements"
+			inReq = false
 			continue
 		}
-		if section == "purpose" {
-			if trimmed != "" {
-				purposeLines = append(purposeLines, trimmed)
-			}
-			continue
-		}
-		if section != "requirements" {
+		if !listed {
 			continue
 		}
 		if !fenced[i] && strings.HasPrefix(trimmed, "### ") {
-			flushReq()
-			blocks = append(blocks, nil)
-			reqTitle := strings.TrimSpace(strings.TrimPrefix(trimmed, "### "))
-			reqTitle = strings.TrimSpace(strings.TrimPrefix(reqTitle, "Requirement:"))
-			curReq = &OpenSpecRequirement{
-				ID:   fmt.Sprintf("%s:%d", specName, len(spec.Requirements)+1),
-				Name: reqTitle,
-				Spec: specName,
-			}
+			name := strings.TrimSpace(strings.TrimPrefix(trimmed, "### "))
+			reqs = append(reqs, specRequirement{name: strings.TrimSpace(strings.TrimPrefix(name, "Requirement:"))})
+			inReq = true
 			continue
 		}
-		if curReq != nil {
-			blocks[len(blocks)-1] = append(blocks[len(blocks)-1], raw)
-		}
-		if !fenced[i] && strings.HasPrefix(trimmed, "#### ") && curReq != nil {
-			flushScenario()
-			scenTitle := strings.TrimSpace(strings.TrimPrefix(trimmed, "#### "))
-			scenTitle = strings.TrimSpace(strings.TrimPrefix(scenTitle, "Scenario:"))
-			curScen = &OpenSpecScenario{
-				Name: scenTitle,
-			}
+		if !inReq {
 			continue
 		}
-		if curScen != nil {
-			if step, ok := strings.CutPrefix(trimmed, "- "); ok {
-				step = strings.ReplaceAll(strings.TrimSpace(step), "**", "")
-				curScen.Steps = append(curScen.Steps, step)
-			}
+		req := &reqs[len(reqs)-1]
+		req.body = append(req.body, raw)
+		if !fenced[i] && strings.HasPrefix(trimmed, "#### ") {
+			name := strings.TrimSpace(strings.TrimPrefix(trimmed, "#### "))
+			req.scenarios = append(req.scenarios, specScenario{name: strings.TrimSpace(strings.TrimPrefix(name, "Scenario:"))})
 			continue
 		}
-		if curReq != nil && trimmed != "" {
-			if curReq.Statement != "" {
-				curReq.Statement += " "
-			}
-			curReq.Statement += trimmed
+		if step, ok := strings.CutPrefix(trimmed, "- "); ok && len(req.scenarios) > 0 {
+			sc := &req.scenarios[len(req.scenarios)-1]
+			sc.steps = append(sc.steps, strings.ReplaceAll(strings.TrimSpace(step), "**", ""))
 		}
 	}
-	flushReq()
-	spec.Purpose = strings.Join(purposeLines, " ")
-	return spec, blocks, nil
-}
-
-// ScanOpenSpecSpecs scans openspec/specs/*/spec.md in deterministic order.
-func ScanOpenSpecSpecs(root string) ([]OpenSpecSpec, error) {
-	specsDir := filepath.Join(root, "openspec", "specs")
-	entries, err := os.ReadDir(specsDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read openspec specs: %w", err)
-	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-
-	var out []OpenSpecSpec
-	for _, name := range names {
-		rel := filepath.ToSlash(filepath.Join("openspec", "specs", name, "spec.md"))
-		abs := filepath.Join(root, filepath.FromSlash(rel))
-		data, err := os.ReadFile(abs)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, fmt.Errorf("read %s: %w", rel, err)
-		}
-		sp, err := ParseSpecMarkdown(name, rel, data)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, sp)
-	}
-	return out, nil
+	return reqs, nil
 }
 
 // approvalFindings writes each change's judged-without-opt-in failure, stale approval and unbound warning to out,

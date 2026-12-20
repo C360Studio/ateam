@@ -131,14 +131,11 @@ func TestCodexManyFilesOpensOnlyCandidates(t *testing.T) {
 }
 
 // spec: harness / Subscription usage readings
-func TestCodexUsageScanIgnoresTokenDamage(t *testing.T) {
+func TestCodexUsageScanIgnoresOtherDamage(t *testing.T) {
 	sessions := t.TempDir()
 	rel := writeLog(t, sessions, "rollout-d.jsonl", `{"type":"other"}`, usageLine(stamp(0), limits("12")), `{"broken`)
 	if got := usedPercent(t, selectCodex(sessions, []string{rel})); got != 12 {
 		t.Fatalf("used_percent %v, want 12: only lines naming token_count are judged for usage", got)
-	}
-	if f := scanCodexFile(sessions, rel); len(f.damage) != 2 {
-		t.Fatalf("token scan damage = %+v, want the header and line 3", f.damage)
 	}
 }
 
