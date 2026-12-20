@@ -58,10 +58,10 @@ func TestReviewRounds(t *testing.T) {
 	}
 }
 
-// Gitea serves one page of comments on an unpaged call, so a long PR's third rejection sits on a later page.
+// Gitea may serve one page of comments on an unpaged call, so a long PR's newest record sits on a later page.
 //
-// spec: model-review / Owner decision after the third rejecting review
-func TestGiteaSyncPagesPRCommentsForRejections(t *testing.T) {
+// spec: harness / Review record in the forge cache and pickup
+func TestGiteaSyncPagesPRCommentsForNewestRecord(t *testing.T) {
 	root := reviewRepo(t)
 	pages := map[string][]map[string]string{
 		"":  {{"body": rejectAt("1111111")}, {"body": rejectAt("2222222")}},
@@ -95,29 +95,20 @@ func TestGiteaSyncPagesPRCommentsForRejections(t *testing.T) {
 			continue
 		}
 		want := review.RecordComment{SHA: "5555555", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-		if len(c.Rejections) != 3 || c.Rejections[2].RecordComment != want || c.Rejections[2].URL != "https://gitea.test/o/r/pulls/7#issuecomment-3" {
-			t.Fatalf("rejections = %+v, want three, the last %+v from page 2", c.Rejections, want)
-		}
-		if c.Review == nil || c.Review.SHA != "5555555" {
-			t.Fatalf("newest record = %+v, want the one on page 2", c.Review)
+		if c.Review == nil || *c.Review != want || c.ReviewURL != "https://gitea.test/o/r/pulls/7#issuecomment-3" {
+			t.Fatalf("newest record = %+v at %q, want %+v from page 2", c.Review, c.ReviewURL, want)
 		}
 		return
 	}
 	t.Fatalf("no card for PR #7 in %+v", cards)
 }
 
-// threeRejections is a cached PR card as the last full comments read left it: three REQUEST CHANGES records, a
-// continue line naming 2, and the newest record's and handoff's links.
-func threeRejections(id string) BoardCard {
-	var rounds []ReviewRound
-	for _, sha := range []string{"1111111", "2222222", "5555555"} {
-		rec, _ := review.ParseRecordComment(rejectAt(sha))
-		rounds = append(rounds, ReviewRound{RecordComment: rec, URL: "https://example.test/" + sha})
-	}
-	newest := rounds[2].RecordComment
+// recordedCard is a cached PR card as the last full comments read left it: the newest record, and the links of it and
+// of the handoff.
+func recordedCard(id string) BoardCard {
+	newest, _ := review.ParseRecordComment(rejectAt("5555555"))
 	return BoardCard{ID: id, Type: "pr", Number: 7, Column: "in-progress",
-		Review: &newest, ReviewURL: "https://example.test/5555555", HandoffURL: "https://example.test/handoff",
-		Rejections: rounds, RoundsContinue: 2}
+		Review: &newest, ReviewURL: "https://example.test/5555555", HandoffURL: "https://example.test/handoff"}
 }
 
 // mergeOver merges synced into a state whose cache already holds cached, as every sync caller does, and returns
@@ -136,28 +127,17 @@ func mergeOver(t *testing.T, cached BoardCard, synced []BoardCard, provider Forg
 	return BoardCard{}
 }
 
-// rejectionSHAs lists a card's REQUEST CHANGES shas, oldest first.
-func rejectionSHAs(c BoardCard) []string {
-	var shas []string
-	for _, r := range c.Rejections {
-		shas = append(shas, r.SHA)
-	}
-	return shas
-}
-
 // A failed or short comments read keeps the last full read's review fields; a full read, even an empty one,
 // replaces them.
 //
-// spec: model-review / Owner decision after the third rejecting review
+// spec: harness / Review record in the forge cache and pickup
 func TestMergeForgeCardsKeepsReviewFieldsOnUnreadComments(t *testing.T) {
-	cached := threeRejections("GH-PR-7")
-	want := []string{"1111111", "2222222", "5555555"}
+	cached := recordedCard("GH-PR-7")
 
 	unread := mergeOver(t, cached, []BoardCard{{ID: "GH-PR-7", Type: "pr", Number: 7, Column: "review", Title: "new title", CommentsUnread: true}}, ForgeGitHub)
-	if !reflect.DeepEqual(rejectionSHAs(unread), want) || unread.RoundsContinue != 2 || unread.Review == nil || unread.Review.SHA != "5555555" ||
+	if unread.Review == nil || unread.Review.SHA != "5555555" ||
 		unread.ReviewURL != "https://example.test/5555555" || unread.HandoffURL != "https://example.test/handoff" {
-		t.Fatalf("after an unread sync: rejections %v, continue %d, review %+v, links %q %q; want %v, 2, 5555555 and both links",
-			rejectionSHAs(unread), unread.RoundsContinue, unread.Review, unread.ReviewURL, unread.HandoffURL, want)
+		t.Fatalf("after an unread sync: review %+v, links %q %q; want 5555555 and both links", unread.Review, unread.ReviewURL, unread.HandoffURL)
 	}
 	// The sync's own fields still update.
 	if unread.Title != "new title" || unread.Column != "review" {
@@ -165,16 +145,16 @@ func TestMergeForgeCardsKeepsReviewFieldsOnUnreadComments(t *testing.T) {
 	}
 
 	full := mergeOver(t, cached, []BoardCard{{ID: "GH-PR-7", Type: "pr", Number: 7, Column: "review"}}, ForgeGitHub)
-	if full.Rejections != nil || full.RoundsContinue != 0 || full.Review != nil || full.ReviewURL != "" || full.HandoffURL != "" {
+	if full.Review != nil || full.ReviewURL != "" || full.HandoffURL != "" {
 		t.Fatalf("after a full empty read: %+v, want no review fields", full)
 	}
 }
 
-// #611: a GitHub sync whose comments call fails, or answers with unparseable JSON, over a cache holding three
-// rejections still leaves three for ateam review request's three-round stop.
+// #611: a GitHub sync whose comments call fails, or answers with unparseable JSON, keeps the
+// cached record.
 //
-// spec: model-review / Owner decision after the third rejecting review
-func TestGitHubSyncUnreadPRCommentsKeepRejections(t *testing.T) {
+// spec: harness / Review record in the forge cache and pickup
+func TestGitHubSyncUnreadPRCommentsKeepRecord(t *testing.T) {
 	for name, view := range map[string]string{"call fails": "exit 1", "bad JSON": "printf '%s' 'not json'"} {
 		t.Run(name, func(t *testing.T) {
 			root := reviewRepo(t)
@@ -186,19 +166,19 @@ func TestGitHubSyncUnreadPRCommentsKeepRejections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := mergeOver(t, threeRejections("GH-PR-7"), cards, ForgeGitHub)
-			if want := []string{"1111111", "2222222", "5555555"}; !reflect.DeepEqual(rejectionSHAs(got), want) || got.RoundsContinue != 2 {
-				t.Fatalf("rejections %v, continue %d; want %v, 2", rejectionSHAs(got), got.RoundsContinue, want)
+			got := mergeOver(t, recordedCard("GH-PR-7"), cards, ForgeGitHub)
+			if got.Review == nil || got.Review.SHA != "5555555" {
+				t.Fatalf("newest record = %+v, want the cached 5555555", got.Review)
 			}
 		})
 	}
 }
 
 // #611: a Gitea sync whose paged comments read stops short (page 2 errors), or whose unpaged read errors, keeps the
-// cached rejections instead of storing the partial list.
+// cached record instead of an older one from the partial list.
 //
-// spec: model-review / Owner decision after the third rejecting review
-func TestGiteaSyncUnreadPRCommentsKeepRejections(t *testing.T) {
+// spec: harness / Review record in the forge cache and pickup
+func TestGiteaSyncUnreadPRCommentsKeepRecord(t *testing.T) {
 	for name, count := range map[string]int{"short paged read": 3, "unpaged read errors": 0} {
 		t.Run(name, func(t *testing.T) {
 			root := reviewRepo(t)
@@ -223,9 +203,9 @@ func TestGiteaSyncUnreadPRCommentsKeepRejections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := mergeOver(t, threeRejections("GT-PR-7"), cards, ForgeGitea)
-			if want := []string{"1111111", "2222222", "5555555"}; !reflect.DeepEqual(rejectionSHAs(got), want) || got.RoundsContinue != 2 {
-				t.Fatalf("rejections %v, continue %d; want %v, 2", rejectionSHAs(got), got.RoundsContinue, want)
+			got := mergeOver(t, recordedCard("GT-PR-7"), cards, ForgeGitea)
+			if got.Review == nil || got.Review.SHA != "5555555" {
+				t.Fatalf("newest record = %+v, want the cached 5555555", got.Review)
 			}
 		})
 	}

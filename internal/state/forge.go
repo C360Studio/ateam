@@ -176,9 +176,6 @@ func SyncForgeBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardC
 			rec := policy.Canonical(*cards[i].Review)
 			cards[i].Review = &rec
 		}
-		for j := range cards[i].Rejections {
-			cards[i].Rejections[j].RecordComment = policy.Canonical(cards[i].Rejections[j].RecordComment)
-		}
 	}
 	return cards, err
 }
@@ -217,11 +214,9 @@ type forgeIssuePayload struct {
 	// unknown, and a PR keeps the review fields the cache already holds (#611).
 	CommentsUnread bool `json:"-"`
 	// Review, ReviewURL and HandoffURL are filled only for an open PR whose branch has a local worktree.
-	Review         *review.RecordComment `json:"-"`
-	ReviewURL      string                `json:"-"`
-	HandoffURL     string                `json:"-"`
-	Rejections     []ReviewRound         `json:"-"`
-	RoundsContinue int                   `json:"-"`
+	Review     *review.RecordComment `json:"-"`
+	ReviewURL  string                `json:"-"`
+	HandoffURL string                `json:"-"`
 }
 
 // forgeComment is one issue or PR comment: gh names its link url, Gitea html_url.
@@ -242,7 +237,6 @@ func (c forgeComment) link() string {
 // oldest first.
 func (it *forgeIssuePayload) setPRComments(comments []forgeComment) {
 	it.Review, it.ReviewURL = latestReview(comments)
-	it.Rejections, it.RoundsContinue = reviewRounds(comments)
 	for i := len(comments) - 1; i >= 0; i-- {
 		if isHandoffComment(comments[i].Body) {
 			it.HandoffURL = comments[i].link()
@@ -404,7 +398,7 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 					slots <- struct{}{}
 					defer func() { <-slots }()
 					// One unpaged call returns only the server's first page, so a long PR would hide its newest
-					// records and rejections (#411); without a comment count, keep that one call.
+					// record (#411); without a comment count, keep that one call.
 					if count == 0 {
 						comments := fetchGiteaIssueComments(ctx, client, token, commentsURL)
 						item.CommentsUnread = comments == nil
@@ -412,7 +406,7 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 						return
 					}
 					comments, complete := fetchGiteaAllIssueComments(ctx, client, token, commentsURL, count)
-					// A short read could drop a REQUEST CHANGES record, so the cached review fields stand (#611).
+					// A short read could miss the newest record, so the cached review fields stand (#611).
 					item.CommentsUnread = !complete
 					item.setPRComments(comments)
 				})
@@ -863,8 +857,6 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		Claims:               claims,
 		CommentsUnread:       open && it.CommentsUnread,
 		Review:               it.Review,
-		Rejections:           it.Rejections,
-		RoundsContinue:       it.RoundsContinue,
 		ReviewURL:            it.ReviewURL,
 		HandoffURL:           it.HandoffURL,
 		Forge:                forgeName,

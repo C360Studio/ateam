@@ -31,6 +31,14 @@ func onGitHub(t *testing.T) {
 	t.Cleanup(func() { requestForge = prev })
 }
 
+// withRounds makes the pull request hold rounds for the test.
+func withRounds(t *testing.T, rounds state.ReviewRounds) {
+	t.Helper()
+	prev := readRounds
+	readRounds = func(context.Context, string, int, review.Policy) (state.ReviewRounds, error) { return rounds, nil }
+	t.Cleanup(func() { readRounds = prev })
+}
+
 func writeLaunchFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, rel)
@@ -192,6 +200,7 @@ func TestLoadHostManifest(t *testing.T) {
 // spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
 func TestReviewRequestPromptPerAgent(t *testing.T) {
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", "fedcba98", nil }
 	defer func() { readPullBody = prev }()
 	const manifest = "[launch]\ncommand = [\"hostctl\", \"--prompt={prompt}\"]\n"
@@ -245,6 +254,7 @@ func TestReviewRequestPromptPerAgent(t *testing.T) {
 func TestReviewRequest(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"--agent\", \"{agent}\", \"--model={model}\", \"--effort\", \"{effort}\", \"--prompt\", \"{prompt}\", \"--sha\", \"{sha}\", \"--back\", \"{return_to}\"]\n"
@@ -631,6 +641,7 @@ func TestReviewRequestRereview(t *testing.T) {
 	onGitHub(t)
 	const older = "0123456789abcdef0123456789abcdef01234567"
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
@@ -652,7 +663,7 @@ func TestReviewRequestRereview(t *testing.T) {
 		{"approve", at(reviewer, func(r *review.RecordComment) { r.Verdict = "APPROVE" }), nil, false, "same-session", approveMsg},
 		{"no-verdict", at(reviewer, func(r *review.RecordComment) { r.Verdict = "" }), nil, false, "record verdict is missing", ""},
 		{"at-head", at(reviewer, func(r *review.RecordComment) { r.SHA = prHead[:9] }), nil, false, "record is at the head", ""},
-		{"no-record", nil, nil, false, "no cached record; run ateam state sync", ""},
+		{"no-record", nil, nil, false, "no review record on the pull request", ""},
 		{"gate-rejects", at(reviewer, func(r *review.RecordComment) { r.Model = "gpt-6-sol"; r.Effort = "medium" }), nil, false, "previous reviewer: ", ""},
 		{"fresh-flag", &reviewer, []string{"--fresh"}, false, "fresh", ""},
 		{"unreachable", &reviewer, nil, true, "unreachable", ""},
@@ -661,12 +672,7 @@ func TestReviewRequestRereview(t *testing.T) {
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
 			writeLaunchFile(t, root, ".agents/hosts/fake.toml", manifest)
-			st := state.State{Cards: []state.BoardCard{{ID: "GH-PR-41", Number: 41, Type: "pr", Forge: "github", Review: &reviewer}, {ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: tc.record}}}
-			data, err := json.Marshal(st)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeLaunchFile(t, root, ".ateam/state.json", string(data))
+			withRounds(t, state.ReviewRounds{Review: tc.record})
 			ff := &failFirst{}
 			run := (&ff.recorder).run
 			if tc.failSend {
@@ -726,13 +732,11 @@ func TestReviewRequestPinnedRereview(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	onGitHub(t)
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	kept := review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-	data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: &kept}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	withRounds(t, state.ReviewRounds{Review: &kept})
 	const notify = "[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	start := []string{"hostctl", "start", "codex", "gpt-6-astra", "xhigh"}
 	for _, tc := range []struct {
@@ -751,7 +755,6 @@ func TestReviewRequestPinnedRereview(t *testing.T) {
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
 			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\n"+tc.launch+"\n"+notify)
-			writeLaunchFile(t, root, ".ateam/state.json", string(data))
 			ff := &failFirst{}
 			run := (&ff.recorder).run
 			if tc.failSend {
@@ -788,6 +791,7 @@ func TestReviewerNotifyCommand(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	onGitHub(t)
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	// request runs review request on host with the given settings file ("" for none) and returns its spec.
@@ -800,11 +804,7 @@ func TestReviewerNotifyCommand(t *testing.T) {
 			writeLaunchFile(t, root, ".agents/ateam.json", settings)
 		}
 		reviewer := review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-		data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: &reviewer}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeLaunchFile(t, root, ".ateam/state.json", string(data))
+		withRounds(t, state.ReviewRounds{Review: &reviewer})
 		rec := &recorder{}
 		var out bytes.Buffer
 		args := append([]string{"--implementer", "claude:opus:high", "--return-to", "impl-1"}, extra...)
@@ -937,6 +937,7 @@ func TestRereviewPrintedCommandsRun(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	onGitHub(t)
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) {
 		return "implemented-by: claude (opus, high)\n", prHead, nil
 	}
@@ -945,11 +946,7 @@ func TestRereviewPrintedCommandsRun(t *testing.T) {
 	writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,"review_launch":"agent",`+launchTiers+`}`)
 	writeLaunchFile(t, root, ".agents/hosts/toolhost.toml", "[launch]\ntool = \"start {agent} back to {return_to}\"\n[notify]\ntool = \"queue_message for {return_to}\"\n")
 	reviewer := review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-	data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: &reviewer}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeLaunchFile(t, root, ".ateam/state.json", string(data))
+	withRounds(t, state.ReviewRounds{Review: &reviewer})
 	writeLaunchFile(t, root, "record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at 0123456\nVerdict: REQUEST CHANGES\n")
 	env := envOf(map[string]string{"ATEAM_HOST": "toolhost"})
 	// printed runs the reviewer's notify and returns the ateam review request arguments its message names.
@@ -999,6 +996,7 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	onGitHub(t)
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
@@ -1024,17 +1022,12 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
 			writeLaunchFile(t, root, ".agents/hosts/fake.toml", manifest)
-			card := state.BoardCard{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", HeadSHA: prHead, RoundsContinue: tc.allowed}
+			rounds := state.ReviewRounds{Continue: tc.allowed}
 			for _, sha := range shas[:tc.rejections] {
-				card.Rejections = append(card.Rejections, reject(sha))
+				rounds.Rejections = append(rounds.Rejections, reject(sha))
 			}
-			last := card.Rejections[len(card.Rejections)-1].RecordComment
-			card.Review = &last
-			data, err := json.Marshal(state.State{Cards: []state.BoardCard{card}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeLaunchFile(t, root, ".ateam/state.json", string(data))
+			rounds.Review = &rounds.Rejections[len(rounds.Rejections)-1].RecordComment
+			withRounds(t, rounds)
 			rec := &recorder{}
 			var out bytes.Buffer
 			args := append(append([]string{"--implementer", "claude:opus:high", "--return-to", "impl-1"}, tc.args...), "42")
@@ -1066,64 +1059,10 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 	}
 }
 
-// The cache keeps both forges' cards, so the stop counts only the requested forge's PR, in either card order
-// (PR #438 review round 1).
-//
-// spec: model-review / Owner decision after the third rejecting review
-func TestReviewRequestRoundsStopScopesForge(t *testing.T) {
-	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
-	prevBody, prevForge := readPullBody, requestForge
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
-	requestForge = func(context.Context, string) string { return "gitea" }
-	defer func() { readPullBody, requestForge = prevBody, prevForge }()
-	card := func(id, forge string, rejections int) state.BoardCard {
-		c := state.BoardCard{ID: id, Number: 42, Type: "pr", Forge: forge, HeadSHA: prHead}
-		for i := range rejections {
-			c.Rejections = append(c.Rejections, state.ReviewRound{RecordComment: review.RecordComment{
-				SHA: strings.Repeat(string(rune('1'+i)), 7), Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}})
-		}
-		return c
-	}
-	for _, tc := range []struct {
-		name    string
-		cards   []state.BoardCard
-		stopped bool
-	}{
-		{"github rejections first do not stop gitea", []state.BoardCard{card("GH-PR-42", "github", 3), card("GT-PR-42", "gitea", 0)}, false},
-		{"github rejections last do not stop gitea", []state.BoardCard{card("GT-PR-42", "gitea", 0), card("GH-PR-42", "github", 3)}, false},
-		{"gitea rejections stop behind a github card", []state.BoardCard{card("GH-PR-42", "github", 0), card("GT-PR-42", "gitea", 3)}, true},
-		{"gitea rejections stop ahead of a github card", []state.BoardCard{card("GT-PR-42", "gitea", 3), card("GH-PR-42", "github", 0)}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
-			writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n")
-			data, err := json.Marshal(state.State{Cards: tc.cards})
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeLaunchFile(t, root, ".ateam/state.json", string(data))
-			rec := &recorder{}
-			code, stderr := captureStderr(t, func() int {
-				return reviewRequest(context.Background(), root, []string{"--implementer", "claude:opus:high", "--return-to", "impl-1", "42"},
-					envOf(map[string]string{"ATEAM_HOST": "fake"}), &bytes.Buffer{}, rec.run)
-			})
-			if tc.stopped {
-				if code != 2 || len(rec.calls) != 0 || !strings.Contains(stderr, "\nreview-rounds-continue: 3\n") {
-					t.Fatalf("exit %d, calls %q, stderr %q; want the gitea PR's third rejection to stop the round", code, rec.calls, stderr)
-				}
-				return
-			}
-			if code != 0 || len(rec.calls) != 1 {
-				t.Fatalf("exit %d, calls %q, stderr %q; want the gitea PR with no rejections to launch", code, rec.calls, stderr)
-			}
-		})
-	}
-}
-
 // spec: model-review / Compare and request read the default branch's policy
 func TestReviewRequestRanksByDefaultBranchPolicy(t *testing.T) {
 	prev := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) {
 		return "", "fedcba9876543210fedcba9876543210fedcba98", nil
 	}
@@ -1164,6 +1103,7 @@ func TestReviewRequestRanksByDefaultBranchPolicy(t *testing.T) {
 func TestReviewRequestCodexHookTrust(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody, prevTrust := readPullBody, codexHookTrust
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
 	herdr := map[string]string{"HC_TERMINAL_ID": "t1"}
@@ -1243,6 +1183,7 @@ func TestReviewRequestCodexPartialHooksFile(t *testing.T) {
 	// Wrong: the check returns early on doctor's verdict and the launch goes ahead (#552 D3).
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody := readPullBody
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prevBody }()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -1355,6 +1296,7 @@ func TestShippedHerdrManifestCodexFlags(t *testing.T) {
 func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody, prevTrust := readPullBody, codexHookTrust
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	codexHookTrust = func(context.Context, string) (string, []string) { return "trusted", nil }
 	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
@@ -1414,12 +1356,13 @@ func TestReviewRequestRecordsRequest(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	onGitHub(t)
 	prevBody, prevBranch := readPullBody, requesterBranch
+	withRounds(t, state.ReviewRounds{})
 	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
 	requesterBranch = func(context.Context, string) string { return "claude/coordinator" }
 	t.Cleanup(func() { readPullBody, requesterBranch = prevBody, prevBranch })
 	command := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	tool := "[launch]\ntool = \"start {agent}\"\n"
-	// The cached REQUEST CHANGES record at an older commit sends a --reviewer-session round back to that reviewer.
+	// The REQUEST CHANGES record at an older commit sends a --reviewer-session round back to that reviewer.
 	older := &review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
 	fresh := "github #42 " + prHead + " codex gpt-6-astra xhigh fake impl-1 claude/coordinator "
 	for _, tc := range []struct {
@@ -1442,11 +1385,7 @@ func TestReviewRequestRecordsRequest(t *testing.T) {
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,`+tc.policy+launchTiers+`}`)
 			writeLaunchFile(t, root, ".agents/hosts/fake.toml", tc.manifest)
-			data, err := json.Marshal(state.State{Cards: []state.BoardCard{{ID: "GH-PR-42", Number: 42, Type: "pr", Forge: "github", Review: older}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeLaunchFile(t, root, ".ateam/state.json", string(data))
+			withRounds(t, state.ReviewRounds{Review: older})
 			run := (&recorder{}).run
 			if tc.fail {
 				run = func(context.Context, []string) error { return errors.New("host gone") }
