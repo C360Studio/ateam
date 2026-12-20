@@ -134,6 +134,20 @@ func normalizeForgeConfig(cfg ForgeConfig) (ForgeConfig, error) {
 	return cfg, nil
 }
 
+// giteaTarget validates cfg as the target of a Gitea request. Every Gitea send goes through it. The address check is
+// not in normalizeForgeConfig, which parses the committed list: refusing the list there makes the settings file
+// invalid, and sync and handoff would fall back to origin and send it the token (#823 D4).
+func giteaTarget(cfg ForgeConfig) (ForgeConfig, error) {
+	if err := review.UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+		return ForgeConfig{}, err
+	}
+	cfg, err := normalizeForgeConfig(cfg)
+	if err != nil {
+		return ForgeConfig{}, err
+	}
+	return cfg, review.CheckGiteaAddress(cfg.BaseURL)
+}
+
 var forgePathComponent = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 // SyncForgeBoard fetches issues and PR claims from GitHub or Gitea and converts them into BoardCards.
@@ -323,7 +337,7 @@ func parseIssueComments(raw json.RawMessage) ([]string, int) {
 
 func syncGiteaBoard(ctx context.Context, root string, cfg ForgeConfig) ([]BoardCard, error) {
 	if cfg.BaseURL != "" || cfg.Owner != "" || cfg.Repo != "" {
-		validated, err := normalizeForgeConfig(cfg)
+		validated, err := giteaTarget(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -629,6 +643,9 @@ func ghCommentBudget(ctx context.Context) time.Duration {
 func ghRepoArgs(cfg ForgeConfig) ([]string, error) {
 	if cfg.Owner == "" && cfg.Repo == "" && cfg.BaseURL == "" {
 		return nil, nil
+	}
+	if err := review.UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+		return nil, err
 	}
 	validated, err := normalizeForgeConfig(cfg)
 	if err != nil {
@@ -1085,8 +1102,9 @@ func PostPRHandoffComment(ctx context.Context, root string, cfg ForgeConfig, bra
 		return ghPostPRHandoffComment(ctx, root, repoArgs, branch, body)
 
 	case ForgeGitea:
-		if cfg.BaseURL == "" || cfg.Owner == "" || cfg.Repo == "" {
-			return post, fmt.Errorf("gitea PR comment requires BaseURL, Owner, and Repo")
+		cfg, err := giteaTarget(cfg)
+		if err != nil {
+			return post, err
 		}
 		client := &http.Client{Timeout: handoffPostTimeout}
 		token := giteaToken(WriteToken())
@@ -1215,11 +1233,12 @@ func BootstrapForgeLabels(ctx context.Context, root string, cfg ForgeConfig) ([]
 	var created []string
 	switch cfg.Provider {
 	case ForgeGitea:
+		cfg, err := giteaTarget(cfg)
+		if err != nil {
+			return nil, err
+		}
 		client := &http.Client{Timeout: 5 * time.Second}
 		token := giteaToken(WriteToken())
-		if cfg.BaseURL == "" || cfg.Owner == "" || cfg.Repo == "" {
-			return nil, fmt.Errorf("gitea label bootstrap requires BaseURL, Owner, and Repo")
-		}
 		endpoint := fmt.Sprintf("%s/api/v1/repos/%s/%s/labels", strings.TrimRight(cfg.BaseURL, "/"), cfg.Owner, cfg.Repo)
 		for _, lbl := range StandardLabels {
 			payload, _ := json.Marshal(map[string]string{

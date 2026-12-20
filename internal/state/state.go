@@ -2843,6 +2843,10 @@ func (st *State) refreshForgeConfig(detected ForgeConfig, committed []ForgeConfi
 		return
 	}
 	st.preserveActiveForgeSync()
+	if review.ExplicitForge() != "" {
+		// A remembered forge would go on being read with the token after ATEAM_FORGE chose the other one (#823 D5).
+		st.Forges = nil
+	}
 	// In automatic mode, the current origin replaces its previously detected target.
 	st.Forges = MergeConfiguredForges(ForgeConfig{}, append(st.Forges, detected))
 	st.Forge = ForgeConfig{Provider: ForgeLocal}

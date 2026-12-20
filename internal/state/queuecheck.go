@@ -51,7 +51,7 @@ func SyncForgeMilestones(ctx context.Context, root string, cfg ForgeConfig) ([]M
 		if cfg.BaseURL == "" && cfg.Owner == "" && cfg.Repo == "" {
 			return nil, errors.New("milestones need the Gitea REST API, and no Gitea target is configured")
 		}
-		validated, err := normalizeForgeConfig(cfg)
+		validated, err := giteaTarget(cfg)
 		if err != nil {
 			return nil, err
 		}
