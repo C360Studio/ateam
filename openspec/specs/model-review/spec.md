@@ -249,6 +249,22 @@ ATeam SHALL accept a governing policy that declares `model_tiers` (`frontier`, `
 - **THEN** `prompt` and every expanded `{prompt}` are `$review-pr <n>`
 - **AND** for a claude or gemini reviewer, or when no run is eligible, they are `/review-pr <n>`
 
+#### Scenario: Repository a forge list names
+- **WHEN** a forge list is committed, or with none committed an earlier release's board saved one in `.ateam/state.json`, and the entry active for state is a Gitea one
+- **THEN** the PR is read at that entry's address, owner and repository, wherever origin or `GITEA_URL` points, and no other server gets a request
+- **AND** with no list it is read where forge detection resolves, and on GitHub through `gh`, which picks the repository itself
+- **AND** a forge only remembered from an earlier sync, or a copy of a removed committed list, is not a list
+
+#### Scenario: Private Gitea repository
+- **WHEN** the PR is read from a Gitea and a read token is set
+- **THEN** the read sends the token `ateam review gate` would send, with or without `--implementer`, follows no redirect, and the token is in no output, error, launch command or stored request
+- **AND** with no token set the read is anonymous
+
+#### Scenario: Forge choice that cannot be read
+- **WHEN** `.agents/ateam.json` is invalid or `.ateam/state.json` cannot be opened
+- **THEN** the command exits 2 naming the cause and contacts no server
+- **AND** a state file that does not parse is recovered as everywhere else, and the request goes on as with no saved list
+
 ### Requirement: Review notify text
 `ateam review notify` SHALL send only the fixed text `review record for PR #<n> landed at <sha>; run ateam state sync, then ateam state pickup`, followed by `; to re-review after fixes run ateam review request --reviewer-session <id> --return-to <return_to> <n>` when the reviewer's own session is known, to the launch spec's `return_to` through the host manifest's `notify` command. It SHALL print the host tool when there is no `notify` and send nothing on `cli`.
 
@@ -354,9 +370,10 @@ The reviewer contract SHALL define the findings that block approval, SHALL let i
 - **AND** the same holds when the local state scan fails
 
 #### Scenario: The stop does not depend on the cache
-- **WHEN** the requested PR holds three `REQUEST CHANGES` records and no continue line, and the cache has no card for it, cannot be opened, or was cleared by a change of repository whose sync failed
+- **WHEN** the requested PR holds three `REQUEST CHANGES` records and no continue line, and the cache has no card for it or was cleared by a change of repository whose sync failed
 - **THEN** the command exits 2 naming `review-rounds-continue: 3`
 - **AND** it does so in a fork checkout whose `upstream` is the PR's repository, with no origin, after a GitHub repository rename whether the checkout names the old or the new name, and when the settings and the request reach one Gitea server by two addresses
+- **AND** with a cache that cannot be opened the request stops before it reads the PR, as *Forge choice that cannot be read* says
 
 ### Requirement: Every implementing run on the implemented-by line
 

@@ -40,4 +40,4 @@ No task changes a gate file.
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record, merge `main`, rebuild the spec delta from its current Requirement, and archive this change in a document-only commit.
+- [x] 3.1 Approved at 7bb204a ([record](https://github.com/C360Studio/ateam/pull/822#issuecomment-7892074322)). `main` had not moved from 07a8892; both MODIFIED Requirements were checked against its text. Archived in this document-only commit.
