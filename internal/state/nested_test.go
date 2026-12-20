@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestNestedStateNotice(t *testing.T) {
 	root := t.TempDir()
 	api := filepath.Join(root, "services", "api")

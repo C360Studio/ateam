@@ -170,23 +170,10 @@ func TestGitHubSyncPartialFailureAndLocalCardPreservation(t *testing.T) {
 	}
 	st := &State{
 		Cards: []BoardCard{
-			{ID: "ATEAM-1", Number: 1, Title: "Universal CLI lifecycle hooks (Claude, Codex, Gemini) <5ms", Column: "done", Type: "epic", Agent: "gemini", Branch: "gemini/universal-hooks", Milestone: "v0.1 Foundation", Forge: "github"},
 			{ID: "GH-404", Number: 404, Title: "Deleted GitHub issue", Column: "backlog", Forge: "github"},
 			{ID: "GT-7", Number: 7, Title: "Gitea issue", Column: "in-progress", Forge: "gitea"},
-			{ID: "GH-99", Number: 99, Title: "Remote Issue", Column: "backlog", Forge: "github", HoldReason: "Hold: waiting on schema", Decision: "Decision: keep hold"},
+			{ID: "GH-99", Number: 99, Title: "Remote Issue", Column: "backlog", Forge: "github", Decision: "Decision: keep hold"},
 		},
-	}
-	uiCard, err := st.UpsertCard(BoardCard{Title: "Real dashboard task", Forge: "github", Column: "backlog", HoldReason: "Hold: dashboard hold"})
-	if err != nil {
-		t.Fatalf("UpsertCard: %v", err)
-	}
-	demoTitleTask, err := st.UpsertCard(BoardCard{Title: "Universal CLI lifecycle hooks (Claude, Codex, Gemini) <5ms", Column: "backlog", HoldReason: "Hold: user hold"})
-	if err != nil {
-		t.Fatalf("UpsertCard demoTitleTask: %v", err)
-	}
-	demoBranchTask, err := st.UpsertCard(BoardCard{Title: "Follow-up on universal hooks", Branch: "gemini/universal-hooks", Column: "in-progress"})
-	if err != nil {
-		t.Fatalf("UpsertCard demoBranchTask: %v", err)
 	}
 	cardSaveDir := t.TempDir()
 	if err := Save(cardSaveDir, st); err != nil {
@@ -204,26 +191,14 @@ func TestGitHubSyncPartialFailureAndLocalCardPreservation(t *testing.T) {
 	for _, c := range st.Cards {
 		byID[c.ID] = c
 	}
-	if _, ok := byID["ATEAM-1"]; ok {
-		t.Fatalf("legacy demo card ATEAM-1 survived Load/MergeForgeCards: %+v", st.Cards)
-	}
 	if _, ok := byID["GH-404"]; ok {
 		t.Fatalf("stale github card GH-404 survived MergeForgeCards: %+v", st.Cards)
-	}
-	if gotUI, ok := byID[uiCard.ID]; !ok || gotUI.HoldReason != "Hold: dashboard hold" {
-		t.Fatalf("legitimate UpsertCard %s or its HoldReason was lost: %+v", uiCard.ID, st.Cards)
-	}
-	if gotTitle, ok := byID[demoTitleTask.ID]; !ok || gotTitle.HoldReason != "Hold: user hold" {
-		t.Fatalf("legitimate UpsertCard with demo title %s was deleted: %+v", demoTitleTask.ID, st.Cards)
-	}
-	if gotBranch, ok := byID[demoBranchTask.ID]; !ok || gotBranch.Branch != "gemini/universal-hooks" {
-		t.Fatalf("legitimate UpsertCard with demo branch %s was deleted: %+v", demoBranchTask.ID, st.Cards)
 	}
 	if _, ok := byID["GT-7"]; !ok {
 		t.Fatalf("other-forge card GT-7 was deleted by GitHub sync: %+v", st.Cards)
 	}
-	if got99, ok := byID["GH-99"]; !ok || got99.HoldReason != "Hold: waiting on schema" || got99.Decision != "Decision: keep hold" {
-		t.Fatalf("matching card GH-99 lost HoldReason or Decision: %+v", got99)
+	if got99, ok := byID["GH-99"]; !ok || got99.Decision != "Decision: keep hold" {
+		t.Fatalf("matching card GH-99 lost its Decision: %+v", got99)
 	}
 
 	// Probe 4c (Review Finding #2): a comments attempt that never answers is cut off at its sub-timeout, and the
@@ -255,7 +230,7 @@ func TestDualForgeSyncTimestampIsolation(t *testing.T) {
 	dualRoot := t.TempDir()
 	oldGHSync := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 	if _, err := Update(dualRoot, func(cur *State) error {
-		if err := cur.UpsertForge(ForgeConfig{Provider: ForgeGitHub, Owner: "c360", Repo: "ateam"}); err != nil {
+		if err := saveForge(cur, ForgeConfig{Provider: ForgeGitHub, Owner: "c360", Repo: "ateam"}); err != nil {
 			return err
 		}
 		cur.BoardSyncedAt = oldGHSync
@@ -601,7 +576,7 @@ func TestBestEffortRefreshReadsA6sCommentsCall(t *testing.T) {
 	installForgeCLI(t, "gh", ghSixSecondComments)
 	root := t.TempDir()
 	if _, err := Update(root, func(cur *State) error {
-		return cur.UpsertForge(ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
+		return saveForge(cur, ForgeConfig{Provider: ForgeGitHub, Owner: "o", Repo: "r"})
 	}); err != nil {
 		t.Fatal(err)
 	}

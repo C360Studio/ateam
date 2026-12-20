@@ -281,25 +281,7 @@ func TestDoctorBuildProvenanceAndDuplicateServeDetection(t *testing.T) {
 		t.Fatalf("expected unarchived OpenSpec change warning, got: %v", w)
 	}
 
-	// 2. Duplicate ateam serve process parsing and detection:
-	psOut := strings.Join([]string{
-		"  PID COMMAND",
-		"54395 bin/ateam serve --addr 127.0.0.1:8421",
-		"77267 ./bin/ateam serve --addr :8420",
-		"88123 /usr/local/bin/ateam hook session-start",
-	}, "\n")
-	procs := ParseRunningServeProcesses(psOut, 99999)
-	if len(procs) != 2 {
-		t.Fatalf("expected 2 running serve processes, got %d: %+v", len(procs), procs)
-	}
-	if v := CheckDuplicateServeProcesses(procs); len(v) == 0 || !strings.Contains(v[0], "54395") || !strings.Contains(v[0], "77267") {
-		t.Fatalf("expected duplicate serve process violation listing both PIDs, got: %v", v)
-	}
-	if v := CheckDuplicateServeProcesses(procs[:1]); len(v) > 0 {
-		t.Fatalf("expected single serve process not to report violation, got: %v", v)
-	}
-
-	// 3. Running ateam mcp process parsing and stale build warning:
+	// 2. Running ateam mcp process parsing and stale build warning:
 	mcpPS := strings.Join([]string{
 		"  PID COMMAND",
 		"41001 ./bin/ateam mcp",

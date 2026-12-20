@@ -208,11 +208,6 @@ type forgeIssuePayload struct {
 	HandoffURL     string                `json:"-"`
 	Rejections     []ReviewRound         `json:"-"`
 	RoundsContinue int                   `json:"-"`
-	// GateApprovedSHA and Rulings come from the same PR comments read (#741); IssueComments holds an open Gitea
-	// issue's comments, which arrive outside Comments.
-	GateApprovedSHA string         `json:"-"`
-	Rulings         []Ruling       `json:"-"`
-	IssueComments   []forgeComment `json:"-"`
 }
 
 // forgeComment is one issue or PR comment: gh names its link url, Gitea html_url.
@@ -220,16 +215,6 @@ type forgeComment struct {
 	Body    string `json:"body"`
 	URL     string `json:"url"`
 	HTMLURL string `json:"html_url"`
-	// CreatedAt is gh's name for when the comment was posted, GiteaCreatedAt Gitea's.
-	CreatedAt      time.Time `json:"createdAt,omitzero"`
-	GiteaCreatedAt time.Time `json:"created_at,omitzero"`
-}
-
-func (c forgeComment) created() time.Time {
-	if !c.CreatedAt.IsZero() {
-		return c.CreatedAt
-	}
-	return c.GiteaCreatedAt
 }
 
 func (c forgeComment) link() string {
@@ -244,8 +229,6 @@ func (c forgeComment) link() string {
 func (it *forgeIssuePayload) setPRComments(comments []forgeComment) {
 	it.Review, it.ReviewURL = latestReview(comments)
 	it.Rejections, it.RoundsContinue = reviewRounds(comments)
-	it.GateApprovedSHA = gateApprovedSHA(comments)
-	it.Rulings = judgeRulings(comments)
 	for i := len(comments) - 1; i >= 0; i-- {
 		if isHandoffComment(comments[i].Body) {
 			it.HandoffURL = comments[i].link()
@@ -312,19 +295,6 @@ func reviewRounds(comments []forgeComment) ([]ReviewRound, int) {
 		})
 	}
 	return rounds, allowed
-}
-
-// issueCommentList decodes gh's comment list, nil for a count or anything else.
-func issueCommentList(raw json.RawMessage) []forgeComment {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '[' {
-		return nil
-	}
-	var list []forgeComment
-	if json.Unmarshal(trimmed, &list) != nil {
-		return nil
-	}
-	return list
 }
 
 func parseIssueComments(raw json.RawMessage) ([]string, int) {
@@ -451,7 +421,6 @@ func fetchGiteaRESTCards(ctx context.Context, root string, cfg ForgeConfig) ([]B
 				for _, c := range comments {
 					item.CommentBodies = append(item.CommentBodies, c.Body)
 				}
-				item.IssueComments = comments
 			})
 		}
 	}
@@ -843,14 +812,12 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 	}
 	var dependsOn, claims []int
 	var dependsElsewhere bool
-	rulings := it.Rulings
 	open := strings.EqualFold(it.State, "open")
 	if open && isPR {
 		claims = parseClaims(it.Body, u)
 	} else if open {
 		bodies, _ := parseIssueComments(it.Comments)
 		dependsOn, dependsElsewhere = parseDependsOn(append(append([]string{it.Body}, bodies...), it.CommentBodies...)...)
-		rulings = judgeRulings(append(issueCommentList(it.Comments), it.IssueComments...))
 	}
 	prefix := "GH"
 	if forgeName == "gitea" {
@@ -881,8 +848,6 @@ func mapForgeItemToCard(it forgeIssuePayload, isPR bool, forgeName string) Board
 		Review:               it.Review,
 		Rejections:           it.Rejections,
 		RoundsContinue:       it.RoundsContinue,
-		GateApprovedSHA:      it.GateApprovedSHA,
-		Rulings:              rulings,
 		ReviewURL:            it.ReviewURL,
 		HandoffURL:           it.HandoffURL,
 		Forge:                forgeName,

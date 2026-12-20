@@ -75,7 +75,8 @@ tasks:
     desc: Check deterministic Go, Vitest, and Rust test-to-spec attribution
     cmds:
       - go run ./cmd/ateam test-spec
-      - npm --prefix ui run test:unit -- scripts/testspec.test.js
+      # --dir keeps copies under .worktrees/ out of the run.
+      - node_modules/.bin/vitest run --dir internal/testspec
 
   test:unit:
     desc: Run Go unit and agent-parity tests with race detector
@@ -87,39 +88,6 @@ tasks:
     cmds:
       - "go run ./cmd/ateam mutate {{.CLI_ARGS}}"
 
-  ui:install:
-    desc: Install UI dependencies in ui/
-    dir: ui
-    cmds:
-      - npm install
-
-  ui:check:
-    desc: Run svelte-kit sync and svelte-check
-    dir: ui
-    cmds:
-      - npm run check
-
-  ui:test:
-    desc: Run UI unit tests with vitest
-    dir: ui
-    cmds:
-      - npm run test:unit
-
-  ui:build:
-    desc: Build static SvelteKit UI and sync into internal/web/dist
-    cmds:
-      - cd ui && npm run build
-      - rm -rf internal/web/dist && mkdir -p internal/web/dist
-      - touch internal/web/dist/.keep
-      - cp -R ui/build/. internal/web/dist/
-
-  ui:e2e:
-    desc: Run Playwright browser journeys (Chromium) against the built board served by bin/ateam
-    cmds:
-      - task: build
-      - cd ui && npx playwright install chromium
-      - cd ui && npm run test:e2e
-
   adoption:check:
     desc: "Build, then run the JS/TS/Svelte adoption fixtures in temporary repositories (npm ci, Chromium; -- <tree>...)"
     cmds:
@@ -127,17 +95,11 @@ tasks:
       - scripts/adoption-check.sh {{.CLI_ARGS}}
 
   build:
-    desc: Build static UI and single ./bin/ateam binary
+    desc: Build single ./bin/ateam binary
     cmds:
-      - task: ui:build
       - mkdir -p bin
       # Go's own VCS stamping reads the parent checkout from a linked worktree, so stamp both here (#193).
       - go build -ldflags "-X github.com/c360studio/ateam/internal/state.BuildCommit=$(git rev-parse HEAD) -X github.com/c360studio/ateam/internal/state.Version=$(git describe --tags --always --dirty 2>/dev/null)" -o bin/ateam ./cmd/ateam
-
-  serve:
-    desc: Start ateam PM board and API server
-    cmds:
-      - go run ./cmd/ateam serve
 
   verify:
     desc: Run all 4 Definition of Done gates on a clean tree
@@ -149,9 +111,6 @@ tasks:
       - task: vet
       - task: lint
       - task: test:unit
-      - task: ui:check
-      - task: ui:test
-      - task: ui:build
       - |
         dirty=$(git status --porcelain)
         if [ -n "$dirty" ]; then

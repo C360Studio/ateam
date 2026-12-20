@@ -86,31 +86,13 @@ func mustExist(t *testing.T, dirs ...string) {
 	}
 }
 
-// boardSyncButton publishes as the web board's sync does: under the target the board just saved, with no refresh first.
-func boardSyncButton(root string) error {
-	st, err := Load(root)
-	if err != nil {
-		return err
-	}
-	cards, err := SyncForgeBoard(context.Background(), root, st.Forge)
-	if err != nil {
-		return err
-	}
-	_, err = Update(root, func(cur *State) error { return cur.PublishForgeRead(st.Forge, false, cards, nil, nil) })
-	return err
-}
-
 // Pull requests merged in the previous repository are no reason to remove anything once the checkout is pointed at
 // another one, wherever it is configured, whichever command syncs, and whether or not that sync works (#814).
 //
 // spec: harness / Dual-forge GitHub and Gitea state sync
 func TestPruneIgnoresThePreviousRepository(t *testing.T) {
 	for source, set := range targetSources {
-		writers := maps.Clone(syncWriters)
-		if source == "board" {
-			writers["sync button"] = boardSyncButton
-		}
-		for writer, sync := range writers {
+		for writer, sync := range syncWriters {
 			for _, fails := range []bool{true, false} {
 				if fails && writer != "best effort" {
 					continue // a failed sync records nothing, whichever command ran it
@@ -235,19 +217,19 @@ func TestForgetOtherTargets(t *testing.T) {
 		noTimes bool
 		want    string
 	}{
-		{"same repository", "gitea|https://gitea.example.test|o|r", []ForgeConfig{gitea, github}, false, "ATEAM-1 GT-1 GT-PR-2 GH-PR-3"},
-		{"unlabelled", "", []ForgeConfig{gitea, github}, false, "ATEAM-1 GT-1 GT-PR-2 GH-PR-3"},
-		{"spelled in another case", "gitea|https://gitea.example.test|o|r", []ForgeConfig{{Provider: ForgeGitea, BaseURL: "https://GITEA.example.test/", Owner: "O", Repo: "R"}, github}, false, "ATEAM-1 GT-1 GT-PR-2 GH-PR-3"},
-		{"another repository", "gitea|https://gitea.example.test|o|old", []ForgeConfig{gitea, github}, false, "ATEAM-1 GH-PR-3"},
-		{"another repository, no sync times", "gitea|https://gitea.example.test|o|old", []ForgeConfig{gitea, github}, true, "ATEAM-1 GH-PR-3"},
-		{"provider removed", "gitea|https://gitea.example.test|o|r", []ForgeConfig{github}, false, "ATEAM-1 GH-PR-3"},
+		{"same repository", "gitea|https://gitea.example.test|o|r", []ForgeConfig{gitea, github}, false, "GT-1 GT-PR-2 GH-PR-3"},
+		{"unlabelled", "", []ForgeConfig{gitea, github}, false, "GT-1 GT-PR-2 GH-PR-3"},
+		{"spelled in another case", "gitea|https://gitea.example.test|o|r", []ForgeConfig{{Provider: ForgeGitea, BaseURL: "https://GITEA.example.test/", Owner: "O", Repo: "R"}, github}, false, "GT-1 GT-PR-2 GH-PR-3"},
+		{"another repository", "gitea|https://gitea.example.test|o|old", []ForgeConfig{gitea, github}, false, "GH-PR-3"},
+		{"another repository, no sync times", "gitea|https://gitea.example.test|o|old", []ForgeConfig{gitea, github}, true, "GH-PR-3"},
+		{"provider removed", "gitea|https://gitea.example.test|o|r", []ForgeConfig{github}, false, "GH-PR-3"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := &State{Forge: github, Forges: tc.forges, ForgesConfigured: true, BoardSyncedAt: now,
 				ForgeSyncedAt:   map[ForgeProvider]time.Time{ForgeGitea: now, ForgeGitHub: now},
 				ForgeSyncTarget: map[ForgeProvider]string{ForgeGitHub: "github|https://api.github.com|o|r"},
 				ForgeMilestones: map[ForgeProvider]*MilestoneSnapshot{ForgeGitea: {}, ForgeGitHub: {}},
-				Cards: []BoardCard{{ID: "ATEAM-1", Type: "issue"}, {ID: "GT-1", Type: "issue", Forge: "gitea"},
+				Cards: []BoardCard{{ID: "GT-1", Type: "issue", Forge: "gitea"},
 					{ID: "GT-PR-2", Type: "pr", Forge: "gitea"}, {ID: "GH-PR-3", Type: "pr", Forge: "github"}}}
 			if tc.label != "" {
 				st.ForgeSyncTarget[ForgeGitea] = tc.label
@@ -284,73 +266,10 @@ func TestForgetOtherTargets(t *testing.T) {
 	}
 }
 
-// A card made on the board is this checkout's own, whatever its ID looks like. Only a card that names no forge is placed
-// by its ID (#814, review round 4).
+// A linked worktree's newer cache replaces and supplies that forge's cards only.
 //
 // spec: harness / Dual-forge GitHub and Gitea state sync
-func TestLocalCardsSurviveASwitch(t *testing.T) {
-	ctx := context.Background()
-	for _, provider := range []ForgeProvider{ForgeGitHub, ForgeGitea} {
-		target := func(repo string) ForgeConfig {
-			base := map[ForgeProvider]string{ForgeGitHub: "https://api.github.com", ForgeGitea: "https://gitea.example.test"}[provider]
-			return ForgeConfig{Provider: provider, BaseURL: base, Owner: "o", Repo: repo}
-		}
-		for writer, read := range map[string]func(root string) error{
-			"refresh": func(root string) error { _, err := Refresh(ctx, root, false); return err },
-			"published read": func(root string) error {
-				_, err := Update(root, func(st *State) error { return st.PublishForgeRead(target("new"), false, nil, nil, nil) })
-				return err
-			},
-		} {
-			t.Run(string(provider)+"/"+writer, func(t *testing.T) {
-				startGiteaPair(t, "", "old", "", "new") // clears the forge environment
-				root, prefix := t.TempDir(), map[ForgeProvider]string{ForgeGitHub: "GH-", ForgeGitea: "GT-"}[provider]
-				if _, err := Update(root, func(st *State) error {
-					if err := st.UpsertForge(target("old")); err != nil {
-						return err
-					}
-					if err := st.PublishForgeRead(target("old"), false, []BoardCard{{ID: prefix + "1", Title: "remote", Forge: string(provider)}}, nil, nil); err != nil {
-						return err
-					}
-					for _, id := range []string{"GH-personal", "GT-personal", "GH-PR-2", "GT-PR-2"} {
-						if _, err := st.UpsertCard(BoardCard{ID: id, Title: "local note"}); err != nil {
-							return err
-						}
-					}
-					st.Cards = append(st.Cards, BoardCard{ID: prefix + "3", Title: "names no forge"})
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := Update(root, func(st *State) error { return st.UpsertForge(target("new")) }); err != nil {
-					t.Fatal(err)
-				}
-				if err := read(root); err != nil {
-					t.Fatal(err)
-				}
-				st, err := Load(root)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var ids []string
-				for _, c := range st.Cards {
-					ids = append(ids, c.ID)
-				}
-				if got, want := strings.Join(ids, " "), "GH-personal GT-personal GH-PR-2 GT-PR-2"; got != want {
-					t.Errorf("cards after the switch = %s, want %s", got, want)
-				}
-				if st.hasCardsForProvider(ForgeGitHub) || st.hasCardsForProvider(ForgeGitea) {
-					t.Error("a local card counts as one a forge supplied")
-				}
-			})
-		}
-	}
-}
-
-// A linked worktree's newer cache replaces and supplies that forge's cards only, never a local one with such an ID.
-//
-// spec: harness / Dual-forge GitHub and Gitea state sync
-func TestLinkedCacheLeavesLocalCards(t *testing.T) {
+func TestLinkedCacheSuppliesItsForgesCards(t *testing.T) {
 	gitea := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.test", Owner: "o", Repo: "r"}
 	now, work := time.Now().UTC(), t.TempDir()
 	card := func(id, forge string) BoardCard {
@@ -360,16 +279,16 @@ func TestLinkedCacheLeavesLocalCards(t *testing.T) {
 		return &State{Forge: gitea, Cards: cards, ForgeSyncedAt: map[ForgeProvider]time.Time{ForgeGitea: at},
 			ForgeSyncTarget: map[ForgeProvider]string{ForgeGitea: forgeTargetKey(gitea)}}
 	}
-	if err := Save(work, cache(now, card("GT-PR-3", "gitea"), card("GT-PR-4", "local"), card("GT-PR-5", ""))); err != nil {
+	if err := Save(work, cache(now, card("GT-PR-3", "gitea"), card("GT-PR-5", ""))); err != nil {
 		t.Fatal(err)
 	}
-	st := cache(now.Add(-time.Hour), card("GT-PR-1", "local"), card("GT-PR-2", "gitea"), card("GT-PR-6", ""))
+	st := cache(now.Add(-time.Hour), card("GH-PR-1", "github"), card("GT-PR-2", "gitea"), card("GT-PR-6", ""))
 	cards, _ := st.branchPRCardsForWorktree(Worktree{Path: work, Branch: "claude/x"})
 	var ids []string
 	for _, c := range cards {
 		ids = append(ids, c.ID)
 	}
-	if got, want := strings.Join(ids, " "), "GT-PR-1 GT-PR-3 GT-PR-5"; got != want {
+	if got, want := strings.Join(ids, " "), "GH-PR-1 GT-PR-3 GT-PR-5"; got != want {
 		t.Errorf("cards for the worktree = %s, want %s", got, want)
 	}
 }
@@ -405,14 +324,6 @@ func TestReadersAfterATargetSwitch(t *testing.T) {
 				return "none"
 			}
 			return requests[:1]
-		},
-		"worktree sessions": func(st *State) string {
-			for _, s := range WorktreeSessions(context.Background(), st, root) {
-				if s.Branch == "claude/z" {
-					return s.PRStatus + ", gate head " + s.GateHead
-				}
-			}
-			return "not listed"
 		},
 		"handoff staleness": func(st *State) string {
 			return strings.Join(st.handoffStaleReasonsAt(handoff, "claude/x", mergedHead), "; ")
@@ -461,7 +372,7 @@ func TestReadersAfterATargetSwitch(t *testing.T) {
 		}
 	}
 
-	targetSources["board"](t, root, p.old)
+	targetSources["saved"](t, root, p.old)
 	if _, err := Sync(context.Background(), root, ForgeGitea); err != nil {
 		t.Fatal(err)
 	}
@@ -482,14 +393,13 @@ func TestReadersAfterATargetSwitch(t *testing.T) {
 	check("before the switch", read(st), map[string]string{
 		"pickup's worktree lines":  "ahead=1, merged via #5) ahead=1, open PR #8); review record at " + openHead + ", APPROVE, codex (m, high)",
 		"pickup's review requests": "none",
-		"worktree sessions":        "open PR #8, gate head " + openHead,
 		"handoff staleness":        "PR #5 is closed/merged",
 		"handoff label":            "PR #8",
 		"commit statuses":          "review record posted",
 		"board":                    "GT-PR-8 GT-7 GT-PR-6 GT-PR-5",
 	})
 
-	targetSources["board"](t, root, p.new)
+	targetSources["saved"](t, root, p.new)
 	p.newFails.Store(true)
 	if st, err = RefreshWithBestEffortSync(context.Background(), root, 30*time.Second); err != nil || st.BoardSyncError == "" {
 		t.Fatalf("refresh: %v, sync error %q; want a failed sync", err, st.BoardSyncError)
@@ -498,7 +408,6 @@ func TestReadersAfterATargetSwitch(t *testing.T) {
 	check("after the switch", read(st), map[string]string{
 		"pickup's worktree lines":  "ahead=1, no PR) ahead=1, no PR)",
 		"pickup's review requests": "1", // not shown as answered by the old repository's merged #5
-		"worktree sessions":        "no PR, gate head ",
 		"handoff staleness":        "",
 		"handoff label":            "",
 		"commit statuses":          "no review record",
@@ -506,16 +415,16 @@ func TestReadersAfterATargetSwitch(t *testing.T) {
 	})
 }
 
-// The board can replace or remove the forge while a command is still reading it. Whether that read then arrives or
+// Another command can replace or remove the forge while a command is still reading it. Whether that read then arrives or
 // fails, the command goes on with the edited target, so it must not go on with the previous one's cards, nor with what
 // was derived from them (#814).
 //
 // spec: harness / Dual-forge GitHub and Gitea state sync
 func TestForgeEditedDuringABestEffortSync(t *testing.T) {
 	edits := map[string]func(t *testing.T, root string, p *giteaPair){
-		"replaced": func(t *testing.T, root string, p *giteaPair) { targetSources["board"](t, root, p.new) },
+		"replaced": func(t *testing.T, root string, p *giteaPair) { targetSources["saved"](t, root, p.new) },
 		"removed": func(t *testing.T, root string, _ *giteaPair) {
-			if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitea); return nil }); err != nil {
+			if _, err := Update(root, saveNoForge); err != nil {
 				t.Error(err)
 			}
 		},
@@ -530,7 +439,7 @@ func TestForgeEditedDuringABestEffortSync(t *testing.T) {
 				ctx := context.Background()
 				p := startGiteaPair(t, "", "old", "", "new")
 				root, work, _ := finishedCheckouts(t, p)
-				targetSources["board"](t, root, p.old)
+				targetSources["saved"](t, root, p.old)
 				if got, _ := pruneAfterSync(t, root, true); !strings.HasPrefix(got, pruneRemoves) {
 					t.Fatalf("before the edit prune prints %q, want %q", got, pruneRemoves)
 				}
@@ -687,7 +596,7 @@ func TestChangedSecondaryForgeIsReadAgain(t *testing.T) {
 	freshGitHub := func(dir string) {
 		t.Helper()
 		if _, err := Update(dir, func(st *State) error {
-			if err := st.UpsertForge(github); err != nil {
+			if err := saveForge(st, github); err != nil {
 				return err
 			}
 			return st.PublishForgeRead(st.Forge, false, nil, nil, nil)
@@ -696,7 +605,7 @@ func TestChangedSecondaryForgeIsReadAgain(t *testing.T) {
 		}
 	}
 	freshGitHub(root)
-	targetSources["board"](t, root, p.old)
+	targetSources["saved"](t, root, p.old)
 	if _, err := Sync(ctx, root, ForgeGitea); err != nil {
 		t.Fatal(err)
 	}
@@ -704,7 +613,7 @@ func TestChangedSecondaryForgeIsReadAgain(t *testing.T) {
 		t.Fatalf("before the switch the cards are %+v, want the old repository's issue", st.Cards)
 	}
 
-	targetSources["board"](t, root, p.new)
+	targetSources["saved"](t, root, p.new)
 	if st, err := Refresh(ctx, root, false); err != nil || len(st.Cards) != 0 {
 		t.Fatalf("local refresh: %v, cards %+v; want none", err, st.Cards)
 	}
@@ -721,7 +630,7 @@ func TestChangedSecondaryForgeIsReadAgain(t *testing.T) {
 
 	never := t.TempDir()
 	freshGitHub(never)
-	targetSources["board"](t, never, p.new)
+	targetSources["saved"](t, never, p.new)
 	if st := bestEffort(never); st.BoardSyncError != "" || !st.SyncedAtFor(p.new).IsZero() || len(st.Cards) != 0 {
 		t.Errorf("never synced: error %q, synced %v, cards %+v; want it left alone", st.BoardSyncError, st.SyncedAtFor(p.new), st.Cards)
 	}
@@ -753,7 +662,7 @@ func TestCardMergeNeverReadsAsAncestry(t *testing.T) {
 								t.Fatalf("claude/x is %s ahead of origin/main, want 1", got)
 							}
 						}
-						targetSources["board"](t, root, p.old)
+						targetSources["saved"](t, root, p.old)
 						if linkedOnly {
 							targetSources["settings"](t, work, p.old)
 							if _, err := Sync(ctx, work, ForgeGitea); err != nil {
@@ -783,12 +692,12 @@ func TestCardMergeNeverReadsAsAncestry(t *testing.T) {
 								}
 							}
 							if remove {
-								if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitea); return nil }); err != nil {
+								if _, err := Update(root, saveNoForge); err != nil {
 									t.Error(err)
 								}
 								return
 							}
-							targetSources["board"](t, root, p.new)
+							targetSources["saved"](t, root, p.new)
 						})
 						if fails {
 							p.oldFailure.Store(&change)

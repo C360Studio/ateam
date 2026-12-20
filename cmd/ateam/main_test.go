@@ -133,7 +133,7 @@ func TestCLISubcommands(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestRecoveryCommandRefreshesSupplyingForge(t *testing.T) {
 	now := time.Now().UTC()
 	old := now.Add(-4 * time.Hour)
@@ -231,7 +231,7 @@ func TestRecoveryCommandRefreshesSupplyingForge(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestStateHandoffRefusesAnotherSessionsFreshHandoff(t *testing.T) {
 	// #135: the CLI refuses with exit 2 and leaves the slot alone; --force replaces it.
 	dir := t.TempDir()
@@ -520,7 +520,7 @@ func slotKeys(st *state.State) []string {
 	return keys
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestStateHelpIsReadOnly(t *testing.T) {
 	subcommands := []string{"status", "board", "pickup", "handoff", "read-handoff", "holds", "debt", "spec-queue", "spec-check", "sync", "mode"}
 	for _, arg := range []string{"--help", "-h", "help"} {

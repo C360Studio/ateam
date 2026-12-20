@@ -56,7 +56,7 @@ func TestPruneKeepsWorkCommittedDuringItsRead(t *testing.T) {
 				if tc.history != "never a PR" {
 					p.oldPulls = []map[string]any{{"number": 5, "title": "x", "state": "open", "head": merged["head"]}}
 				}
-				targetSources["board"](t, root, p.old)
+				targetSources["saved"](t, root, p.old)
 				if _, err := Sync(ctx, root, ForgeGitea); err != nil {
 					t.Fatal(err)
 				}
@@ -81,7 +81,7 @@ func TestPruneKeepsWorkCommittedDuringItsRead(t *testing.T) {
 						runGit(t, work, "commit", "-q", "--allow-empty", "-m", "new work")
 					}
 					if tc.history == "target replaced" {
-						targetSources["board"](t, root, p.new)
+						targetSources["saved"](t, root, p.new)
 					}
 					ReconcilePickup(root, pickup, "claude", "")
 				}
@@ -239,7 +239,7 @@ func TestPruneAsksGitAgain(t *testing.T) {
 			if tc.before != nil {
 				tc.before(t, root)
 			}
-			targetSources["board"](t, root, p.old)
+			targetSources["saved"](t, root, p.old)
 			if _, err := Sync(ctx, root, ForgeGitea); err != nil {
 				t.Fatal(err)
 			}

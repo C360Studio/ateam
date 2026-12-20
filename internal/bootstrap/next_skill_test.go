@@ -44,7 +44,7 @@ func TestPreflightNamesQueueCheck(t *testing.T) {
 }
 
 // spec: harness / Adopter skills and adapter aliases
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestInitShipsHandoffPickupAndAgentsGates(t *testing.T) {
 	// The handoff and pickup skills ship as this repository's files, embedded from them (#619), so the worktree "dir"
 	// instruction (#548) reaches adopters (#614). Richer here on purpose, so not embedded: AGENTS.md, .agents/README.md, .agents/rules-index.md,

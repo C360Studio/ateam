@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -561,8 +560,6 @@ type GitStatus struct {
 	Dirty      bool       `json:"dirty"`
 	DirtyFiles []string   `json:"dirty_files,omitempty"`
 	RemoteURL  string     `json:"remote_url,omitempty"`
-	UserName   string     `json:"user_name,omitempty"`
-	UserEmail  string     `json:"user_email,omitempty"`
 	Worktrees  []Worktree `json:"worktrees,omitempty"`
 	// DefaultRemoteRef ("origin/main" or "origin/master", or origin/<DefaultBranch>) and DefaultRemoteHead are the
 	// default branch's remote-tracking ref and tip already on disk; DefaultAheadOfRemote
@@ -591,7 +588,6 @@ type BoardCard struct {
 	Labels    []string `json:"labels,omitempty"`
 	Agent     string   `json:"agent,omitempty"`
 	Branch    string   `json:"branch,omitempty"`
-	Spec      string   `json:"spec,omitempty"`
 	Milestone string   `json:"milestone,omitempty"`
 	// MilestoneDescription carries the milestone's Order: and After: lines; DependsOn is an open issue's
 	// Depends on: #n issues, DependsOnElsewhere whether a Depends on: line also names an issue as <owner>/<repo>#n
@@ -603,7 +599,6 @@ type BoardCard struct {
 	DependsOnElsewhere   bool   `json:"depends_on_elsewhere,omitempty"`
 	Claims               []int  `json:"claims,omitempty"`
 	CommentsUnread       bool   `json:"comments_unread,omitempty"`
-	HoldReason           string `json:"hold_reason,omitempty"`
 	Decision             string `json:"decision,omitempty"`
 	// Review is the newest review record comment on an open PR whose branch has
 	// a local worktree, as the last sync read it (#295).
@@ -612,10 +607,6 @@ type BoardCard struct {
 	// the count its newest review-rounds-continue: line names; ateam review request reads both (#411).
 	Rejections     []ReviewRound `json:"rejections,omitempty"`
 	RoundsContinue int           `json:"rounds_continue,omitempty"`
-	// GateApprovedSHA is the lowercased sha the newest gate-change-approved comment names, as scripts/gate-files.sh
-	// reads it, and Rulings the judge ruling comments, both from the comments the last sync read (#741).
-	GateApprovedSHA string   `json:"gate_approved_sha,omitempty"`
-	Rulings         []Ruling `json:"rulings,omitempty"`
 	// ReviewURL and HandoffURL link the newest record and handoff-block comments the last sync read; they feed
 	// commit status target URLs only and are never cached (#302).
 	ReviewURL  string    `json:"-"`
@@ -655,7 +646,7 @@ type State struct {
 	Forges           []ForgeConfig  `json:"forges,omitempty"`
 	ForgesConfigured bool           `json:"forges_configured,omitempty"`
 	// ForgesFromSettings marks Forge/Forges as copied from .agents/ateam.json, so a refresh after the list
-	// is removed (or the file is deleted or invalid) drops them; BoardForges holds the board-edited
+	// is removed (or the file is deleted or invalid) drops them; BoardForges holds the saved
 	// configuration that list shadowed, restored then (#333).
 	ForgesFromSettings bool                        `json:"forges_from_settings,omitempty"`
 	BoardForges        *ForgeSnapshot              `json:"board_forges,omitempty"`
@@ -690,7 +681,6 @@ type State struct {
 	Holds             []HoldItem        `json:"holds,omitempty"`
 	HoldScanError     string            `json:"hold_scan_error,omitempty"`
 	OpenSpecQueue     []OpenSpecChange  `json:"openspec_queue,omitempty"`
-	OpenSpecSpecs     []OpenSpecSpec    `json:"openspec_specs,omitempty"`
 	UpdatedAt         time.Time         `json:"updated_at"`
 	worktreeCacheMemo map[string]*State `json:"-"`
 }
@@ -1700,13 +1690,8 @@ func Load(root string) (*State, error) {
 	if st.Cards == nil {
 		st.Cards = []BoardCard{}
 	} else {
-		filtered := make([]BoardCard, 0, len(st.Cards))
-		for _, c := range st.Cards {
-			if !isLegacyDemoCard(c) {
-				filtered = append(filtered, c)
-			}
-		}
-		st.Cards = filtered
+		// Only cards read from a forge count; an older cache can hold others (#807).
+		st.Cards = slices.DeleteFunc(st.Cards, func(c BoardCard) bool { return cardForgeProvider(c) == "" })
 	}
 	st.loadWriterLease(root)
 	st.loadTaskLease(root)
@@ -1884,136 +1869,6 @@ func defaultState() *State {
 		Cards:     []BoardCard{},
 		UpdatedAt: time.Now().UTC(),
 	}
-}
-
-// UpsertCard inserts or updates a card on the PM board.
-func (st *State) UpsertCard(card BoardCard) (BoardCard, error) {
-	card.Title = strings.TrimSpace(card.Title)
-	if card.Title == "" {
-		return BoardCard{}, fmt.Errorf("card title is required")
-	}
-	if strings.TrimSpace(card.ID) == "" {
-		next := len(st.Cards) + 1
-		for {
-			candidate := fmt.Sprintf("ATEAM-%d", next)
-			conflict := false
-			for _, c := range st.Cards {
-				if c.ID == candidate {
-					conflict = true
-					break
-				}
-			}
-			if !conflict {
-				card.ID = candidate
-				break
-			}
-			next++
-		}
-	}
-	if strings.TrimSpace(card.Column) == "" {
-		card.Column = "backlog"
-	}
-	if strings.TrimSpace(card.Type) == "" {
-		card.Type = "issue"
-	}
-	if strings.TrimSpace(card.Forge) == "" {
-		card.Forge = "local"
-	}
-	if err := checkCardURL(card.URL); err != nil {
-		return BoardCard{}, err
-	}
-	card.UpdatedAt = time.Now().UTC()
-	for i := range st.Cards {
-		if st.Cards[i].ID == card.ID {
-			st.Cards[i] = card
-			return card, nil
-		}
-	}
-	st.Cards = append(st.Cards, card)
-	return card, nil
-}
-
-type legacyDemoSpec struct {
-	id        string
-	number    int
-	title     string
-	cardType  string
-	agent     string
-	branch    string
-	milestone string
-	forge     string
-}
-
-var legacyDemoCards = []legacyDemoSpec{
-	{
-		id:        "ATEAM-1",
-		number:    1,
-		title:     "Universal CLI lifecycle hooks (Claude, Codex, Gemini) <5ms",
-		cardType:  "epic",
-		agent:     "gemini",
-		branch:    "gemini/universal-hooks",
-		milestone: "v0.1 Foundation",
-		forge:     "github",
-	},
-	{
-		id:        "ATEAM-2",
-		number:    2,
-		title:     "2-Tool multiplexed MCP server (ateam_state, ateam_task) <300 tokens",
-		cardType:  "issue",
-		agent:     "gemini",
-		branch:    "gemini/mcp-server",
-		milestone: "v0.1 Foundation",
-		forge:     "github",
-	},
-	{
-		id:        "ATEAM-3",
-		number:    3,
-		title:     "OpenSpec spec:queue / spec:check & Dual-Forge (GitHub + Gitea) sync",
-		cardType:  "issue",
-		agent:     "gemini",
-		branch:    "gemini/openspec-gitea",
-		milestone: "v0.1 Foundation",
-		forge:     "github",
-	},
-	{
-		id:        "ATEAM-4",
-		number:    4,
-		title:     "Agentic benchmark suite (Coding Discipline + Handoff Continuity tiers)",
-		cardType:  "issue",
-		agent:     "claude",
-		branch:    "claude/bench-suite",
-		milestone: "v0.1 Foundation",
-		forge:     "github",
-	},
-	{
-		id:        "ATEAM-5",
-		number:    5,
-		title:     "Cross-repo automatic PR merge-check & dual-forge webhook enforcement",
-		cardType:  "issue",
-		agent:     "gemini",
-		branch:    "gemini/dual-forge-webhooks",
-		milestone: "v0.2 Rollout",
-		forge:     "gitea",
-	},
-}
-
-func isLegacyDemoCard(c BoardCard) bool {
-	if c.HoldReason != "" || c.Decision != "" || c.URL != "" || c.Spec != "" {
-		return false
-	}
-	for _, d := range legacyDemoCards {
-		if c.ID == d.id &&
-			c.Number == d.number &&
-			c.Title == d.title &&
-			c.Type == d.cardType &&
-			c.Agent == d.agent &&
-			c.Branch == d.branch &&
-			c.Milestone == d.milestone &&
-			c.Forge == d.forge {
-			return true
-		}
-	}
-	return false
 }
 
 // forgeTargetKey is the one identity of the repository cfg names: what a read is stored under, compared by and judged
@@ -2195,9 +2050,8 @@ func (st *State) PublishForgeRead(cfg ForgeConfig, unconfigured bool, cards []Bo
 	return nil
 }
 
-// MergeForgeCards reconciles newly fetched remote cards for provider into the board,
-// pruning legacy demo cards and stale remote cards belonging to provider while preserving
-// legitimate local dashboard cards, cards from the other forge, and local hold/decision fields.
+// MergeForgeCards reconciles newly fetched remote cards for provider into the board, pruning provider's stale cards
+// while preserving cards from the other forge and cached decisions.
 func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 	syncedByID := make(map[string]BoardCard, len(synced))
 	for _, c := range synced {
@@ -2206,37 +2060,29 @@ func (st *State) MergeForgeCards(synced []BoardCard, provider ForgeProvider) {
 	merged := make([]BoardCard, 0, len(st.Cards)+len(synced))
 	seen := make(map[string]bool, len(st.Cards)+len(synced))
 	for _, existing := range st.Cards {
-		if isLegacyDemoCard(existing) {
-			continue
-		}
 		if updated, ok := syncedByID[existing.ID]; ok {
-			if updated.HoldReason == "" && existing.HoldReason != "" {
-				updated.HoldReason = existing.HoldReason
-			}
 			updated.Decision = mergedDecision(existing, updated)
 			// A failed or short comments read would drop REQUEST CHANGES records and let the three-round stop pass,
 			// so the last full read's review fields stand together until a full read replaces them (#611).
 			if updated.CommentsUnread {
 				updated.Review, updated.ReviewURL, updated.HandoffURL = existing.Review, existing.ReviewURL, existing.HandoffURL
 				updated.Rejections, updated.RoundsContinue = existing.Rejections, existing.RoundsContinue
-				updated.GateApprovedSHA, updated.Rulings = existing.GateApprovedSHA, existing.Rulings
 			}
 			merged = append(merged, updated)
 			seen[existing.ID] = true
 			continue
 		}
-		isLocalTask := strings.HasPrefix(existing.ID, "ATEAM-") || existing.Forge == "" || existing.Forge == string(ForgeLocal)
-		isOtherForge := provider != "" && existing.Forge != string(provider)
+		isOtherForge := cardForgeProvider(existing) != provider
 		// A merged or closed PR leaves the sync once 50 newer items close; its worktree would then read "no PR",
 		// prune could not remove it and a handoff about it would read fresh again, so keep it while referenced (#612).
 		keepDonePR := isPRCard(existing) && existing.Column == "done" && st.branchReferenced(existing.Branch)
-		if isLocalTask || isOtherForge || keepDonePR {
+		if isOtherForge || keepDonePR {
 			merged = append(merged, existing)
 			seen[existing.ID] = true
 		}
 	}
 	for _, updated := range synced {
-		if seen[updated.ID] || isLegacyDemoCard(updated) {
+		if seen[updated.ID] {
 			continue
 		}
 		merged = append(merged, updated)
@@ -2351,8 +2197,8 @@ func (st *State) ReconcileWorktrees() {
 // ForgeCacheStaleThreshold is the age beyond which cached forge PR labels carry a cache-age caveat.
 const ForgeCacheStaleThreshold = 10 * time.Minute
 
-// cardForgeProvider is the forge c came from, "" for a local card. Only a card that names no forge is placed by its ID:
-// a card made on the board can have any ID and stays this checkout's own (#814).
+// cardForgeProvider is the forge c came from, "" when it came from none. Only a card that names no forge is placed by
+// its ID.
 func cardForgeProvider(c BoardCard) ForgeProvider {
 	p := ForgeProvider(strings.ToLower(strings.TrimSpace(c.Forge)))
 	if p == ForgeGitHub || p == ForgeGitea {
@@ -2817,49 +2663,6 @@ func (st *State) BoardView(q BoardQuery) (BoardSnapshot, error) {
 	return snap, nil
 }
 
-// checkCardURL refuses a non-empty card URL that is not http(s) with a host, so a javascript: or data: link
-// sent to the board API or a webhook is never stored and served as a clickable href (#473).
-func checkCardURL(raw string) error {
-	if raw == "" {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("card url must be an http or https URL with a host: %q", raw)
-	}
-	return nil
-}
-
-// MoveCard moves an existing card by ID to a new column. A nil agent keeps the assignee, an empty one clears it
-// and any other value sets it (#473: the board's Unassigned option sends "").
-func (st *State) MoveCard(id, column string, agent *string) (BoardCard, error) {
-	id = strings.TrimSpace(id)
-	column = strings.TrimSpace(column)
-	if id == "" || column == "" {
-		return BoardCard{}, fmt.Errorf("id and column are required")
-	}
-	for i := range st.Cards {
-		if st.Cards[i].ID == id {
-			// A forge card's done is the forge's closed state, which next reads; a local move would fake it (#623 D8).
-			c := st.Cards[i]
-			if (c.Forge == "github" || c.Forge == "gitea") && (c.Column == "done") != (column == "done") {
-				verb := "close"
-				if c.Column == "done" {
-					verb = "reopen"
-				}
-				return BoardCard{}, fmt.Errorf("card %s is on %s: %s #%d on the forge, then sync", id, c.Forge, verb, c.Number)
-			}
-			st.Cards[i].Column = column
-			if agent != nil {
-				st.Cards[i].Agent = strings.TrimSpace(*agent)
-			}
-			st.Cards[i].UpdatedAt = time.Now().UTC()
-			return st.Cards[i], nil
-		}
-	}
-	return BoardCard{}, fmt.Errorf("card %q not found", id)
-}
-
 // Refresh inspects live git worktrees, shortcuts, OpenSpec queue, and optional forge state. The local state is saved
 // before the forge is read, so nothing captured before the read is written after it: a target changed meanwhile
 // stays, and the read is dropped (#806).
@@ -2892,10 +2695,6 @@ func refreshLocal(ctx context.Context, root string) (*State, error) {
 	if queueErr != nil {
 		scanErrs = append(scanErrs, queueErr.Error())
 	}
-	specs, err := ScanOpenSpecSpecs(root)
-	if err != nil {
-		return nil, err
-	}
 	return Update(root, func(st *State) error {
 		st.Git = gs
 		st.refreshForgeConfig(detectedForge, committedForges)
@@ -2908,7 +2707,6 @@ func refreshLocal(ctx context.Context, root string) (*State, error) {
 			st.OpenSpecQueue = queue
 		}
 		st.HoldScanError = strings.Join(scanErrs, "; ")
-		st.OpenSpecSpecs = specs
 		st.QueueMaxMilestoneIssues = settings.queueMaxMilestoneIssues()
 		st.ReconcileWorktrees()
 		st.refreshHandoffStaleness(false, false)
@@ -2975,7 +2773,7 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 		syncedResults = append(syncedResults, syncedForge{cfg: cfg, cards: cards, milestones: milestones, milestonesErr: milestonesErr})
 	}
 	updated, err := Update(root, func(cur *State) error {
-		// The board can have changed the target since the refresh above, and a failed or superseded read publishes nothing.
+		// Another command can have changed the target since the refresh above, and a failed or superseded read publishes nothing.
 		cur.forgetOtherTargets()
 		for _, res := range syncedResults {
 			if err := cur.PublishForgeRead(res.cfg, false, res.cards, res.milestones, res.milestonesErr); err != nil {
@@ -2998,8 +2796,7 @@ func RefreshWithBestEffortSync(ctx context.Context, root string, maxAge time.Dur
 }
 
 // dropSettingsForges forgets a forge list copied from a committed list that is gone: it restores the
-// board edit that list shadowed, else leaves the cache unconfigured. Refresh and every board edit run it
-// first, so an edit accepted after the list was removed is not discarded by the next refresh.
+// saved list that one shadowed, else leaves the cache unconfigured.
 func (st *State) dropSettingsForges() {
 	if !st.ForgesFromSettings {
 		return
@@ -3053,61 +2850,6 @@ func (st *State) refreshForgeConfig(detected ForgeConfig, committed []ForgeConfi
 	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
 }
 
-// UpsertForge adds or updates a configured forge provider on the state.
-func (st *State) UpsertForge(cfg ForgeConfig) error {
-	var err error
-	cfg, err = normalizeForgeConfig(cfg)
-	if err != nil {
-		return err
-	}
-	st.dropSettingsForges()
-	st.preserveActiveForgeSync()
-	st.Forges = MergeConfiguredForges(st.Forge, st.Forges)
-	st.ForgesConfigured = true
-	updated := false
-	for i := range st.Forges {
-		if st.Forges[i].Provider == cfg.Provider {
-			st.Forges[i] = cfg
-			updated = true
-			break
-		}
-	}
-	if !updated {
-		st.Forges = append(st.Forges, cfg)
-	}
-	if st.Forge.Provider == "" || st.Forge.Provider == ForgeLocal || st.Forge.Provider == cfg.Provider {
-		st.Forge = cfg
-	}
-	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
-	return nil
-}
-
-// RemoveForge removes a configured forge provider from the state.
-func (st *State) RemoveForge(provider ForgeProvider) {
-	p := ForgeProvider(strings.ToLower(strings.TrimSpace(string(provider))))
-	if p != ForgeGitHub && p != ForgeGitea {
-		return
-	}
-	st.dropSettingsForges()
-	st.preserveActiveForgeSync()
-	st.ForgesConfigured = true
-	var kept []ForgeConfig
-	for _, f := range MergeConfiguredForges(st.Forge, st.Forges) {
-		if f.Provider != p {
-			kept = append(kept, f)
-		}
-	}
-	st.Forges = kept
-	if st.Forge.Provider == p {
-		if len(st.Forges) > 0 {
-			st.Forge = st.Forges[0]
-		} else {
-			st.Forge = ForgeConfig{Provider: ForgeLocal}
-		}
-	}
-	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
-}
-
 // ResolveForge returns the ForgeConfig for provider from st.Forges, or falls back to st.Forge.
 func (st *State) ResolveForge(provider ForgeProvider) ForgeConfig {
 	p := ForgeProvider(strings.ToLower(strings.TrimSpace(string(provider))))
@@ -3135,11 +2877,6 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 		gs.HeadSHA = "uncommitted"
 	}
 	gs.RemoteURL = runGitLine(ctx, root, "remote", "get-url", "origin")
-	gs.UserName, gs.UserEmail = resolveGitUser(
-		runGitLine(ctx, root, "config", "user.name"),
-		runGitLine(ctx, root, "config", "user.email"),
-		currentOSUser(),
-	)
 
 	porcelain, statusErr := gitStatusPorcelain(ctx, root)
 	if statusErr != nil {
@@ -3226,35 +2963,6 @@ func localDefaultCommit(ctx context.Context, root, configured string) string {
 		}
 	}
 	return ""
-}
-
-func currentOSUser() string {
-	if u := strings.TrimSpace(os.Getenv("USER")); u != "" {
-		return u
-	}
-	return strings.TrimSpace(os.Getenv("USERNAME"))
-}
-
-func resolveGitUser(gitName, gitEmail, osUser string) (name, email string) {
-	name = strings.TrimSpace(gitName)
-	email = strings.TrimSpace(gitEmail)
-	if name == "" && email != "" {
-		if prefix, _, ok := strings.Cut(email, "@"); ok && strings.TrimSpace(prefix) != "" {
-			name = strings.TrimSpace(prefix)
-		}
-	}
-	if name == "" {
-		name = strings.TrimSpace(osUser)
-	}
-	if name == "" {
-		name = "Local User"
-	}
-	return name, email
-}
-
-// ListWorktrees lists root's git worktrees as git reports them, without refreshing any other state.
-func ListWorktrees(ctx context.Context, root string) []Worktree {
-	return parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
 }
 
 func parseWorktrees(porcelain string) []Worktree {

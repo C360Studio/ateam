@@ -49,7 +49,8 @@ func newWorktreeRepo(t *testing.T) (mainDir, wtDir, ghLog string) {
 	}
 	for _, d := range []string{mainDir, wtDir} {
 		if _, err := state.Update(d, func(cur *state.State) error {
-			return cur.UpsertForge(state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"})
+			cur.Forge, cur.ForgesConfigured = state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}, true
+			return nil
 		}); err != nil {
 			t.Fatalf("seed forge in %s: %v", d, err)
 		}

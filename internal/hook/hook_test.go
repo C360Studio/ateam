@@ -104,7 +104,7 @@ func TestDetectModeSwitchAndLadderPrompt(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPreCompactSavesAutoHandoff(t *testing.T) {
 	dir := t.TempDir()
 	out, err := Handle(dir, "pre-compact", strings.NewReader(`{"hook_event_name":"PreCompress"}`))
@@ -128,7 +128,7 @@ func TestPreCompactSavesAutoHandoff(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(headsDir, "main"), []byte("9f11a42000000000000000000000000000000000\n"), 0o644)
 
-	st.Cards = []state.BoardCard{{ID: "PR-38", Title: "PR #38", Column: "done"}}
+	st.Forge, st.Cards = state.ForgeConfig{Provider: state.ForgeGitHub}, []state.BoardCard{{ID: "GH-PR-38", Title: "PR #38", Column: "done", Forge: "github"}}
 	st.SetHandoff(state.Handoff{
 		Goal:          "Old merged PR #38 goal",
 		Addresses:     "PR #38",
@@ -330,7 +330,7 @@ func TestSessionStartSkipsBuildProvenanceInForeignCheckout(t *testing.T) {
 
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 // spec: openspec/specs/harness/spec.md#Requirement: Fast Git identity across worktrees
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestSessionStartDetectsHeadDrift(t *testing.T) {
 	dir := t.TempDir()
 	headsDir := filepath.Join(dir, ".git", "refs", "heads")
@@ -786,7 +786,7 @@ func TestSessionStartWarnsWhenBinaryBehindHead(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 // spec: openspec/specs/harness/spec.md#Requirement: Lifecycle hook normalization under 10ms
 func TestReview79HookPreCompactAndWorktreeBranchSwitch(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "")

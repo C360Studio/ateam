@@ -244,6 +244,22 @@ func TestCodexUnknownNeverFallsBack(t *testing.T) {
 	if h := selectCodex(sessions, []string{good, "2026/12/08/rollout-gone.jsonl"}); h.Status != StatusUnknown || !strings.Contains(h.Reason, "cannot read Codex log") {
 		t.Fatalf("unreadable file: want unknown, got %+v", h)
 	}
+	if os.Getuid() != 0 { // root reads both
+		if err := os.Chmod(filepath.Join(sessions, filepath.FromSlash(bad)), 0); err != nil {
+			t.Fatal(err)
+		}
+		if h := selectCodex(sessions, []string{good, bad}); h.Status != StatusUnknown || !strings.Contains(h.Reason, "cannot read Codex log") {
+			t.Fatalf("file without read permission: want unknown, got %+v", h)
+		}
+		closed := filepath.Join(sessions, "2026", "12", "08")
+		if err := os.Chmod(closed, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
+		if _, err := listRollouts(sessions); err == nil || !strings.Contains(err.Error(), "cannot read Codex session logs") {
+			t.Fatalf("folder without read permission: err = %v, want it named", err)
+		}
+	}
 	// Control: the older reading alone is ok.
 	if got := usedPercent(t, selectCodex(sessions, []string{good})); got != 30 {
 		t.Fatalf("control used_percent %v", got)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parse, resolveModule, scanSource as scan } from '../../internal/testspec/vitest.mjs';
+import { parse, resolveModule, scanSource as scan } from './vitest.mjs';
 import ts from 'typescript';
 const scanSource = (file, source, ...rest) => scan(file, source, ts, ...rest);
 
