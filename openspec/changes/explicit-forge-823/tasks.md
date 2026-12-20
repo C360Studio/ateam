@@ -26,6 +26,11 @@ Starts only after 1.1 and when the coordinator says so. Does not wait for #822; 
 - The rows with `ATEAM_FORGE` unset pass on `main`'s `DetectForge`.
 - Not run: a real Gitea, MCP and the board.
 
+### Review round 1
+
+- [x] 2.8 `review notify` no longer leaves the repository to `gh` when GitHub is chosen over a `gitea` host (`PublishCommitStatuses`). Every CLI and MCP command that takes the forge from the state cache has a test starting from a cache that holds the other forge: `TestCommandsIgnoreTheCachedForge`, `TestMCPActionsIgnoreTheCachedForge`. Eight more mutants, all `detection`.
+- [ ] 2.9 After #814 and #807 are in `main`: merge it, confirm that the board's sync and approve handlers and `internal/state/forgefiles.go` are gone, and add the reviewer's history with nonempty cached data (sync a Gitea, move origin, choose GitHub: its cards, milestones and sync time go). If #807 does not land, fix both handlers here.
+
 ## 3. Close
 
 - [ ] 3.1 After the approving review record, merge `main`, rebuild the spec delta from its current Requirement, and archive this change in a document-only commit.

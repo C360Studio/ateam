@@ -399,6 +399,10 @@ func PublishCommitStatuses(ctx context.Context, root string, cfg ForgeConfig, sh
 	var w statusWriter
 	switch cfg.Provider {
 	case ForgeGitHub:
+		// Not left to gh here: with a second remote it would pick a repository nobody named (#823 D2).
+		if err := review.UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+			return res, err
+		}
 		repo := "{owner}/{repo}" // gh resolves these from root's remote
 		if cfg.Owner != "" || cfg.Repo != "" {
 			validated, err := normalizeForgeConfig(cfg)
