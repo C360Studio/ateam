@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -310,6 +311,34 @@ func TestCheckRecentPRModels(t *testing.T) {
 	tiersPolicy(t, root, []string{"claude:opus"}, []string{"codex:gpt-6-sol"}, []string{"gemini:gemini-4-hydrogen"})
 	if s, _ := CheckRecentPRModels(context.Background(), root, http.DefaultClient, ForgeTarget{Provider: "github", BaseURL: "http://example.com", Owner: "o", Repo: "r", Token: "tok"}); s != "not checked: forge base URL is not HTTPS" {
 		t.Errorf("plain-http forge status %q", s)
+	}
+}
+
+type refuseAll struct{ sent int }
+
+func (r *refuseAll) RoundTrip(*http.Request) (*http.Response, error) {
+	r.sent++
+	return nil, errors.New("a request was sent")
+}
+
+// doctor --models sends nothing to GitHub as a Gitea, nor when GitHub is chosen over a gitea-named origin (#823).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Forge token roles
+func TestRecentPRModelsForgeRefusals(t *testing.T) {
+	root := t.TempDir()
+	tiersPolicy(t, root, []string{"claude:opus"}, []string{"codex:gpt-6-sol"}, []string{"gemini:gemini-4-hydrogen"})
+	for _, tc := range []struct {
+		forge, want string
+		target      ForgeTarget
+	}{
+		{"gitea", "not checked: the Gitea address is GitHub's", ForgeTarget{Provider: "gitea", BaseURL: "https://github.com", Owner: "o", Repo: "r", Token: "tok"}},
+		{"github", "not checked: ATEAM_FORGE is github, but origin", ForgeTarget{Provider: "github", BaseURL: "https://api.github.com", Token: "tok"}},
+	} {
+		t.Setenv("ATEAM_FORGE", tc.forge)
+		rt := &refuseAll{}
+		if s, _ := CheckRecentPRModels(context.Background(), root, &http.Client{Transport: rt}, tc.target); !strings.HasPrefix(s, tc.want) || rt.sent != 0 {
+			t.Errorf("ATEAM_FORGE=%s: status %q after %d requests, want prefix %q and none", tc.forge, s, rt.sent, tc.want)
+		}
 	}
 }
 
