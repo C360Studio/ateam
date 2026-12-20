@@ -27,9 +27,7 @@ func TestStateReadHandoffIsReadOnly(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	if _, err := state.Update(dir, func(cur *state.State) error {
-		if err := cur.UpsertForge(state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}); err != nil {
-			return err
-		}
+		cur.Forge, cur.ForgesConfigured = state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}, true
 		cur.Git.Branch, cur.Git.HeadSHA = "main", "1111111"
 		cur.SetHandoff(state.Handoff{Goal: "Ship the #196 read path", ChecksToRun: "task verify", Agent: "claude", SessionID: "claude-sess", Branch: "main", CheckpointSHA: "1111111", UpdatedAt: time.Now().UTC()})
 		return nil

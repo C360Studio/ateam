@@ -47,7 +47,7 @@ func TestTurnHooksWriteNoLeaseWithoutSession(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestSessionStartShowsNestedState(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {

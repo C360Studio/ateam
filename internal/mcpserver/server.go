@@ -590,7 +590,7 @@ func handlePromptGet(root string, req rpcRequest) rpcResponse {
 func listResources() []map[string]any {
 	return []map[string]any{
 		{"uri": "ateam://state/pickup", "name": "Pickup Summary", "mimeType": "text/plain"},
-		{"uri": "ateam://state/board", "name": "PM Board Cards (GitHub/Gitea/Local)", "mimeType": "application/json"},
+		{"uri": "ateam://state/board", "name": "Issue and PR cards (GitHub/Gitea)", "mimeType": "application/json"},
 		{"uri": "ateam://state/shortcuts", "name": "Ponytail Shortcut Debt", "mimeType": "application/json"},
 		{"uri": "ateam://state/openspec", "name": "OpenSpec In-Flight Queue", "mimeType": "text/plain"},
 	}

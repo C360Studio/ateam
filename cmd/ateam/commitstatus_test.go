@@ -312,7 +312,7 @@ func TestDoctorStatusWriteWarningOnly(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestStateHandoffPostOutcome(t *testing.T) {
 	handoff := func(t *testing.T, f statusFixture) (int, string) {
 		t.Helper()

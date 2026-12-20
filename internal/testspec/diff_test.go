@@ -96,7 +96,7 @@ func linkTypeScript(t *testing.T, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../ui/node_modules")), filepath.Join(root, "ui/node_modules")); err != nil {
+	if err := os.Symlink(filepath.Clean(filepath.Join(cwd, "../../node_modules")), filepath.Join(root, "ui/node_modules")); err != nil {
 		t.Fatal(err)
 	}
 }

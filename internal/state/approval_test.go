@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
@@ -55,7 +54,7 @@ func TestApprovalDigest(t *testing.T) {
 	}
 }
 
-// spec: harness / Approval digest covers the change's spec deltas
+// spec: harness / Approval digest includes spec deltas
 func TestApprovalDigestSpecDeltas(t *testing.T) {
 	const empty = "# C\n\nApproved-by:\n\nWhy\n"
 	// Pinned from the shell, independent of this package:
@@ -183,7 +182,7 @@ func TestCheckOpenSpecApprovalStates(t *testing.T) {
 	}
 }
 
-// spec: harness / Approval digest covers the change's spec deltas
+// spec: harness / Approval digest includes spec deltas
 func TestCheckOpenSpecSpecDeltaApproval(t *testing.T) {
 	t.Setenv("PATH", gitOnlyPath(t)) // git, but no host openspec validating these fixtures
 	const (
@@ -283,91 +282,6 @@ func TestQueuePrintsDigestForUnapprovedChange(t *testing.T) {
 		t.Fatalf("queue missing %q:\n%s", want, out)
 	}
 }
-
-// spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
-func TestApproveEdits(t *testing.T) {
-	date := time.Date(2026, 11, 9, 23, 0, 0, 0, time.UTC)
-	const design = "# Design\n"
-	for _, tc := range []struct {
-		name, proposal, tasks, wantTasks string
-	}{
-		{name: "hold leads the task",
-			proposal:  "# C\n\nApproved-by:\n",
-			tasks:     "## 1. Approval\n\n- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval. Owner approves (#1).\n- [ ] 1.2 Next\n",
-			wantTasks: "## 1. Approval\n\n- [ ] 1.1 Owner approves (#1).\n- [ ] 1.2 Next\n"},
-		{name: "hold trails the task",
-			proposal:  "# C\n\nApproved-by:\n",
-			tasks:     "## 1. Approval\n\n- [ ] 1.1 Owner approves (#1). Hold: OPEN-Q proposal awaits owner approval\n",
-			wantTasks: "## 1. Approval\n\n- [ ] 1.1 Owner approves (#1).\n"},
-		{name: "hold on its own line, CRLF",
-			proposal:  "```\r\nApproved-by: <name>\r\n```\r\nApproved-by:\r\n",
-			tasks:     "## 1. Approval\r\n\r\n- [ ] 1.1 Owner approves\r\n  Hold: OPEN-Q proposal awaits owner approval\r\n- [x] 1.2 Done\r\n",
-			wantTasks: "## 1. Approval\r\n\r\n- [ ] 1.1 Owner approves\r\n- [x] 1.2 Done\r\n"},
-		{name: "an earlier owner decision hold stays",
-			proposal:  "# C\n\nApproved-by:\n",
-			tasks:     "## 1. Approval\n\n- [ ] 1.1 Decide rollout\n  Hold: OPEN-Q choose rollout region\n- [ ] 1.2 Owner approves\n  Hold: OPEN-Q proposal awaits owner approval\n",
-			wantTasks: "## 1. Approval\n\n- [ ] 1.1 Decide rollout\n  Hold: OPEN-Q choose rollout region\n- [ ] 1.2 Owner approves\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			before := ApprovalDigest([]byte(tc.proposal), []byte(design), nil)
-			p, tasks, err := ApproveEdits([]byte(tc.proposal), []byte(design), []byte(tc.tasks), nil, " Ann Owner ", date)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(tasks) != tc.wantTasks {
-				t.Fatalf("tasks = %q, want %q", tasks, tc.wantTasks)
-			}
-			value, _ := ParseProposal(p)
-			name, digest := parseApproval(value)
-			if name != "Ann Owner (2026-11-09)" || digest != before {
-				t.Fatalf("read back %q, %q; want Ann Owner (2026-11-09), %s", name, digest, before)
-			}
-			if after := ApprovalDigest(p, []byte(design), nil); after != before {
-				t.Fatalf("digest moved from %s to %s", before, after)
-			}
-			if a := approvalOf(p, []byte(design), nil, optInOff); a.State != ApprovalApproved {
-				t.Fatalf("approval after ApproveEdits = %+v, want approved", a)
-			}
-			if _, _, err := ParseTasksMarkdown("tasks.md", tasks); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-	if _, _, err := ApproveEdits([]byte("Approved-by:\n"), nil, []byte("## 1. T\n\n- [ ] 1.1 Do it\n"), nil, "Ann", date); err == nil {
-		t.Error("tasks.md without the OPEN-Q hold: want an error")
-	}
-	decision := []byte("## 1. T\n\n- [ ] 1.1 Decide rollout\n  Hold: OPEN-Q choose rollout region\n")
-	if _, got, err := ApproveEdits([]byte("Approved-by:\n"), nil, decision, nil, "Ann", date); err == nil {
-		t.Errorf("tasks.md with only an unrelated OPEN-Q hold: want an error, got tasks %q", got)
-	}
-	if _, _, err := ApproveEdits([]byte("# C\n```\nApproved-by:\n```\n"), nil, []byte("- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval\n"), nil, "Ann", date); err == nil {
-		t.Error("proposal.md with only a fenced Approved-by: want an error")
-	}
-}
-
-// spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
-func FuzzApproveEditsKeepsDigest(f *testing.F) {
-	f.Add("# C\n\n", "\n## Why\n", "Ann")
-	f.Add("```\nApproved-by: x\n```\n", "", "Bob")
-	f.Add("~~~\n", "\n~~~\n", "Cy") // header fenced: ApproveEdits must refuse
-	f.Add("a\r\n", "b\r\n", "D")
-	f.Fuzz(func(t *testing.T, head, tail, name string) {
-		if strings.ContainsAny(name, "\r\n") || strings.TrimSpace(name) == "" {
-			t.Skip()
-		}
-		proposal := []byte(head + "Approved-by:\n" + tail)
-		tasks := []byte("- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval\n")
-		p, _, err := ApproveEdits(proposal, nil, tasks, nil, name, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
-		if err != nil {
-			return // no unfenced header to fill
-		}
-		if a := approvalOf(p, nil, nil, optInOff); a.State != ApprovalApproved || a.Digest != ApprovalDigest(proposal, nil, nil) {
-			t.Fatalf("approval after ApproveEdits = %+v, want approved at %s", a, ApprovalDigest(proposal, nil, nil))
-		}
-	})
-}
-
-func optInOff() bool { return false }
 
 // spec: harness / Judge approvals under the hold-my-beer opt-in
 func TestApprovalOfJudgedBy(t *testing.T) {

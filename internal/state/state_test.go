@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestHandoffPickupRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	st, err := Load(dir)
@@ -347,7 +347,7 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestConcurrentUpdateAndCorruptCachePreservation(t *testing.T) {
 	dir := t.TempDir()
 
@@ -450,7 +450,7 @@ func TestReadFastGitHeadLinkedWorktree(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestPostPRHandoffCommentAndDecisionsInPickup(t *testing.T) {
 	var postedComment string
@@ -480,7 +480,7 @@ func TestPostPRHandoffCommentAndDecisionsInPickup(t *testing.T) {
 					"number": 7,
 					"title":  "Auth token policy",
 					"state":  "open",
-					"body":   "Decision: require ATEAM_API_TOKEN for all non-loopback reads and writes",
+					"body":   "Decision: require ATEAM_TOKEN_READ for all forge reads",
 					"labels": []map[string]string{{"name": "decision:approved"}},
 				},
 			})
@@ -519,7 +519,7 @@ func TestPostPRHandoffCommentAndDecisionsInPickup(t *testing.T) {
 	st := defaultState()
 	st.MergeForgeCards(cards, ForgeGitea)
 	summary := BuildPickupSummary(st)
-	if !strings.Contains(summary, "Recent decisions:") || !strings.Contains(summary, "Decision: require ATEAM_API_TOKEN") {
+	if !strings.Contains(summary, "Recent decisions:") || !strings.Contains(summary, "Decision: require ATEAM_TOKEN_READ") {
 		t.Fatalf("BuildPickupSummary missing decision summary:\n%s", summary)
 	}
 }
@@ -632,7 +632,7 @@ func TestPickupWarningNamesHerdrPane(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
 func TestHandoffStaleInvalidationAndRefreshWithBestEffortSync(t *testing.T) {
@@ -709,80 +709,6 @@ func TestHandoffStaleInvalidationAndRefreshWithBestEffortSync(t *testing.T) {
 	st.RefreshHandoffStaleness()
 	if st.LastHandoff.Stale {
 		t.Fatalf("same-session current-HEAD handoff should not be marked stale: %+v", st.LastHandoff)
-	}
-}
-
-// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
-func TestResolveGitUser(t *testing.T) {
-	cases := []struct {
-		gitName   string
-		gitEmail  string
-		osUser    string
-		wantName  string
-		wantEmail string
-	}{
-		{"Coby B", "coby@c360.dev", "coby", "Coby B", "coby@c360.dev"},
-		{"", "alice@example.com", "local-alice", "alice", "alice@example.com"},
-		{"", "", "coby", "coby", ""},
-		{"  ", "  ", "  ", "Local User", ""},
-	}
-	for _, tc := range cases {
-		gotName, gotEmail := resolveGitUser(tc.gitName, tc.gitEmail, tc.osUser)
-		if gotName != tc.wantName || gotEmail != tc.wantEmail {
-			t.Fatalf("resolveGitUser(%q, %q, %q) = (%q, %q), want (%q, %q)",
-				tc.gitName, tc.gitEmail, tc.osUser, gotName, gotEmail, tc.wantName, tc.wantEmail)
-		}
-	}
-}
-
-// spec: openspec/specs/harness/spec.md#Requirement: Board state and authenticated API access
-func TestParseSpecMarkdownAndScanOpenSpecSpecs(t *testing.T) {
-	dir := t.TempDir()
-	specDir := filepath.Join(dir, "openspec", "specs", "harness")
-	if err := os.MkdirAll(specDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	raw := `# harness Specification
-
-## Purpose
-
-Defines the behavioral contract for ateam hooks and MCP budget.
-
-## Requirements
-
-### Requirement: Lifecycle hook normalization under 5ms
-
-ateam hook SHALL normalize events in under 5ms.
-
-#### Scenario: Mode switch
-
-- **WHEN** ateam hook receives /mode ultra
-- **THEN** it updates state.json to ultra
-`
-	if err := os.WriteFile(filepath.Join(specDir, "spec.md"), []byte(raw), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	specs, err := ScanOpenSpecSpecs(dir)
-	if err != nil {
-		t.Fatalf("ScanOpenSpecSpecs: %v", err)
-	}
-	if len(specs) != 1 {
-		t.Fatalf("len(specs) = %d, want 1", len(specs))
-	}
-	sp := specs[0]
-	if sp.Name != "harness" || !strings.Contains(sp.Purpose, "behavioral contract") {
-		t.Fatalf("unexpected spec header: %+v", sp)
-	}
-	if len(sp.Requirements) != 1 {
-		t.Fatalf("len(Requirements) = %d, want 1", len(sp.Requirements))
-	}
-	req := sp.Requirements[0]
-	if req.ID != "harness:1" || req.Name != "Lifecycle hook normalization under 5ms" {
-		t.Fatalf("unexpected requirement: %+v", req)
-	}
-	if len(req.Scenarios) != 1 || req.Scenarios[0].Name != "Mode switch" || len(req.Scenarios[0].Steps) != 2 {
-		t.Fatalf("unexpected scenarios: %+v", req.Scenarios)
 	}
 }
 
@@ -890,7 +816,7 @@ func TestWorktreeNoPRAndStaleForgeCacheCaveat(t *testing.T) {
 	st.Git.HeadSHA = "abad85b"
 	st.Git.Worktrees = []Worktree{
 		{Path: "/repo", Branch: "main", Head: "abad85b", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
-		{Path: "/repo/.worktrees/wt-ancestor", Branch: "claude/ancestor", Head: "9a8b7c6", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
+		{Path: "/repo/.worktrees/wt-ancestor", Branch: "claude/ancestor", Head: "9a8b7c6", Dirty: &dirtyFalse, BehindCount: 1, MergedIntoMain: true},
 		{Path: "/repo/.worktrees/wt-fresh", Branch: "gemini/fresh", Head: "abad85b", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
 		{Path: "/repo/.worktrees/wt-64", Branch: "codex/mercury-offline-contract", Head: "e50ca10f", Dirty: &dirtyFalse, AheadCount: 4, MergedIntoMain: false},
 		{Path: "/repo/.worktrees/wt-review", Branch: "codex/review-pr-79", Head: "d7bb7968", Dirty: &dirtyFalse, AheadCount: 5, MergedIntoMain: false},
@@ -938,8 +864,8 @@ func TestWorktreeNoPRAndStaleForgeCacheCaveat(t *testing.T) {
 	// GH-PR-64 (Forge: "github") must carry "(cache 4h)", GT-PR-12 (Forge: "gitea") and "no PR" (using active Gitea) must be uncaveated,
 	// and the section caveat must report 4h.
 	mixed := defaultState()
-	_ = mixed.UpsertForge(ForgeConfig{Provider: ForgeGitHub, Owner: "c360", Repo: "ateam"})
-	_ = mixed.UpsertForge(ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.com", Owner: "c360", Repo: "ateam"})
+	_ = saveForge(mixed, ForgeConfig{Provider: ForgeGitHub, Owner: "c360", Repo: "ateam"})
+	_ = saveForge(mixed, ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.com", Owner: "c360", Repo: "ateam"})
 	mixed.Forge = mixed.ResolveForge(ForgeGitea)
 	mixed.ForgeSyncedAt = map[ForgeProvider]time.Time{
 		ForgeGitHub: time.Now().UTC().Add(-4 * time.Hour),
@@ -1135,7 +1061,7 @@ func TestReview65WorktreeRegistryVisibleFromMain(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPerAgentBranchHandoffSlots(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "")
 	t.Setenv("ATEAM_SESSION_ID", "")
@@ -1265,7 +1191,7 @@ func TestPerAgentBranchHandoffSlots(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func FuzzPerAgentHandoffSlotHistory(f *testing.F) {
 	f.Add([]byte{0, 4, 8, 9, 22, 27})
 	f.Add([]byte{0, 3, 7, 12, 18, 28})
@@ -1434,7 +1360,7 @@ func FuzzPerAgentHandoffSlotHistory(f *testing.F) {
 	})
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestReview79HandoffPRLabelAndRefreshPreservation(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "")
 	t.Setenv("ATEAM_SESSION_ID", "")
@@ -1548,7 +1474,7 @@ func TestReview79HandoffPRLabelAndRefreshPreservation(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestReview79CodexPickupLockLeaseAndLegacyMigration(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "")
 	t.Setenv("ATEAM_SESSION_ID", "")
@@ -1651,7 +1577,7 @@ func TestReview79CodexPickupLockLeaseAndLegacyMigration(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestReview79LegacyMigrationWithoutAgentField(t *testing.T) {
 	t.Setenv("ATEAM_AGENT", "")
 	t.Setenv("ATEAM_SESSION_ID", "")
@@ -1856,7 +1782,7 @@ func TestDiskBuildFailureIsNotReportedAsTheRunningBuild(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestSetHandoffGuardedRefusesAnotherSessionsFreshHandoff(t *testing.T) {
 	// #135: a deliberate handoff must not silently replace a fresh one from a
 	// different or unknown session in the same agent@branch slot.
@@ -1911,7 +1837,7 @@ func TestSetHandoffGuardedRefusesAnotherSessionsFreshHandoff(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestOtherForgePRCardsDoNotStaleHandoff(t *testing.T) {
 	// #459: GitHub and Gitea number PRs and name branches independently. With GitHub active, a merged
 	// Gitea PR that shares a number or branch with a live handoff must not mark it stale; the same
@@ -1975,7 +1901,7 @@ func TestOtherForgePRCardsDoNotStaleHandoff(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestHandoffPRLabelNamesOnlyActiveForgePRs(t *testing.T) {
 	// #459: with GitHub active, the PR label beside a handoff comes from GitHub cards only.
 	st := defaultState()
@@ -1993,7 +1919,7 @@ func TestHandoffPRLabelNamesOnlyActiveForgePRs(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPickupShowsHandoffsRecordedInsideWorktrees(t *testing.T) {
 	// #136: each linked worktree has its own .ateam, so pickup from main must read them.
 	mainDir, fresh, stale, broken := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -2127,7 +2053,7 @@ func lineWithPrefixIn(text, prefix string) string {
 	return ""
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPickupWorktreeHandoffsUseCurrentFactsAndDetachedBranches(t *testing.T) {
 	// #136 review: a worktree cache can predate its PR closing, and a detached
 	// worktree is listed with branch "" while its handoffs are recorded on "HEAD".
@@ -2170,7 +2096,7 @@ func TestPickupWorktreeHandoffsUseCurrentFactsAndDetachedBranches(t *testing.T) 
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPickupDetachedWorktreeHandoffStaleness(t *testing.T) {
 	// #136 second review: a detached worktree's handoff gets the same closed-PR and
 	// same-session rules, judged at that worktree's own head.

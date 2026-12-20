@@ -4,7 +4,7 @@
 >
 > The system this document describes is **built and tested but switched off here**:
 >
-> - **Policy:** `.agents/review-policy.json` declares model tiers and effort bands only (ADR 0002, [`docs/adr/0002-model-tiers-and-effort-bands.md`](adr/0002-model-tiers-and-effort-bands.md), #81). It configures no routes, so `ateam review route` and `review check` fail closed, setup installs no route cards, and the dashboard reports the live gate (`live`).
+> - **Policy:** `.agents/review-policy.json` declares model tiers and effort bands only (ADR 0002, [`docs/adr/0002-model-tiers-and-effort-bands.md`](adr/0002-model-tiers-and-effort-bands.md), #81). It configures no routes, so `ateam review route` and `review check` fail closed, and setup installs no route cards.
 > - **JSON review records, reviewer-executed required checks and owner exceptions** are off. `ateam review check` is invoked by neither CI nor merge-check. ADR 0001 lists the triggers for enabling them.
 >
 > Roles (architect, developer, reviewer, coordinator, judge) and their default tier and band per task class are in ADR 0003, [`docs/adr/0003-roles-and-routes.md`](adr/0003-roles-and-routes.md). They are intent, not enforced; only the reviewer row is checked, by the merge gate above.
@@ -13,7 +13,7 @@
 >
 > A repository whose AIP workflow forbids a second review record sets `"review_record": "aip"`; see [Review record mode](#review-record-mode-review_record).
 
-Up to [Dashboard routing display](#dashboard-routing-display) this document describes the dormant path, to which the merge gate's tier-and-band rule above does not apply. The later sections (`design_paths`, hold-my-beer, `review_record`) describe live policy keys. ATeam validates project-approved model relationships and commit-bound review evidence. The reviewer must be a separate run that wrote none of the implementation and use a model approved as stronger than **every actual implementation model**. Same-provider review is allowed unless the project also requires provider separation. Reasoning effort is recorded separately; it never increases a model's rank.
+Up to [Design-track trigger paths](#design-track-trigger-paths-design_paths) this document describes the dormant path, to which the merge gate's tier-and-band rule above does not apply. The later sections (`design_paths`, hold-my-beer, `review_record`) describe live policy keys. ATeam validates project-approved model relationships and commit-bound review evidence. The reviewer must be a separate run that wrote none of the implementation and use a model approved as stronger than **every actual implementation model**. Same-provider review is allowed unless the project also requires provider separation. Reasoning effort is recorded separately; it never increases a model's rank.
 
 If development already uses the highest approved model, approval blocks until an explicitly authorized owner grants a narrow exception. The exception waives superiority only. Independence, provider separation, verification, a passing verdict and fresh evidence still apply.
 
@@ -138,14 +138,6 @@ Repository identities use `github:https://api.github.com/owner/repo` or `gitea:h
 Every changed head or governing policy invalidates old `ateam review check` evidence and exceptions. Limitation: `validateBinding` (`internal/review/record.go`) binds to the exact head with no exemption. Under a ruleset that requires an up-to-date branch, every PR therefore needs a fresh record and a fresh reviewer-executed check after its merge-of-`main` commit. The intended rule, which merge-check already enforces for its own records (#75), keeps a record valid across a merge of `main` that touches none of the PR's files and across documents-only commits. `validateBinding` does not implement that exemption yet; implement it before enabling `ateam review check` as a gate. `ateam review check` has no docs-only relaxation or filename classifier. The merge gate that runs does: `scripts/merge-check.sh` treats a PR as documents only when every changed path ends in `.md`, or is under `openspec/` and ends in `.yml`, `.yaml` or `.json`. Agent instruction files are always code: `AGENTS.md` and `CLAUDE.md` at any depth, `.agents/protocol.md`, `.agents/rules-index.md`, and paths under `.claude/agents/`, `.agents/contracts/`, `.agents/skills/` and `.claude/skills/` (#606). A documents-only PR needs no review lines. Review instructions, policy, executable Markdown and both sides of renames still receive substantive review; a `.md` suffix does not exempt them from the reviewer contract. Hooks do no network/model work and the existing two-tool MCP interface remains unchanged.
 
 Review evidence uses the read-role token first: trimmed `ATEAM_TOKEN_READ`, else `ATEAM_TOKEN_WRITE`. With neither set, Gitea uses trimmed `GITEA_TOKEN`, falling back to trimmed `ATEAM_GITEA_TOKEN`, and GitHub uses trimmed `GH_TOKEN`, then `GITHUB_TOKEN`; whitespace-only values do not suppress the fallback.
-
-## Dashboard routing display
-
-The PM dashboard shows the selected repository's configured developer and reviewer model IDs, providers and reasoning efforts. `GET /api/model-routing` returns the same `model_routing` summary included in `GET /api/state`; both use existing read authentication and `Cache-Control: no-store`. Refresh the page to re-read policy.
-
-Statuses are `live` (valid policy with model tiers and no routes; routes are optional), `eligible` (configured routes pass policy eligibility), `blocked` (valid policy with ineligible routes, including a reason), `unconfigured` (missing policy), `invalid` (malformed or over 1 MiB), and `unavailable` (read failure or unsafe/non-regular file). Eligible and blocked summaries include `developer`, `reviewer` and `policy_digest`; each route has `model`, `provider` and `effort`. Other states omit route metadata. A valid policy that declares tiers also carries `gate`, the live merge gate: `tiers` (each tier's models), `cross_provider`, `hold_my_beer` and `review_launch`, as effective values (omitted switches are off, omitted `review_launch` is `manual`), beside any route status. The read is confined to the selected repository and does not expose policy owners or review authors.
-
-This is a read-only view of local configuration, not trusted default-branch PR approval evidence or live model identity. It does not launch agents, edit policy, apply owner exceptions, or verify generated route-card drift. Effort remains separate from model strength and Ponytail mode.
 
 ## Design-track trigger paths (`design_paths`)
 

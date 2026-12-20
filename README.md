@@ -41,24 +41,21 @@ go install github.com/c360studio/ateam/cmd/ateam@v0.4.15
 ateam version   # ateam v0.4.15 (module)
 ```
 
-`(module)` marks a `go install` of a tag. Such a binary has every command and hook, but its embedded board UI is empty, so `ateam serve` serves only the JSON API; build from source for the board. GitHub releases carry no prebuilt binaries. To pin one release per repository, point hooks at a repository-local binary, or start sessions below the checkout root, read [pinning a release](docs/adoption.md#pinning-a-release-per-repository).
+`(module)` marks a `go install` of a tag. Such a binary has every command and hook. GitHub releases carry no prebuilt binaries. To pin one release per repository, point hooks at a repository-local binary, or start sessions below the checkout root, read [pinning a release](docs/adoption.md#pinning-a-release-per-repository).
 
 ### Build from source
 
-You need Go 1.26.4+ (the version in `go.mod`) and Node.js 20+ with npm, which builds the board UI embedded in the binary. [Task](https://taskfile.dev), and `gh` (GitHub) or `GITEA_TOKEN` (Gitea) for forge sync, are optional ([forge tokens](docs/adoption.md#forge-tokens)).
+You need Go 1.26.4+ (the version in `go.mod`). [Task](https://taskfile.dev), and `gh` (GitHub) or `GITEA_TOKEN` (Gitea) for forge sync, are optional ([forge tokens](docs/adoption.md#forge-tokens)).
 
 ```bash
 git clone https://github.com/C360Studio/ateam.git
 cd ateam
-(cd ui && npm ci)
 task build
 ```
 
-Without Task, build the UI and binary by hand:
+Without Task, build the binary by hand:
 
 ```bash
-(cd ui && npm ci && npm run build)
-rm -rf internal/web/dist && cp -R ui/build internal/web/dist
 go build -o bin/ateam ./cmd/ateam
 ```
 
@@ -135,19 +132,11 @@ Run these in the repository you want agents to work in. A repository that alread
 | [docs/model-review.md](docs/model-review.md) | Model routing, review records, `design_paths`, hold-my-beer, `review_record` |
 | [docs/adr/](docs/adr/0001-review-gate-scope.md) | Why: review gate scope (0001), tiers and bands (0002), role catalog (0003) |
 
-## Using the Web Board (`ateam serve`)
+## Seeing where work stands
 
-```bash
-ateam serve   # then open http://127.0.0.1:8420 (--addr 127.0.0.1:9000 picks another port)
-```
-
-- View and manage work items as a **Kanban board** (`Backlog`, `In Progress`, `Review`, `Done`) or a **table**.
-- Sync issues and PRs from GitHub or Gitea (`Sync Forge`, or `ateam state sync`).
-- Inspect OpenSpec changes, `Hold:` blockers, and `// shortcut:` items. The spec panel's **Approve** writes the owner `Approved-by:` edit to the change's branch through the forge, never to a local worktree.
-- Switch the Ponytail mode (`on`, `off`) or set `ATEAM_API_TOKEN` from the profile menu. Without a token the board answers only requests addressed as `localhost`, `127.0.0.1` or `[::1]`; reaching it by another hostname (a tunnel, a LAN name) needs the token.
-- Receive live webhooks at `/api/webhooks/github` (`X-Hub-Signature-256`) and `/api/webhooks/gitea` (`X-Gitea-Signature`) when `ATEAM_WEBHOOK_SECRET` is set. Only `issues` and `pull_request` events that open, edit, close, reopen, relabel or push change a card, and only in the fields they carry; any other delivery is answered 200 and left to the next sync. Unsigned webhooks (`ATEAM_ALLOW_UNSIGNED_WEBHOOKS=1`) are accepted only from this machine. Webhooks always target the served checkout.
-
-Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only routing panel is described in [model-review](docs/model-review.md#dashboard-routing-display).
+- `ateam usage`: how much of each subscription is used, and when each limit resets.
+- `ateam state next`: the next issue, and each open milestone's progress.
+- `ateam state pickup`: worktrees, pull requests, holds and the last handoff.
 
 ## Command Reference
 
@@ -164,7 +153,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam state queue-check` | List queue findings (stale blockers, unplaced issues, overloaded milestones); advice only |
 | `ateam state read-handoff <agent>@<branch>` | Print one slot's handoff without changing state |
 | `ateam state prune [--dry-run] [--force] [--only <name>@<sha>]` | Remove your clean, merged worktrees and their branches; `--only` limits removal to an approved dry run's `approve:` line |
-| `ateam state status\|board\|sync\|mode\|writer` | Print the cache; print the board (`--scope --limit --after`); sync the forge; get or set `on\|off`; print the writer lease (`--json`) |
+| `ateam state status\|board\|sync\|mode\|writer` | Print the cache; print the cached issue and pull request cards (`--scope --limit --after`); sync the forge; get or set `on\|off`; print the writer lease (`--json`) |
 | `ateam state holds\|debt\|spec-queue\|spec-check [--base REF]` | List `Hold:` items; list `// shortcut:` markers; show in-flight OpenSpec changes; validate them |
 | `ateam review setup\|route\|check\|compare\|gate [--awaiting]` | Model policy, routing, review evidence, reviewer strength, and the merge check (`task merge:check`) |
 | `ateam review request\|notify\|whole` | Start a reviewer and send its result back; record a whole-repository review as a tag |
@@ -172,7 +161,7 @@ Writes carry `X-ATeam-Repo` to reject stale repository selections. The read-only
 | `ateam mutate -pkg P -test T -file F -mutant M` | Non-destructive `go test -overlay` mutation check (Go only) |
 | `ateam hook --event <event> [--agent A]` | Lifecycle hook: `session-start`, `before-prompt`, `pre-compact`, `turn-end` |
 | `ateam usage [--json]` | Print subscription usage for Claude Code, Codex and Antigravity: percent used and reset time per limit; the text leaves out a service that is not installed |
-| `ateam mcp`, `ateam serve`, `ateam task [list\|<target>]` | Two-tool stdio MCP server; local web board; list or run `Taskfile.yml` targets |
+| `ateam mcp`, `ateam task [list\|<target>]` | Two-tool stdio MCP server; list or run `Taskfile.yml` targets |
 
 Targets you will use most: `task verify` (all gates on a clean tree), `task build`, `task merge:check -- <pr>`, `task spec:check`, `task spec:queue`, `task test:spec`, and `task mutate:check -- ...`.
 
@@ -187,8 +176,7 @@ Targets you will use most: `task verify` (all gates on a clean tree), `task buil
 ├── openspec/                  # specs/ (current truth) and changes/ (in flight, archived)
 ├── docs/                      # Guides and docs/adr/ decision records
 ├── cmd/ateam/, internal/      # CLI entrypoint; bootstrap, hook, mcpserver, mutate, review, state,
-│                              #   taskrunner, testspec, web
-├── ui/                        # Svelte 5 + SvelteKit source for the board
+│                              #   taskrunner, testspec, usage
 ├── scripts/, .github/, .gitea/  # merge-check and gate-files scripts; CI workflows
 └── Taskfile.yml, go.mod, revive.toml, package.json
 ```

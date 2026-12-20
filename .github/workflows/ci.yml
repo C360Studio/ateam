@@ -42,14 +42,11 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            ui/package-lock.json
+          cache-dependency-path: package-lock.json
 
-      # The root packages carry the OpenSpec CLI; without them spec:check skips strict validation (#127).
+      # The root packages carry the OpenSpec CLI, without which spec:check skips strict validation (#127), and the
+      # runner of the Vitest scanner's tests.
       - run: npm ci
-
-      - run: npm --prefix ui ci
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
@@ -67,23 +64,6 @@ jobs:
         run: ./bin/ateam state spec-check --base "origin/$PR_BASE_REF"
 
       - run: task verify
-
-      # The board's browser journeys (#352) against the bin/ateam that task build made (#354).
-      # --with-deps installs Chromium's system libraries, which the runner image may lack.
-      - run: npx playwright install --with-deps chromium
-        working-directory: ui
-
-      - run: npm run test:e2e
-        working-directory: ui
-
-      # A failed journey keeps its trace and screenshot (ui/playwright.config.ts).
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-board
-          path: ui/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
 
   # The committed JS/TS/Svelte adoption fixtures (testdata/adoption/, #354) on Node 22, then 24
   # (#349 D2). Sequential steps, not a matrix, so the job keeps one name on both forges.
@@ -105,20 +85,20 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            ui/package-lock.json
             testdata/adoption/**/package-lock.json
 
-      # The root packages carry the OpenSpec CLI the fixtures' spec-check uses; ui/ builds bin/ateam.
+      # The root packages carry the OpenSpec CLI the fixtures' spec-check uses.
       - run: npm ci
-
-      - run: npm --prefix ui ci
 
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: 3.43.3
 
-      - run: npx playwright install --with-deps chromium
-        working-directory: ui
+      # --with-deps installs Chromium's system libraries, which the runner image may lack. The version is the one the
+      # sveltekit fixture runs.
+      - run: |
+          version=$(node -p "require('./testdata/adoption/sveltekit/app/package.json').devDependencies['@playwright/test']")
+          npx --yes "playwright@$version" install --with-deps chromium
 
       - run: task adoption:check
         env:
