@@ -20,6 +20,11 @@ Gate files this change will edit: none on the list in `scripts/gate-files.sh`.
   Evidence at 3d08faa (claude, opus, medium): every gate of `task verify` exit 0, run as separate tasks (six in parallel, then `test:unit` with `-race`), and the tree clean after; `ateam doctor --check` exit 0. Live `ateam usage` and `--json` (agy 1.6.1, 2026-12-20) show the two Gemini limits only.
   Generated checks: not used. `TestParseAntigravityOptionalFieldForms` already enumerates every pair of forms of the two optional fields, single and repeated; the group rule adds one name comparison with named cases on each side of it.
 
-## 3. Close
+## 3. Review round 1 (comment 7890010647, REQUEST CHANGES)
 
-- [ ] 3.1 After the approving review record, archive this change in a document-only commit.
+- [x] 3.1 Refuse a group without a nonempty name, and a Gemini group without a bucket, each before any window is taken (premise: the string `Name` kept an earlier value over a later null, and the count over all groups hid a bad group beside a good one). Accept: each case the reviewer gave reads `unknown` through the reader; a named other group with broken buckets still reads `ok`.
+  Done in `TestReadAntigravityRunsAgy`. Mutants (`ateam mutate`, overlay), all `detection`: the round-0 parser, an empty name allowed, an unnamed group skipped, the bucket check dropped, and the other group's buckets decoded. Gate evidence is in the pull request description.
+
+## 4. Close
+
+- [ ] 4.1 After the approving review record, archive this change in a document-only commit.

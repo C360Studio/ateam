@@ -50,7 +50,7 @@ type agyOutput struct {
 }
 
 type agyGroup struct {
-	Name    string          `json:"name"`
+	Name    *string         `json:"name"`
 	Buckets json.RawMessage `json:"buckets"`
 }
 
@@ -96,15 +96,20 @@ func parseAntigravity(out []byte) ([]Window, error) {
 		if err := json.Unmarshal(raw, &g); err != nil {
 			return nil, fmt.Errorf("group %d: %w", gi, err)
 		}
-		if g.Name != agyGemini {
+		if g.Name == nil || *g.Name == "" {
+			return nil, fmt.Errorf("group %d has no name", gi)
+		}
+		if *g.Name != agyGemini {
 			continue
 		}
-		if g.Buckets == nil {
-			return nil, fmt.Errorf("group %q has no buckets", agyGemini)
-		}
 		var buckets []agyBucket
-		if err := json.Unmarshal(g.Buckets, &buckets); err != nil {
-			return nil, fmt.Errorf("group %q: %w", agyGemini, err)
+		if g.Buckets != nil {
+			if err := json.Unmarshal(g.Buckets, &buckets); err != nil {
+				return nil, fmt.Errorf("group %q: %w", agyGemini, err)
+			}
+		}
+		if len(buckets) == 0 {
+			return nil, fmt.Errorf("group %q has no buckets", agyGemini)
 		}
 		for bi, b := range buckets {
 			w, err := b.parse()
@@ -115,7 +120,7 @@ func parseAntigravity(out []byte) ([]Window, error) {
 		}
 	}
 	if len(windows) == 0 {
-		return nil, fmt.Errorf("no %q group with a usage window", agyGemini)
+		return nil, fmt.Errorf("no %q group", agyGemini)
 	}
 	return windows, nil
 }

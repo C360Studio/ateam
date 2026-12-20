@@ -37,6 +37,12 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 	withWeekly := func(bucket string) string {
 		return `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-20T11:08:50Z"},` + bucket + `]}]}}}`
 	}
+	// Two good Gemini limits beside another group, so a bad group cannot hide behind a good one (PR #826 round 1).
+	const twoGood = `"buckets":[{"window":"weekly","remaining_fraction":0.5},{"window":"5h","remaining_fraction":0.5}]`
+	beside := func(group string) string {
+		return `echo '{"command":{"data":{"groups":[{"name":"Gemini Models",` + twoGood + `},` + group + `]}}}'`
+	}
+	only := func(group string) string { return `echo '{"command":{"data":{"groups":[` + group + `]}}}'` }
 	readAt := time.Date(2026, 12, 8, 22, 18, 0, 0, time.UTC)
 	cases := []struct {
 		name, script, reason string
@@ -50,6 +56,16 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 		{"null reset_time on a disabled limit", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":true,"reset_time":null}`) + "'", `null reset_time or disabled`, 5 * time.Second},
 		{"null disabled", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":null,"reset_time":"2026-12-19T22:28:20Z"}`) + "'", `null reset_time or disabled`, 5 * time.Second},
 		{"malformed reset_time then a valid one", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"reset_time":1,"RESET_TIME":"2026-12-19T22:28:20Z"}`) + "'", "unparseable agy usage output", 5 * time.Second},
+		{"named other group with broken buckets", beside(`{"name":"Other","buckets":[{"window":5,"remaining_fraction":"x"}]}`), "", 5 * time.Second},
+		{"name then null", only(`{"name":"Gemini Models","name":null,` + twoGood + `}`), "group 0 has no name", 5 * time.Second},
+		{"name then NAME null", only(`{"name":"Gemini Models","NAME":null,` + twoGood + `}`), "group 0 has no name", 5 * time.Second},
+		{"empty group beside a good one", beside(`{}`), "group 1 has no name", 5 * time.Second},
+		{"null group beside a good one", beside(`null`), "group 1 has no name", 5 * time.Second},
+		{"null name beside a good one", beside(`{"name":null,` + twoGood + `}`), "group 1 has no name", 5 * time.Second},
+		{"empty name beside a good one", beside(`{"name":"",` + twoGood + `}`), "group 1 has no name", 5 * time.Second},
+		{"null buckets beside a good one", beside(`{"name":"Gemini Models","buckets":null}`), "has no buckets", 5 * time.Second},
+		{"missing buckets beside a good one", beside(`{"name":"Gemini Models"}`), "has no buckets", 5 * time.Second},
+		{"empty buckets beside a good one", beside(`{"name":"Gemini Models","buckets":[]}`), "has no buckets", 5 * time.Second},
 		{"hangs", "exec /bin/sleep 5", "did not finish within 200ms", 200 * time.Millisecond},
 	}
 	for _, tc := range cases {
