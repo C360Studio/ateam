@@ -23,19 +23,19 @@ const launchTiers = `"model_tiers":{"frontier":["claude:opus","codex:gpt-6-astra
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-// onGitHub makes requestForge resolve "github" for the test, as a checkout with a github.com origin does.
+// onGitHub makes the request resolve "github" for the test, as a checkout with a github.com origin does.
 func onGitHub(t *testing.T) {
 	t.Helper()
-	prev := requestForge
-	requestForge = func(context.Context, string) string { return "github" }
-	t.Cleanup(func() { requestForge = prev })
+	t.Setenv("ATEAM_FORGE", "github")
 }
 
 // withRounds makes the pull request hold rounds for the test.
 func withRounds(t *testing.T, rounds state.ReviewRounds) {
 	t.Helper()
 	prev := readRounds
-	readRounds = func(context.Context, string, int, review.Policy) (state.ReviewRounds, error) { return rounds, nil }
+	readRounds = func(context.Context, review.ForgeConfig, int, review.Policy) (state.ReviewRounds, error) {
+		return rounds, nil
+	}
 	t.Cleanup(func() { readRounds = prev })
 }
 
@@ -201,7 +201,7 @@ func TestLoadHostManifest(t *testing.T) {
 func TestReviewRequestPromptPerAgent(t *testing.T) {
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", "fedcba98", nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", "fedcba98", nil }
 	defer func() { readPullBody = prev }()
 	const manifest = "[launch]\ncommand = [\"hostctl\", \"--prompt={prompt}\"]\n"
 	for _, tc := range []struct {
@@ -255,7 +255,7 @@ func TestReviewRequest(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"--agent\", \"{agent}\", \"--model={model}\", \"--effort\", \"{effort}\", \"--prompt\", \"{prompt}\", \"--sha\", \"{sha}\", \"--back\", \"{return_to}\"]\n"
 	env := envOf(map[string]string{"ATEAM_HOST": "fake"})
@@ -343,9 +343,9 @@ func TestReviewRequest(t *testing.T) {
 		{"comma-only-group", "implemented-by: claude (opus, high), codex (,)\n", 2, nil},
 	} {
 		t.Run("body-"+tc.name, func(t *testing.T) {
-			readPullBody = func(context.Context, string, int) (string, string, error) { return tc.body, prHead, nil }
+			readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return tc.body, prHead, nil }
 			defer func() {
-				readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+				readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 			}()
 			root := t.TempDir()
 			writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,`+launchTiers+`}`)
@@ -432,7 +432,9 @@ func TestReviewRequest(t *testing.T) {
 	})
 	t.Run("offline-with-implementer-flag", func(t *testing.T) {
 		prev := readPullBody
-		readPullBody = func(context.Context, string, int) (string, string, error) { return "", "", errors.New("offline") }
+		readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) {
+			return "", "", errors.New("offline")
+		}
 		defer func() { readPullBody = prev }()
 		rec := &recorder{}
 		var out bytes.Buffer
@@ -445,7 +447,9 @@ func TestReviewRequest(t *testing.T) {
 	})
 	t.Run("offline-without-flags", func(t *testing.T) {
 		prev := readPullBody
-		readPullBody = func(context.Context, string, int) (string, string, error) { return "", "", errors.New("offline") }
+		readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) {
+			return "", "", errors.New("offline")
+		}
 		defer func() { readPullBody = prev }()
 		rec := &recorder{}
 		if code := reviewRequest(context.Background(), t.TempDir(), []string{"5"}, envOf(nil), &bytes.Buffer{}, rec.run); code != 2 || len(rec.calls) != 0 {
@@ -454,7 +458,7 @@ func TestReviewRequest(t *testing.T) {
 	})
 	t.Run("implementers-from-body", func(t *testing.T) {
 		prev := readPullBody
-		readPullBody = func(context.Context, string, int) (string, string, error) {
+		readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) {
 			return "Closes #1\nimplemented-by: claude (opus, high)\n", "0123456789abcdef0123456789abcdef01234567", nil
 		}
 		defer func() { readPullBody = prev }()
@@ -642,7 +646,7 @@ func TestReviewRequestRereview(t *testing.T) {
 	const older = "0123456789abcdef0123456789abcdef01234567"
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	reviewer := review.RecordComment{SHA: older[:7], Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
@@ -733,7 +737,7 @@ func TestReviewRequestPinnedRereview(t *testing.T) {
 	onGitHub(t)
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	kept := review.RecordComment{SHA: "0123456", Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
 	withRounds(t, state.ReviewRounds{Review: &kept})
@@ -792,7 +796,7 @@ func TestReviewerNotifyCommand(t *testing.T) {
 	onGitHub(t)
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	// request runs review request on host with the given settings file ("" for none) and returns its spec.
 	request := func(t *testing.T, host, settings, manifest string, extra ...string) (launchSpec, *recorder) {
@@ -938,7 +942,7 @@ func TestRereviewPrintedCommandsRun(t *testing.T) {
 	onGitHub(t)
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) {
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) {
 		return "implemented-by: claude (opus, high)\n", prHead, nil
 	}
 	defer func() { readPullBody = prev }()
@@ -997,7 +1001,7 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 	onGitHub(t)
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	reject := func(sha string) state.ReviewRound {
@@ -1063,7 +1067,7 @@ func TestReviewRequestRoundsStop(t *testing.T) {
 func TestReviewRequestRanksByDefaultBranchPolicy(t *testing.T) {
 	prev := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) {
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) {
 		return "", "fedcba9876543210fedcba9876543210fedcba98", nil
 	}
 	defer func() { readPullBody = prev }()
@@ -1104,7 +1108,7 @@ func TestReviewRequestCodexHookTrust(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody, prevTrust := readPullBody, codexHookTrust
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
 	herdr := map[string]string{"HC_TERMINAL_ID": "t1"}
 	herdrCLI := map[string]string{"HERDR_ENV": "1", "HERDR_PANE_ID": "p-1"}
@@ -1184,7 +1188,7 @@ func TestReviewRequestCodexPartialHooksFile(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody := readPullBody
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	defer func() { readPullBody = prevBody }()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -1297,7 +1301,7 @@ func TestReviewRequestGeminiUnderHerdr(t *testing.T) {
 	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
 	prevBody, prevTrust := readPullBody, codexHookTrust
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	codexHookTrust = func(context.Context, string) (string, []string) { return "trusted", nil }
 	defer func() { readPullBody, codexHookTrust = prevBody, prevTrust }()
 	herdr := map[string]string{"HC_TERMINAL_ID": "t1"}
@@ -1357,7 +1361,7 @@ func TestReviewRequestRecordsRequest(t *testing.T) {
 	onGitHub(t)
 	prevBody, prevBranch := readPullBody, requesterBranch
 	withRounds(t, state.ReviewRounds{})
-	readPullBody = func(context.Context, string, int) (string, string, error) { return "", prHead, nil }
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) { return "", prHead, nil }
 	requesterBranch = func(context.Context, string) string { return "claude/coordinator" }
 	t.Cleanup(func() { readPullBody, requesterBranch = prevBody, prevBranch })
 	command := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
@@ -1418,7 +1422,7 @@ func TestReviewRequestRecordsRequest(t *testing.T) {
 		root := t.TempDir()
 		writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,"review_launch":"agent",`+launchTiers+`}`)
 		writeLaunchFile(t, root, ".agents/hosts/fake.toml", command)
-		writeLaunchFile(t, root, ".ateam", "a file where the cache directory belongs")
+		writeLaunchFile(t, root, ".ateam/state.lock/file", "") // a directory where the write lock belongs: the cache is readable, or the request would stop (#821)
 		rec := &recorder{}
 		var out bytes.Buffer
 		code, stderr := captureStderr(t, func() int {

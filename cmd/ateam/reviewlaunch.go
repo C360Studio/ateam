@@ -141,9 +141,10 @@ type launchSpec struct {
 	Rereview string `json:"rereview,omitempty"`
 }
 
-// requestForgeConfig is the one repository every forge read of a review request goes to: the forge list's when one is
-// committed or saved, else the one the merge check detects. On Gitea it carries the merge check's read token, because a
-// private repository answers 404 without one (#821); gh has its own login.
+// requestForgeConfig is the one repository a review request concerns: the forge list's when one is committed or saved,
+// else the one the merge check detects. reviewRequest calls it once and hands the result to both forge reads, so a
+// choice changed meanwhile cannot pair one repository's head with another's review rounds. On Gitea it carries the
+// merge check's read token, because a private repository answers 404 without one (#821); gh has its own login.
 func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, error) {
 	listed, ok, err := state.ListedForge(ctx, root)
 	if err != nil {
@@ -161,23 +162,11 @@ func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, e
 	return cfg, err
 }
 
-// readPullBody reads a pull request's description and head; tests substitute it.
-var readPullBody = func(ctx context.Context, root string, pr int) (string, string, error) {
-	cfg, err := requestForgeConfig(ctx, root)
-	if err != nil {
-		return "", "", err
-	}
-	return review.ReadPullBody(ctx, cfg, pr)
-}
+// readPullBody reads a pull request's description and head from cfg; tests substitute it.
+var readPullBody = review.ReadPullBody
 
-// readRounds reads the pull request's review rounds from the forge readPullBody reads it from; tests substitute it.
-var readRounds = func(ctx context.Context, root string, pr int, policy review.Policy) (state.ReviewRounds, error) {
-	cfg, err := requestForgeConfig(ctx, root)
-	if err != nil {
-		return state.ReviewRounds{}, err
-	}
-	return state.ReadReviewRounds(ctx, cfg, pr, policy)
-}
+// readRounds reads the pull request's review rounds from cfg; tests substitute it.
+var readRounds = state.ReadReviewRounds
 
 // codexHookTrust asks codex whether it trusts a checkout's hooks (#552); tests substitute it.
 var codexHookTrust = bootstrap.CodexHookTrustLive
@@ -220,7 +209,11 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		}
 	}
 	// The head always comes from the PR: the local checkout may sit on another commit (#313).
-	body, head, err := readPullBody(ctx, root, pr)
+	var body, head string
+	forge, err := requestForgeConfig(ctx, root)
+	if err == nil {
+		body, head, err = readPullBody(ctx, forge, pr)
+	}
 	if err != nil && len(implementers) > 0 {
 		fmt.Fprintf(os.Stderr, "ateam review: request could not read PR #%d's head (%v)\n", pr, err)
 		return 2
@@ -234,7 +227,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			return 2
 		}
 	}
-	rounds, ok := allowedRounds(ctx, root, pr, head, policy)
+	rounds, ok := allowedRounds(ctx, forge, pr, head, policy)
 	if !ok {
 		return 2
 	}
@@ -264,7 +257,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			spec.Rereview = rereview(ctx, rounds.Review, &spec, policy, manifest, *reviewerSession, notify, *dryRun, run)
 		}
 		if spec.Rereview == "same-session" {
-			recordRequest(ctx, root, spec, previousReviewer(rounds.Review), *reviewerSession, *dryRun)
+			recordRequest(ctx, root, forge.Provider, spec, previousReviewer(rounds.Review), *reviewerSession, *dryRun)
 			return encodeSpec(out, spec)
 		}
 	}
@@ -296,7 +289,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 			}
 			spec.Launch = "executed"
 		}
-		recordRequest(ctx, root, spec, namedReviewer(reviewer, chooseErr), "", *dryRun)
+		recordRequest(ctx, root, forge.Provider, spec, namedReviewer(reviewer, chooseErr), "", *dryRun)
 	}
 	return encodeSpec(out, spec)
 }
@@ -305,11 +298,11 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 // exits (#327). A failed write only warns: the reviewer has started or its launch text is printed, and an exit 1
 // would make the agent request again and start a second reviewer.
 // A dry run or a manual launch handed nothing to a host, so it records nothing.
-func recordRequest(ctx context.Context, root string, spec launchSpec, reviewer review.Run, reviewerSession string, dryRun bool) {
+func recordRequest(ctx context.Context, root, provider string, spec launchSpec, reviewer review.Run, reviewerSession string, dryRun bool) {
 	if dryRun || spec.Launch == review.LaunchManual {
 		return
 	}
-	r := state.ReviewRequest{Forge: requestForge(ctx, root), PR: spec.PR, SHA: spec.HeadSHA, Agent: reviewer.Provider, Model: reviewer.Model,
+	r := state.ReviewRequest{Forge: provider, PR: spec.PR, SHA: spec.HeadSHA, Agent: reviewer.Provider, Model: reviewer.Model,
 		Effort: reviewer.Effort, Host: spec.Host, ReturnTo: spec.ReturnTo, Requester: requesterBranch(ctx, root),
 		ReviewerSession: reviewerSession, Launch: spec.Launch, At: time.Now().UTC()}
 	if _, err := state.Update(root, func(st *state.State) error { st.RecordReviewRequest(r); return nil }); err != nil {
@@ -437,20 +430,10 @@ func rereview(ctx context.Context, rec *review.RecordComment, spec *launchSpec, 
 	return "same-session"
 }
 
-// requestForge is the forge readPullBody reads the PR from, "github" or "gitea", or "" when none resolves; tests
-// substitute it.
-var requestForge = func(ctx context.Context, root string) string {
-	cfg, err := requestForgeConfig(ctx, root)
-	if err != nil {
-		return ""
-	}
-	return cfg.Provider
-}
-
 // allowedRounds reads the PR's review rounds and reports whether another one may start, printing why not. A failed
 // read allows none: the records it could not see may already wait for the owner.
-func allowedRounds(ctx context.Context, root string, pr int, head string, policy review.Policy) (state.ReviewRounds, bool) {
-	rounds, err := readRounds(ctx, root, pr, policy)
+func allowedRounds(ctx context.Context, forge review.ForgeConfig, pr int, head string, policy review.Policy) (state.ReviewRounds, bool) {
+	rounds, err := readRounds(ctx, forge, pr, policy)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ateam review: request could not check the review rounds: %v; nothing was launched, run it again\n", err)
 		return rounds, false
@@ -569,7 +552,6 @@ func rereviewText(pr int, verdict, recordSHA, head, session, returnTo, notify st
 }
 
 // loadReviewHost is loadHostManifest plus the notify command the manifest hands a reviewer.
-// Only a manifest hands one, so only then can a bad .agents/ateam.json fail the request.
 func loadReviewHost(root, host string) (*hostManifest, string, error) {
 	m, err := loadHostManifest(root, host)
 	if err != nil || m == nil {

@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -383,6 +385,136 @@ func TestReviewRequestForgeChoice(t *testing.T) {
 						t.Fatalf("stored requests %+v, err %v; want one on %s", st.ReviewRequests, err, forge)
 					}
 				})
+			}
+		}
+	}
+}
+
+// A request settles its repository once: a choice replaced while the pull request is being served changes neither where
+// the review rounds are read nor the provider that is stored. The wrong behavior this catches pairs o/a's head with
+// o/b's comments, which skips the owner's decision after o/a's third rejection (PR #822 review round 4).
+// spec: openspec/specs/model-review/spec.md#Requirement: Review request spec
+// spec: openspec/specs/model-review/spec.md#Requirement: Owner decision after the third rejecting review
+func TestReviewRequestChoosesItsForgeOnce(t *testing.T) {
+	const head = "fedcba9876543210fedcba9876543210fedcba98"
+	rejection := func(i int) string {
+		return fmt.Sprintf(`{"body":"reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at %s\nVerdict: REQUEST CHANGES"}`, strings.Repeat(fmt.Sprint(i), 40))
+	}
+	put := func(root, name, content string) error { // in one step, as an editor or a sync replaces it
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p+".new", []byte(content), 0o600); err != nil {
+			return err
+		}
+		return os.Rename(p+".new", p)
+	}
+	committed := func(root, forge string) error {
+		return put(root, ".agents/ateam.json", `{"version":1,"forges":[`+forge+`]}`)
+	}
+	saved := func(root, forge string) error {
+		return put(root, ".ateam/state.json", `{"forges_configured":true,"forge":`+forge+`,"forges":[`+forge+`]}`)
+	}
+	origin := func(root, forge string) error {
+		repo := "a"
+		if strings.Contains(forge, `"repo":"b"`) {
+			repo = "b"
+		}
+		return exec.Command("git", "-C", root, "remote", "set-url", "origin", "https://gitea.example.test/o/"+repo+".git").Run()
+	}
+	for _, source := range []struct {
+		name   string
+		choose func(root, forge string) error
+	}{{"committed list", committed}, {"saved list", saved}, {"origin", origin}} {
+		for _, next := range []string{"another repository", "github"} {
+			if source.name == "origin" && next == "github" {
+				continue // GITEA_URL, which names the fake server, decides the provider
+			}
+			for _, args := range [][]string{{}, {"--implementer", "claude:opus:high"}, {"--dry-run"}, {"--reviewer-session", "conv-7"}, {"--reviewer-session", "conv-7", "--fresh"}} {
+				for _, rejections := range []int{3, 1} {
+					t.Run(fmt.Sprintf("%s to %s/%v/%d", source.name, next, args, rejections), func(t *testing.T) {
+						for _, k := range forgeEnv {
+							t.Setenv(k, "")
+						}
+						t.Setenv("ATEAM_TOKEN_READ", "sekret-read")
+						root := t.TempDir()
+						log := &requestLog{}
+						var replaced atomic.Bool
+						var url string // set before the request that starts the handler
+						gitea := func(repo string) string {
+							return fmt.Sprintf(`{"provider":"gitea","base_url":%q,"owner":"o","repo":%q}`, url, repo)
+						}
+						srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+							log.add(r.URL.Path + " " + r.Header.Get("Authorization"))
+							if strings.HasSuffix(r.URL.Path, "/o/a/issues/12/comments") {
+								var list []string
+								for i := range rejections {
+									list = append(list, rejection(i+1))
+								}
+								fmt.Fprint(w, "["+strings.Join(list, ",")+"]")
+								return
+							}
+							if strings.HasSuffix(r.URL.Path, "/pulls/12") {
+								to := gitea("b")
+								if next == "github" {
+									to = `{"provider":"github","base_url":"https://api.github.com","owner":"o","repo":"b"}`
+								}
+								if err := source.choose(root, to); err != nil {
+									t.Errorf("replace the %s: %v", source.name, err)
+								}
+								replaced.Store(true)
+							}
+							giteaWithHead(head)(w, r)
+						}))
+						defer srv.Close()
+						url = srv.URL
+						t.Setenv("GITEA_URL", url)
+						gitRun(t, root, "init", "-q")
+						gitRun(t, root, "remote", "add", "origin", "https://gitea.example.test/o/a.git")
+						if err := source.choose(root, gitea("a")); err != nil {
+							t.Fatal(err)
+						}
+						writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"review_launch":"agent",`+launchTiers+`}`)
+						writeLaunchFile(t, root, ".agents/hosts/fake.toml", "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n")
+
+						var out bytes.Buffer
+						var rec recorder
+						code, stderr := captureStderr(t, func() int {
+							return reviewRequest(context.Background(), root, append(slices.Clone(args), "--return-to", "impl-1", "12"), envOf(map[string]string{"ATEAM_HOST": "fake"}), &out, rec.run)
+						})
+						if !replaced.Load() {
+							t.Fatal("the choice was not replaced during the request")
+						}
+						want := []string{"/api/v1/repos/o/a/pulls/12 token sekret-read", "/api/v1/repos/o/a/issues/12/comments token sekret-read"}
+						if got := log.all(); !slices.Equal(got, want) {
+							t.Fatalf("requests %q, want %q", got, want)
+						}
+						st, err := state.Load(root)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if rejections == 3 {
+							if code != 2 || len(rec.calls) != 0 || out.Len() != 0 || len(st.ReviewRequests) != 0 || !strings.Contains(stderr, "review-rounds-continue: 3") {
+								t.Fatalf("exit %d, calls %q, out %q, stored %+v, stderr %q; want the third-rejection stop", code, rec.calls, out.String(), st.ReviewRequests, stderr)
+							}
+							return
+						}
+						launched := 1
+						if slices.Contains(args, "--dry-run") {
+							launched = 0
+						}
+						if code != 0 || len(rec.calls) != launched || !strings.Contains(out.String(), head) || len(st.ReviewRequests) != launched {
+							t.Fatalf("exit %d, calls %q, out %q, stored %+v, stderr %q; want %d launched and stored", code, rec.calls, out.String(), st.ReviewRequests, stderr, launched)
+						}
+						if launched == 1 && st.ReviewRequests[0].Forge != "gitea" {
+							t.Fatalf("stored forge %q, want gitea, where the pull request was read", st.ReviewRequests[0].Forge)
+						}
+						if shown := fmt.Sprintf("%s%s%q%+v", out.String(), stderr, rec.calls, st.ReviewRequests); strings.Contains(shown, "sekret") {
+							t.Fatalf("the token is shown: %s", shown)
+						}
+					})
+				}
 			}
 		}
 	}
