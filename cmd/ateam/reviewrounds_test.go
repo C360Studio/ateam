@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,12 +165,14 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 					t.Setenv("GITEA_URL", "http://127.0.0.1:1") // nothing answers there
 				}
 				provider, host, key := "github", "https://github.com/", "github|https://api.github.com|o|a"
-				base, online := tc.base, true
+				base := tc.base
+				var online atomic.Bool // a sync that gave up can leave the server still answering it
+				online.Store(true)
 				if tc.gitea {
 					srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						path := strings.NewReplacer("/api/v1/repos/", "", "/pulls/12", "/pull", "/issues/12/comments", "/comments").Replace(r.URL.Path)
 						data, err := os.ReadFile(filepath.Join(world, path))
-						if !online || err != nil {
+						if !online.Load() || err != nil {
 							http.Error(w, "down", http.StatusInternalServerError)
 							return
 						}
@@ -258,12 +261,12 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 						}
 						defer func() { _ = os.Chmod(specs, 0o755) }()
 					}
-					online = false
+					online.Store(false)
 					st, err := state.RefreshWithBestEffortSync(context.Background(), root, 30*time.Second)
 					if err == nil && st.BoardSyncError == "" {
 						t.Fatal("the sync worked; the case needs it to fail")
 					}
-					online = true
+					online.Store(true)
 				}
 
 				rec := &recorder{}

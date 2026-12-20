@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/c360studio/ateam/internal/review"
@@ -130,9 +131,12 @@ func TestReadReviewRoundsGitea(t *testing.T) {
 		{"an object", `{"message":"x"}`, "", 200, "", nil, "", "something other than a list of comments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex // asked is written by the server and read by the test
 			var asked []string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
 				asked = append(asked, r.URL.Path+" "+r.Header.Get("Authorization"))
+				mu.Unlock()
 				if tc.total != "" {
 					w.Header().Set("X-Total-Count", tc.total)
 				}
@@ -150,6 +154,8 @@ func TestReadReviewRoundsGitea(t *testing.T) {
 				auth = "token " + tc.token
 			}
 			// One call, and a redirect is never followed, so the token stays with the server it is for.
+			mu.Lock()
+			defer mu.Unlock()
 			if want := []string{"/api/v1/repos/o/r/issues/7/comments " + auth}; !reflect.DeepEqual(asked, want) {
 				t.Fatalf("asked %q, want %q", asked, want)
 			}
