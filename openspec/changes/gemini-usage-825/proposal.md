@@ -1,5 +1,5 @@
 # Proposal: gemini-usage-825
-Approved-by:
+Approved-by: cglusky (2026-12-20) sha256:9dc33e49795d
 
 ## Track
 

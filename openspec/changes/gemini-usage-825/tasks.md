@@ -4,8 +4,7 @@ Gate files this change will edit: none on the list in `scripts/gate-files.sh`.
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md`. Done: cglusky, 2026-12-20, at sha256:9dc33e49795d, passed on by the coordinator.
 
 ## 2. Implementation
 
