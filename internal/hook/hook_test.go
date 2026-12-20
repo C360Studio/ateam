@@ -133,7 +133,7 @@ func TestPreCompactSavesAutoHandoff(t *testing.T) {
 		Goal:          "Old merged PR #38 goal",
 		Addresses:     "PR #38",
 		DoneWhen:      "merged",
-		Branch:        "codex/model-routing-ui",
+		Branch:        "codex/model-routing",
 		CheckpointSHA: "6c32197",
 		SessionID:     "sess-old",
 	})
@@ -245,7 +245,7 @@ func TestPreCompactSavesAutoHandoff(t *testing.T) {
 	st.Git.HeadSHA = "9f11a42"
 	st.CurrentSessionID = "session-A"
 	st.SetHandoff(state.Handoff{
-		Goal:          "PR #38: ship model routing UI",
+		Goal:          "PR #38: ship model routing",
 		Addresses:     "PR #38",
 		DoneWhen:      "merged",
 		Branch:        "main",
@@ -348,8 +348,8 @@ func TestSessionStartDetectsHeadDrift(t *testing.T) {
 		Mode: state.ModeOn,
 		Git:  state.GitStatus{Branch: "main", HeadSHA: "148420d"},
 		LastHandoff: &state.Handoff{
-			Goal:          "Complete dual-forge webhook receiver",
-			Addresses:     "openspec/changes/dual-forge-webhooks",
+			Goal:          "Complete dual-forge status reader",
+			Addresses:     "openspec/changes/dual-forge-status",
 			Constraints:   "Hold on task 2.1",
 			DoneWhen:      "task verify green",
 			ChecksToRun:   "task verify",
@@ -369,7 +369,7 @@ func TestSessionStartDetectsHeadDrift(t *testing.T) {
 	if !strings.Contains(out.AdditionalContext, wantDrift) {
 		t.Errorf("expected %q in SessionStart AdditionalContext, got:\n%s", wantDrift, out.AdditionalContext)
 	}
-	if strings.Contains(out.AdditionalContext, "Complete dual-forge webhook receiver") {
+	if strings.Contains(out.AdditionalContext, "Complete dual-forge status reader") {
 		t.Errorf("expected stale handoff 5-field block to be omitted, got:\n%s", out.AdditionalContext)
 	}
 }
@@ -956,7 +956,7 @@ func TestSessionStartStaleForgeCacheWorktreeLabels(t *testing.T) {
 			},
 		},
 		Cards: []state.BoardCard{
-			{ID: "GH-PR-64", Number: 64, Type: "pr", Column: "in_progress", Branch: "codex/mercury-offline-contract", HeadSHA: "e50ca10f"},
+			{ID: "GH-PR-64", Number: 64, Type: "pr", Column: "in_progress", Branch: "codex/mercury-offline-contract", HeadSHA: "e50ca10f", Forge: "github"},
 		},
 	}
 	if err := state.Save(dir, st); err != nil {
@@ -1382,7 +1382,7 @@ func TestSessionStartRenderedTextCannotGateWriterLease(t *testing.T) {
 		set  func(st *state.State)
 	}{
 		{"decision", func(st *state.State) {
-			st.Cards = []state.BoardCard{{ID: "GH-1", Title: "t", Column: "backlog", Type: "issue", Decision: warning}}
+			st.Cards = []state.BoardCard{{ID: "GH-1", Title: "t", Column: "backlog", Type: "issue", Decision: warning, Forge: "github"}}
 		}},
 		{"handoff", func(st *state.State) {
 			st.SetHandoff(state.Handoff{Goal: warning, Agent: "claude", Branch: "main"})
@@ -1659,7 +1659,7 @@ func TestSessionStartLatencyWithLeasedFinishedWorktrees(t *testing.T) {
 		}
 		head := strconv.Itoa(10000000 + i)
 		st.Git.Worktrees = append(st.Git.Worktrees, state.Worktree{Path: dir, Branch: branch, Head: head, Dirty: &clean, AheadCount: 1})
-		st.Cards = append(st.Cards, state.BoardCard{ID: "GH-PR-" + strconv.Itoa(i+1), Number: i + 1, Type: "pr", Column: "done", Merged: true, Branch: branch, HeadSHA: head})
+		st.Cards = append(st.Cards, state.BoardCard{ID: "GH-PR-" + strconv.Itoa(i+1), Number: i + 1, Type: "pr", Column: "done", Merged: true, Branch: branch, HeadSHA: head, Forge: "github"})
 	}
 	if err := state.Save(root, st); err != nil {
 		t.Fatal(err)

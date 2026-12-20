@@ -48,7 +48,7 @@ func TestPreflightNamesQueueCheck(t *testing.T) {
 func TestInitShipsHandoffPickupAndAgentsGates(t *testing.T) {
 	// The handoff and pickup skills ship as this repository's files, embedded from them (#619), so the worktree "dir"
 	// instruction (#548) reaches adopters (#614). Richer here on purpose, so not embedded: AGENTS.md, .agents/README.md, .agents/rules-index.md,
-	// .agents/protocol.md and the ponytail and preflight skills, which carry this repository's Go/Svelte gates,
+	// .agents/protocol.md and the ponytail and preflight skills, which carry this repository's Go gates,
 	// commands and enforcement paths.
 	dir := t.TempDir()
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {

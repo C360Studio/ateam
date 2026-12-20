@@ -480,7 +480,7 @@ func TestPostPRHandoffCommentAndDecisionsInPickup(t *testing.T) {
 					"number": 7,
 					"title":  "Auth token policy",
 					"state":  "open",
-					"body":   "Decision: require ATEAM_API_TOKEN for all non-loopback reads and writes",
+					"body":   "Decision: require ATEAM_TOKEN_READ for all forge reads",
 					"labels": []map[string]string{{"name": "decision:approved"}},
 				},
 			})
@@ -519,7 +519,7 @@ func TestPostPRHandoffCommentAndDecisionsInPickup(t *testing.T) {
 	st := defaultState()
 	st.MergeForgeCards(cards, ForgeGitea)
 	summary := BuildPickupSummary(st)
-	if !strings.Contains(summary, "Recent decisions:") || !strings.Contains(summary, "Decision: require ATEAM_API_TOKEN") {
+	if !strings.Contains(summary, "Recent decisions:") || !strings.Contains(summary, "Decision: require ATEAM_TOKEN_READ") {
 		t.Fatalf("BuildPickupSummary missing decision summary:\n%s", summary)
 	}
 }

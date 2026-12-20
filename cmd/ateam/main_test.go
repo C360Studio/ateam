@@ -520,6 +520,41 @@ func slotKeys(st *state.State) []string {
 	return keys
 }
 
+// A card counts as GitHub's or Gitea's only when it carries the forge and the ID a read of that forge gives it: an early
+// release's samples named a forge too (review R1 on PR #817).
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestLoadKeepsOnlyCardsAForgeReadMade(t *testing.T) {
+	const cards = `{"cards":[
+		{"id":"GH-1","forge":"github"},{"id":"GH-PR-2","forge":"github"},{"id":"GT-3","forge":"gitea"},{"id":"GT-PR-4","forge":"gitea"},
+		{"id":"ATEAM-1","number":1,"type":"epic","forge":"github"},{"id":"ATEAM-2","number":2,"type":"issue","forge":"gitea"},
+		{"id":"CARD-5"},{"id":"GH-6"},{"id":"GT-7","forge":"github"},{"id":"GH-8","forge":"gitea"},{"id":"GH-9","forge":"local"}]}`
+	const want = "GH-1 GH-PR-2 GT-3 GT-PR-4"
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".ateam"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state.CacheFilePath(root), []byte(cards), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(cards []state.BoardCard) string {
+		var out []string
+		for _, c := range cards {
+			out = append(out, c.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	st, err := state.Load(root)
+	if err != nil || ids(st.Cards) != want {
+		t.Fatalf("Load = %q, %v; want %q", ids(st.Cards), err, want)
+	}
+	code, out := captureStdout(t, func() int { return runState(root, []string{"status"}) })
+	var printed state.State
+	if err := json.Unmarshal([]byte(out), &printed); code != 0 || err != nil || ids(printed.Cards) != want {
+		t.Fatalf("state status = %d, %v, cards %q; want %q", code, err, ids(printed.Cards), want)
+	}
+}
+
 // spec: harness / Durable shared state and handoff checkpoint
 func TestStateHelpIsReadOnly(t *testing.T) {
 	subcommands := []string{"status", "board", "pickup", "handoff", "read-handoff", "holds", "debt", "spec-queue", "spec-check", "sync", "mode"}

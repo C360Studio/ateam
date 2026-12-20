@@ -576,7 +576,7 @@ type GitStatus struct {
 	DefaultBranch string `json:"default_branch,omitempty"`
 }
 
-// BoardCard represents an issue, PR claim, or OpenSpec item on the PM board.
+// BoardCard is an issue, epic or pull request read from a forge.
 type BoardCard struct {
 	ID        string   `json:"id"`
 	Number    int      `json:"number,omitempty"`
@@ -1690,8 +1690,7 @@ func Load(root string) (*State, error) {
 	if st.Cards == nil {
 		st.Cards = []BoardCard{}
 	} else {
-		// Only cards read from a forge count; an older cache can hold others (#807).
-		st.Cards = slices.DeleteFunc(st.Cards, func(c BoardCard) bool { return cardForgeProvider(c) == "" })
+		st.Cards = slices.DeleteFunc(st.Cards, notForgeCard)
 	}
 	st.loadWriterLease(root)
 	st.loadTaskLease(root)
@@ -2148,7 +2147,7 @@ func (st *State) ancestorOfMain(wt Worktree) bool {
 	return wt.AheadCount == 0 && (wt.BehindCount > 0 || wt.Head != "" && SameCommitSHA(wt.Head, st.defaultBranchHead()))
 }
 
-// ReconcileWorktrees updates each Worktree.MergedIntoMain using synced PR cards (matching UI's rule) with branch ancestry (ahead == 0) as fallback.
+// ReconcileWorktrees updates each Worktree.MergedIntoMain using synced PR cards with branch ancestry (ahead == 0) as fallback.
 func (st *State) ReconcileWorktrees() {
 	if st == nil {
 		return
@@ -2196,6 +2195,12 @@ func (st *State) ReconcileWorktrees() {
 
 // ForgeCacheStaleThreshold is the age beyond which cached forge PR labels carry a cache-age caveat.
 const ForgeCacheStaleThreshold = 10 * time.Minute
+
+// notForgeCard reports that no forge read made c, by the forge and ID mapForgeItemToCard gives a card. An older
+// release's cache can hold such cards (#807).
+func notForgeCard(c BoardCard) bool {
+	return !(c.Forge == "github" && strings.HasPrefix(c.ID, "GH-") || c.Forge == "gitea" && strings.HasPrefix(c.ID, "GT-"))
+}
 
 // cardForgeProvider is the forge c came from, "" when it came from none. Only a card that names no forge is placed by
 // its ID.
@@ -2294,7 +2299,7 @@ func (st *State) cachedWorktreeState(path string, minSync time.Time) *State {
 				BoardSyncedAt:   env.BoardSyncedAt,
 				ForgeSyncedAt:   env.ForgeSyncedAt,
 				ForgeSyncTarget: env.ForgeSyncTarget,
-				Cards:           env.Cards,
+				Cards:           slices.DeleteFunc(env.Cards, notForgeCard),
 			}
 		}
 	}

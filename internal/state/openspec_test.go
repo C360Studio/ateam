@@ -35,7 +35,7 @@ This header explains Hold: markers above the first section heading.
 - [~] 1.3 Deliberately skipped legacy adapter.
 - [ ] 1.4 If pre-v1 window closes, halt: record the missed window.
 - [ ] 1.5 RED — integration suite is failing on port check.
-- [ ] 1.6 **STILL OPEN** — decide whether Gitea webhook rides v0.1.
+- [ ] 1.6 **STILL OPEN** — decide whether Gitea sync rides v0.1.
 `
 	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte(tasksMD), 0o644); err != nil {
 		t.Fatal(err)

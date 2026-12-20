@@ -97,7 +97,7 @@ func TestRulesIndexMissingTestFilesSensitivity(t *testing.T) {
 		"internal/state/state_test.go": "package state\n\nfunc TestScanShortcuts(t *testing.T) {}\n",
 		"internal/other/other_test.go": "package other\n\nfunc TestElsewhere(t *testing.T) {}\n",
 		"internal/review/gate_test.go": "package review\n\nfunc TestGateGitea(t *testing.T) {}\n",
-		"ui/src/board.test.ts":         "",
+		"app/src/list.test.ts":         "",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -111,7 +111,7 @@ func TestRulesIndexMissingTestFilesSensitivity(t *testing.T) {
 		"| Gate | Rule | Enforcement & Test |",
 		"| --- | --- | --- |",
 		"| `verify` | Rule naming `internal/rule/ignored_test.go` and `TestInRuleCell` in its rule cell | `internal/state/state_test.go` (`TestScanShortcuts`) |",
-		"| `verify` | Another rule | `internal/state/missing_test.go`; `ui/src/board.test.ts`; `ui/src/gone.spec.tsx` |",
+		"| `verify` | Another rule | `internal/state/missing_test.go`; `app/src/list.test.ts`; `app/src/gone.spec.tsx` |",
 		"| `verify` | Renamed | `internal/state/state_test.go` (`TestScanShortcutsRenamed`, `TestScan`, `TestElsewhere`) |",
 		"| `verify` | No path | `TestScanShortcuts` via `Taskfile.yml`; `internal/review/gate.go` (`ateam review gate`, `TestGateGitea`) |",
 		"Prose naming `internal/prose/missing_test.go` and `TestInProse` outside a table.",
@@ -123,7 +123,7 @@ func TestRulesIndexMissingTestFilesSensitivity(t *testing.T) {
 	}
 	want := []string{
 		"line 4: internal/state/missing_test.go does not exist",
-		"line 4: ui/src/gone.spec.tsx does not exist",
+		"line 4: app/src/gone.spec.tsx does not exist",
 		"line 5: TestScanShortcutsRenamed is not declared in a _test.go file in internal/state",
 		"line 5: TestScan is not declared in a _test.go file in internal/state",
 		"line 5: TestElsewhere is not declared in a _test.go file in internal/state",

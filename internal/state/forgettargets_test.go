@@ -266,7 +266,7 @@ func TestForgetOtherTargets(t *testing.T) {
 	}
 }
 
-// A linked worktree's newer cache replaces and supplies that forge's cards only.
+// A linked worktree's newer cache replaces and supplies that forge's cards only, and no card that no forge read made.
 //
 // spec: harness / Dual-forge GitHub and Gitea state sync
 func TestLinkedCacheSuppliesItsForgesCards(t *testing.T) {
@@ -279,16 +279,16 @@ func TestLinkedCacheSuppliesItsForgesCards(t *testing.T) {
 		return &State{Forge: gitea, Cards: cards, ForgeSyncedAt: map[ForgeProvider]time.Time{ForgeGitea: at},
 			ForgeSyncTarget: map[ForgeProvider]string{ForgeGitea: forgeTargetKey(gitea)}}
 	}
-	if err := Save(work, cache(now, card("GT-PR-3", "gitea"), card("GT-PR-5", ""))); err != nil {
+	if err := Save(work, cache(now, card("GT-PR-3", "gitea"), card("ATEAM-5", "gitea"), card("CARD-6", ""))); err != nil {
 		t.Fatal(err)
 	}
-	st := cache(now.Add(-time.Hour), card("GH-PR-1", "github"), card("GT-PR-2", "gitea"), card("GT-PR-6", ""))
+	st := cache(now.Add(-time.Hour), card("GH-PR-1", "github"), card("GT-PR-2", "gitea"))
 	cards, _ := st.branchPRCardsForWorktree(Worktree{Path: work, Branch: "claude/x"})
 	var ids []string
 	for _, c := range cards {
 		ids = append(ids, c.ID)
 	}
-	if got, want := strings.Join(ids, " "), "GH-PR-1 GT-PR-3 GT-PR-5"; got != want {
+	if got, want := strings.Join(ids, " "), "GH-PR-1 GT-PR-3"; got != want {
 		t.Errorf("cards for the worktree = %s, want %s", got, want)
 	}
 }
@@ -526,7 +526,7 @@ func TestLinkedCacheNeedsAConfiguredProvider(t *testing.T) {
 			dir := t.TempDir()
 			linked := &State{Mode: ModeOn, Forge: ForgeConfig{Provider: ForgeLocal}, Forges: tc.linked, ForgesConfigured: true, BoardSyncedAt: now,
 				ForgeSyncedAt: map[ForgeProvider]time.Time{tc.p: now},
-				Cards:         []BoardCard{{ID: "PR-5", Number: 5, Type: "pr", Forge: string(tc.p), Column: "done", Merged: true, Branch: "claude/x", HeadSHA: "aaaaaaa"}}}
+				Cards:         []BoardCard{{ID: map[ForgeProvider]string{ForgeGitHub: "GH-PR-5", ForgeGitea: "GT-PR-5"}[tc.p], Number: 5, Type: "pr", Forge: string(tc.p), Column: "done", Merged: true, Branch: "claude/x", HeadSHA: "aaaaaaa"}}}
 			if len(tc.linked) > 0 {
 				linked.Forge = tc.linked[0]
 			}

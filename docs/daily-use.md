@@ -57,8 +57,8 @@ For each task, the agent creates `.worktrees/<agent>-<topic>` on branch `<agent>
 
    ```sh
    ateam state handoff \
-     --goal "Add Gitea webhook check (#12)" \
-     --addresses "PR #15, branch claude/gitea-hmac" \
+     --goal "Add Gitea label check (#12)" \
+     --addresses "PR #15, branch claude/gitea-labels" \
      --constraints "None" \
      --done-when "task verify passes and PR #15 merges" \
      --checks "task verify"

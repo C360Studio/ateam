@@ -27,6 +27,7 @@ Gate files this change edits: `Taskfile.yml`, `.github/workflows/ci.yml`, `.gite
   - Inputs: sync batches from both forges in random order.
   - Run: seed 1320, 100 histories, at least 300 steps checked; every decision branch reached.
   - Mutation: `detection` for a sync that keeps its own stale cards (`TestMergeForgeCardsSyncRules`) and for a parser that reads past the listed sections (`TestParseSpecRequirements`).
+  - Review round 1: a cached card counts only with the forge and the `GH-` or `GT-` ID a forge read gives it, in `Load` and in a linked worktree's cache; `detection` for dropping either check (`TestLoadKeepsOnlyCardsAForgeReadMade`, `TestLinkedCacheSuppliesItsForgesCards`).
   - Not covered: the workflow steps on Gitea.
 
 ## 3. Close
