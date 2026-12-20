@@ -13,7 +13,7 @@
 
 - **WHEN** a configured forge is synchronized or pickup/board queries request its state
 - **THEN** Synchronization SHALL reconcile the synced provider's cards into the board, dropping legacy demo cards and stale remote cards for that provider
-- **AND** it SHALL preserve legitimate local dashboard cards, cards from the other forge, hold reasons on matching card IDs, and decision summaries only as the scenario *A decision removed from an issue leaves the cache* allows
+- **AND** it SHALL preserve cards from the other forge, hold reasons on matching card IDs, and decision summaries only as the scenario *A decision removed from an issue leaves the cache* allows
 - **AND** it SHALL record `board_synced_at`, reject partial issue/PR failures, and permit a comment-free fallback when optional comment expansion fails
 - **AND** explicit `pickup` and `board` queries SHALL attempt a bounded remote forge sync when configured (falling back to cache on failure) and surface sync timestamp and fallback status in both `pickup` and `board` responses.
 
@@ -56,7 +56,7 @@
 #### Scenario: Cards of a repository no longer configured are forgotten
 
 - **WHEN** the repository a provider's cache was read from is no longer the one configured for that provider, because the committed settings, the board's forge settings or the git origin changed or the provider was removed, and `ateam` next refreshes its state or records a forge read
-- **THEN** that provider's cached cards, milestone counts and sync time SHALL be dropped in that step, whether or not a sync of the new repository then succeeds, while local cards and the other provider's cards stay
+- **THEN** that provider's cached cards, milestone counts and sync time SHALL be dropped in that step, whether or not a sync of the new repository then succeeds, while the other provider's cards stay
 - **AND** `ateam state prune` SHALL remove no worktree, branch or review checkout because of a pull request of the previous repository, and SHALL list each with its keep reason
 - **AND** after that step pickup, its `Review requests:` block included, handoff staleness, commit statuses and the board SHALL not use the previous repository's cards
 - **AND** a linked worktree's own cache read from another repository SHALL supply no card

@@ -1,10 +1,9 @@
 # Proposal: target-cards-814
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, medium) sha256:4a194e0e3163
 
 ## Track
 
-`design`: after three review rejections the judge ordered an outside design read before more code ([ruling](https://github.com/C360Studio/ateam/pull/816#issuecomment-7874435243)); it is `design.md`. One capability (harness), no new Requirement, setting, flag, command or gate file.
+`design`: after three review rejections the judge ordered an outside design read before more code ([ruling](https://github.com/C360Studio/ateam/pull/816#issuecomment-7874435243)); it is `design.md`, whose last section is a second read after round 5. One capability (harness), no new Requirement, setting, flag, command or gate file.
 
 ## Decisions you are making by approving
 
@@ -15,6 +14,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **Removing a forge from the settings counts as a switch** (recommended), so moving the committed settings from GitHub to Gitea is covered. One side effect: cards from a one-off sync of a forge that is not in the settings last only until the next refresh; today they stay and are never updated. Alternative: keep cards of removed forges; then clean-up still removes worktrees on their word.
 - **A checkout with no committed forge list whose git origin moves from GitHub to Gitea, or back, keeps following both, as today** (settled: the owner chose this on 2026-12-19, [answer](https://github.com/C360Studio/ateam/pull/816#issuecomment-7872929066); follow-up #818). ateam treats that as two forges in use and keeps reading the old one, so a merge there still counts. It affects only people who change host without a committed list; naming one forge in the committed settings ends it. Alternative: follow only the new origin; a small change, but it would also drop the second forge of anyone who uses two without listing them.
 - **Clean-up asks git again about the exact commit it is about to remove** (recommended). Today it trusts an answer stored at the last refresh. If you or an agent commit while clean-up is reading the forge, it can remove that new commit unmerged; the current `main` already does this for a branch that never had a pull request. With this, a branch goes only when its pull request was merged at that very commit, or git finds that commit in your local default branch at that moment; otherwise it stays, with a reason clean-up already prints. You run the same command; it makes a few quick local git calls per branch it would remove. Two labels become more cautious: after someone commits or your default branch moves, pickup may show a finished branch as having no pull request until the next refresh, and a branch level with the default branch is kept, not removed, when no folder has the default branch checked out. Alternative: carry the two compared commits through the refresh and compare again only if one moved; fewer git calls, the same results, but more code, and each new caller must remember to check the pair.
+- **This change promises nothing for cards made by hand on the board** (settled: the owner, 2026-12-20: "uhg - please stop trying to preserve a feature that is going away in the very next issue."). One effect, as on `main` today: an issue or pull request read from the forge with the same ID silently replaces such a card. The spec's words on keeping them go, and no code or test is added; #807 removes the board next.
 
 ## Why
 
@@ -36,7 +36,7 @@ The review found that the first fix, and a field added to close round 2, still l
 1. `internal/state/state.go`: one function drops a provider's cards, milestones and sync time when the recorded target is not the configured one, using the existing `forgeTargetKey`. The local refresh and `PublishForgeRead` call it.
 2. Same file: a linked worktree's cache is checked with `SyncedAtFor` against this checkout's target instead of its own.
 3. `internal/state/prune.go`: before the approval line and before any removal, the fresh check above. The stored `ancestor_of_main` field goes, and the board's merged flag is worked out from the last git counts and the cards that count now.
-4. The spec delta adds one scenario on forgotten cards and amends two, splitting three long steps with their wording kept; in the prune Requirement it amends one scenario, adds one and splits two long steps.
+4. The spec delta adds one scenario on forgotten cards and amends two, splitting three long steps with their wording kept, less the words on hand-made cards; in the prune Requirement it amends one scenario, adds one and splits two long steps.
 
 A prototype outside this branch, on the current diff, keeps the new commit in all three round 3 cases and in the no-pull-request case, and passes the four cases above, the 16 cases of round 2 and the round 1 tests. Production code grows from 53 to 82 added lines without comments (75 to 111 with them), 10 of them moved: the added check costs more than the removed field saves.
 
