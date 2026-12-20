@@ -32,4 +32,4 @@ Gate files this change edits: `Taskfile.yml`, `.github/workflows/ci.yml`, `.gite
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record, merge `main`, then archive this change in a document-only commit. Then ask the owner, in the developer session, for the gate-file yes naming the pull request and its live head.
+- [x] 3.1 After the approving review record, merge `main`, then archive this change in a document-only commit. Then ask the owner, in the developer session, for the gate-file yes naming the pull request and its live head. Archived with `main` at 071814b, after the approving record at 2ca8349; the yes is asked once the checks pass at the archive commit, and posted on the pull request.
