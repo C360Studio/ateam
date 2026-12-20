@@ -64,7 +64,7 @@ func NewForgeFiles(root string, cfg ForgeConfig) (ForgeFiles, error) {
 		}
 		return ghFiles{root: root, repo: repo}, nil
 	case ForgeGitea:
-		validated, err := normalizeForgeConfig(cfg)
+		validated, err := giteaTarget(cfg)
 		if err != nil {
 			return nil, err
 		}

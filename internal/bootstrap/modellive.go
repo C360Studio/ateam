@@ -411,6 +411,9 @@ func forgeAPIRoot(f ForgeTarget) (string, error) {
 	if f.Provider != "github" && f.Provider != "gitea" {
 		return "", fmt.Errorf("no GitHub or Gitea origin")
 	}
+	if err := review.UnnamedRepository(f.Owner, f.Repo); err != nil {
+		return "", err
+	}
 	for _, s := range []string{f.Owner, f.Repo} {
 		if !forgeSegmentRe.MatchString(s) || s == "." || s == ".." {
 			return "", fmt.Errorf("invalid forge owner or repository")
@@ -426,6 +429,9 @@ func forgeAPIRoot(f ForgeTarget) (string, error) {
 	}
 	root := strings.TrimRight(base.String(), "/")
 	if f.Provider == "gitea" {
+		if err := review.CheckGiteaAddress(f.BaseURL); err != nil {
+			return "", err
+		}
 		root += "/api/v1"
 	}
 	return root + "/repos/" + f.Owner + "/" + f.Repo, nil

@@ -169,6 +169,9 @@ func forgeRoot(cfg ForgeConfig) (string, error) {
 	if cfg.Provider != "github" && cfg.Provider != "gitea" {
 		return "", fmt.Errorf("unsupported review forge %q", cfg.Provider)
 	}
+	if err := UnnamedRepository(cfg.Owner, cfg.Repo); err != nil {
+		return "", err
+	}
 	for _, segment := range []string{cfg.Owner, cfg.Repo} {
 		if !forgeSegment.MatchString(segment) || segment == "." || segment == ".." {
 			return "", fmt.Errorf("review forge requires valid owner and repository")
@@ -193,6 +196,9 @@ func forgeRoot(cfg ForgeConfig) (string, error) {
 	}
 	root := strings.TrimRight(base.String(), "/")
 	if cfg.Provider == "gitea" {
+		if err := CheckGiteaAddress(cfg.BaseURL); err != nil {
+			return "", err
+		}
 		root += "/api/v1"
 	}
 	return root + "/repos/" + cfg.Owner + "/" + cfg.Repo, nil

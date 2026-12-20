@@ -409,7 +409,7 @@ func PublishCommitStatuses(ctx context.Context, root string, cfg ForgeConfig, sh
 		}
 		w = ghStatusWriter{root: root, repo: repo}
 	case ForgeGitea:
-		validated, err := normalizeForgeConfig(cfg)
+		validated, err := giteaTarget(cfg)
 		if err != nil {
 			return res, err
 		}
