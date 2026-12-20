@@ -86,7 +86,11 @@ func ghPRComments(ctx context.Context, _ review.ForgeConfig, pr int) ([]forgeCom
 // giteaPRComments reads the one response Gitea answers with (it ignores page and limit there) and refuses one
 // whose X-Total-Count names another number of comments than it holds.
 func giteaPRComments(ctx context.Context, cfg review.ForgeConfig, pr int) ([]forgeComment, error) {
-	u := fmt.Sprintf("%s/api/v1/repos/%s/%s/issues/%d/comments", strings.TrimRight(cfg.BaseURL, "/"), cfg.Owner, cfg.Repo, pr)
+	target, err := giteaTarget(ForgeConfig{Provider: ForgeGitea, BaseURL: cfg.BaseURL, Owner: cfg.Owner, Repo: cfg.Repo})
+	if err != nil {
+		return nil, err
+	}
+	u := fmt.Sprintf("%s/api/v1/repos/%s/%s/issues/%d/comments", target.BaseURL, target.Owner, target.Repo, pr)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err

@@ -21,7 +21,7 @@ import (
 // named upstream before origin, and a renamed repository's new name (#819). Every other call, so a sync, fails.
 const fakeGH = `#!/bin/sh
 for a in "$@"; do case "$a" in 'repos/{owner}/{repo}/'*) p=${a#'repos/{owner}/{repo}/'};; esac; done
-[ "$1" = api ] && [ -n "$p" ] || { echo 'gh: offline (HTTP 503)' >&2; exit 1; }
+[ "$ATEAM_FORGE" != gitea ] && [ "$1" = api ] && [ -n "$p" ] || { echo 'gh: offline (HTTP 503)' >&2; exit 1; }
 url=$(git remote get-url upstream 2>/dev/null || git remote get-url origin) || exit 1
 repo=${url#https://github.com/}; repo=${repo%.git}
 [ ! -f "$WORLD/$repo/renamed" ] || repo=$(cat "$WORLD/$repo/renamed")
@@ -65,6 +65,7 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		move     *change // applied before a sync that fails
 		cache    string  // "": o/a's card; "none", "broken" or "unreadable"
 		badScan  bool
+		forge    string                   // ATEAM_FORGE, set against what the origin or GITEA_URL would choose
 		answer   func(list string) string // what o/a's comments read answers; "" fails it
 		want     string
 	}{
@@ -89,12 +90,14 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		{name: "cache does not parse", cache: "broken", want: reads},
 		{name: "cache cannot be opened", cache: "unreadable", want: reads},
 		{name: "records on the second page", answer: func(list string) string { return comments("x", "y") + list }, want: reads},
+		{name: "ATEAM_FORGE github over GITEA_URL", forge: "github", want: reads},
 		{name: "read fails", answer: fixed(""), want: refused},
 		{name: "read fails, no cached card", cache: "none", answer: fixed(""), want: refused},
 		{name: "read answers null", answer: fixed("null"), want: refused},
 		{name: "read answers an object", answer: fixed(`{"message":"x"}`), want: refused},
 
 		{name: "gitea, same repository", gitea: true, want: reads},
+		{name: "gitea, ATEAM_FORGE over a github.com origin", gitea: true, forge: "gitea", want: reads},
 		{name: "gitea, origin moved, sync fails", gitea: true, move: &change{origin: "o/b"}, want: other},
 		{name: "gitea, origin moved, sync and scan fail", gitea: true, move: &change{origin: "o/b"}, badScan: true, want: other},
 		{name: "gitea, settings and origin differ", gitea: true, settings: "o/a", remotes: remotes{"origin": "o/b"}, want: other},
@@ -148,6 +151,10 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 					t.Setenv(k, "")
 				}
 				t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // a url.insteadOf there would rewrite the remotes the fake gh reads
+				t.Setenv("ATEAM_FORGE", tc.forge)
+				if tc.forge == "github" {
+					t.Setenv("GITEA_URL", "http://127.0.0.1:1") // nothing answers there
+				}
 				provider, host, key := "github", "https://github.com/", "github|https://api.github.com|o|a"
 				base, online := tc.base, true
 				if tc.gitea {
@@ -174,6 +181,9 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 						base = strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
 					}
 					provider, host, key = "gitea", "https://git.example.test/", "gitea|"+base+"|o|a"
+					if tc.forge == "gitea" {
+						host = "https://github.com/"
+					}
 				}
 				root := t.TempDir()
 				t.Chdir(root)

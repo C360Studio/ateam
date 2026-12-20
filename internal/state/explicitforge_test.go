@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/c360studio/ateam/internal/review"
 )
 
 // recordHosts answers every request with an empty list and records its method and host, so nothing leaves the test.
@@ -59,7 +62,7 @@ func gitOrigin(t *testing.T, root string, args ...string) {
 	}
 }
 
-// giteaSends are the five places internal/state sends a request to a Gitea.
+// giteaSends are the six places internal/state sends a request to a Gitea.
 var giteaSends = map[string]func(cfg ForgeConfig) error{
 	"board":      func(cfg ForgeConfig) error { _, err := SyncForgeBoard(context.Background(), ".", cfg); return err },
 	"milestones": func(cfg ForgeConfig) error { _, err := SyncForgeMilestones(context.Background(), ".", cfg); return err },
@@ -74,6 +77,10 @@ var giteaSends = map[string]func(cfg ForgeConfig) error{
 	"labels": func(cfg ForgeConfig) error {
 		_, err := BootstrapForgeLabels(context.Background(), ".", cfg)
 		return err
+	},
+	"review rounds": func(cfg ForgeConfig) error {
+		_, err := ReadReviewRounds(context.Background(), review.ForgeConfig{Provider: string(cfg.Provider), BaseURL: cfg.BaseURL, Owner: cfg.Owner, Repo: cfg.Repo, Token: "t"}, 7, review.Policy{})
+		return errors.Unwrap(err)
 	},
 }
 
