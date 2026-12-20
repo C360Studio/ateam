@@ -33,7 +33,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 ## Scope & Non-Goals
 
 - **Non-goals:** `ateam state board` and the MCP `board` action, which print the cached cards and stay; the `sveltekit` adoption fixture; scanner rules for adopters' Svelte, Vitest and Playwright files; archived changes and ADRs; any new command.
-- Lands after #814 (PR #816); no code is removed before it merges. #808 has merged.
+- #808 and #814, which this waited for, have merged.
 
 ## Definition of Done
 

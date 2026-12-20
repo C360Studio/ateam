@@ -2,18 +2,18 @@
 
 ## Context
 
-Opened in this run at `b98bd1f`. To find what the board alone reaches, the server was deleted in a scratch copy, which built, and `deadcode ./cmd/ateam` was compared before and after.
+Opened at `b98bd1f`; lines and counts read again at `071814b`, after #808 and #814 merged. To find what the board alone reaches, the server was deleted in a scratch copy, which built, and `deadcode ./cmd/ateam` was compared before and after.
 
 - `cmd/ateam/main.go:89` dispatches `serve` to `runServe` (`:882`); `cmd/ateam/serve.go` holds its helpers. `cmd/ateam` is the only importer of `internal/web`.
 - `internal/web/server.go:100-126` registers 16 API routes, two of them webhooks, and the static files. `ui/`, `internal/web` and the `serve` files are about 15,300 tracked lines in 67 files.
-- 51 functions become unreachable: all of `internal/state/forgefiles.go`; `sessions.go`; `ApproveEdits` (`approval.go:232`); `ScanWorktreeChanges` (`openspec.go:500`); `ListWorktrees` (`state.go:3175`); `prGateFiles` (`gates.go:93`); and the token counting in `internal/usage` (`tokens.go`, most of `transcripts.go`, part of `codex.go`). #808 starts using `claudeProjectsDir`, so that one stays.
-- `deadcode` does not report exported `State` methods. By search, only the board calls `UpsertCard` (`state.go:1877`), `MoveCard` (`:2767`), `UpsertForge` (`:2982`) and `RemoveForge` (`:3011`).
-- Cached facts with no reader but the board: `rulings` and `gate_approved_sha` (`state.go:616-617`, filled at `forge.go:247-248`), and `openspec_specs` (`state.go:692`, filled at `:2827` by parsing every spec on each refresh). Only the board's API could write `hold_reason` (`:605`) and a card's `spec`.
-- A sync keeps cards it did not read when they were made by hand (`state.go:2183`), and about 80 lines (`:1923-2004`) recognise sample cards an early release put on the board. No forge card needs either: a forge card always names its forge (`forge.go:886`).
-- `internal/usage/usage.go:19` keeps a reading for 60 seconds. `ateam usage` is one process per reading, so without the server the cache is never hit.
+- 50 functions become unreachable: all of `internal/state/forgefiles.go`; `sessions.go`; `ApproveEdits` (`approval.go:232`); `ScanWorktreeChanges` (`openspec.go:500`); `ListWorktrees` (`state.go:3256`); `prGateFiles` (`gates.go:93`); and the token counting in `internal/usage` (`tokens.go`, most of `transcripts.go`, part of `codex.go`). `claudeProjectsDir` stays: `ateam usage` calls it (`usage.go:124`).
+- `deadcode` does not report exported `State` methods. By search, only the board calls `UpsertCard` (`state.go:1890`), `MoveCard` (`:2835`), `UpsertForge` (`:3057`) and `RemoveForge` (`:3086`).
+- Cached facts with no reader but the board: `rulings` and `gate_approved_sha` (`state.go:617-618`, filled at `forge.go:247-248` and `:853`), and `openspec_specs` (`state.go:693`, filled at `:2895` by parsing every spec on each refresh). Only the board's API could write `hold_reason` (`:606`) and a card's `spec`.
+- A sync keeps cards it did not read when they were made by hand (`state.go:2228`), and about 80 lines (`:1936-2017`) recognise sample cards an early release put on the board. No forge card needs either: a forge card always names its forge (`forge.go:888`).
+- `internal/usage/usage.go:24` keeps a reading for 60 seconds. `ateam usage` is one process per reading, so without the server the cache is never hit.
 - `ui/` also serves two things that stay. `ui/scripts/testspec.test.js` tests `internal/testspec/vitest.mjs`, run by `test:spec` (`Taskfile.yml:78`) and pinned in `cmd/ateam/testspec_test.go:56`. `internal/testspec/check_test.go:238,268,328,478` and `diff_test.go:99` link to `ui/node_modules` for TypeScript.
 - `.github/workflows/ci.yml:52,73-86,114,120` and the same lines in `.gitea/workflows/ci.yml` install `ui`, run the board journeys, and install Chromium for the `Adoption` job through `ui`. `scripts/adoption-check.sh:184` installs Chromium itself, without Linux system libraries.
-- `internal/bootstrap/bootstrap.go:1326-1377` finds running servers for `doctor` (`main.go:796,831`).
+- `internal/bootstrap/bootstrap.go:1326-1374` finds running servers for `doctor` (`main.go:796,831`).
 
 ## Goals / Non-Goals
 
@@ -37,7 +37,7 @@ Hand-made cards are settled, not a choice (owner, 2026-12-20, quoted in `proposa
 
 **D7. `doctor`'s server check.** (a) *Recommended:* remove it and the `running_serve_pids` field. (b) Keep it for one release to catch an old server still running: it only ever warned about two or more, so it would not catch the one that matters.
 
-**D8. Spec deltas over a change in flight.** (a) *Recommended:* #808 has merged; *Usage command* is now written on `main`. *Dual-forge GitHub and Gitea state sync* is written on #814's delta at `8d0e99d`. After #814 lands the deltas are rebuilt from `main`, and the owner is asked to approve that digest. (b) Write on today's `main`: certain to change after #814 merges. The others are written on `main`. *Durable shared state* and *Approval digest* each lose a board scenario, which a MODIFIED block cannot do, so each is removed and added under a new name, as #565 and #347 did.
+**D8. Two Requirements replaced under a new name.** Every delta is written on `main` at `071814b`, with #808 and #814 merged. *Durable shared state* and *Approval digest* each lose a board scenario, which a MODIFIED block cannot do, so each is removed and added under a new name, as #565 and #347 did.
 
 **D9. Files left in existing checkouts.** (a) *Recommended:* drop the `ui/` and `internal/web/dist` lines from `.gitignore`; leftover build output then shows as untracked, and `task verify` fails on it until `ui/` and `internal/web/` are deleted. (b) Keep the lines: about 60 MB of packages and build output stays in every checkout unseen. Adopter seam: contributors to ateam only. The scanners' skip lists keep both paths, because adopters' repositories may have them.
 
