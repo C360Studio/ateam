@@ -235,6 +235,24 @@ Defines the behavioral contract for `ateam`: universal CLI lifecycle hooks acros
 - **WHEN** `ateam doctor` runs and reads and writes resolve to the same token (neither role variable set, only one set, or both set to one value)
 - **THEN** it warns `forge reads and writes share one token; set ATEAM_TOKEN_READ and ATEAM_TOKEN_WRITE to separate tokens scoped to each role`, prints no token value, and `--check` still passes on that warning alone
 
+#### Scenario: An explicit forge decides
+
+- **WHEN** `ATEAM_FORGE` is `github` or `gitea`, in any letter case, no forge list is committed or saved, and no command flag names the other forge
+- **THEN** no token is sent to the other forge, whatever origin's host is called and whether or not `GITEA_URL` is set, a forge remembered from an earlier sync included
+- **AND** with GitHub chosen and an origin whose host name contains `gitea`, no GitHub repository is inferred from origin: a command that needs one stops, and the merge check leaves the repository to `gh`
+- **AND** with `ATEAM_FORGE` unset, and outside Actions for the merge check, `GITEA_URL`, then a host name containing `gitea`, then one containing `github.com`, then any other host as Gitea decides
+
+#### Scenario: A forge list wins over the explicit forge
+
+- **WHEN** a forge list is committed or saved and `ATEAM_FORGE` names a forge that is not in it
+- **THEN** sync, pickup and handoff use the listed forge, while the merge check, which reads no list, follows `ATEAM_FORGE`
+
+#### Scenario: No Gitea token goes to github.com
+
+- **WHEN** Gitea is selected by `ATEAM_FORGE`, `GITEA_URL`, a command's flag, an Actions job or a forge list, and the host the HTTP transport would dial, after its internationalized-name conversion and without letter case, final dot or port, is github.com or a name under it
+- **THEN** no request is sent to that address or, in its place, to origin, and the command reports an error that names `GITEA_URL` and no host
+- **AND** an address whose host name cannot be converted is refused the same way, and an internationalized Gitea address is read as before
+
 ### Requirement: Non-destructive Go -overlay mutation checks and PBT discipline
 
 `ateam mutate` (`task mutate:check`) SHALL execute baseline, mutant (`go test -overlay`), after-run, and coverage-reach checks without modifying any file in the repository tree, classifying outcomes strictly as `detection` (exit 0), `survivor` (exit 1), `invalid` (exit 1), or `inconclusive` (exit 1), and refusing invalid inputs (`_test.go`, in-repo mutant, identical mutant, missing `-expect`/`-expect-text`, or `-seed 0`) with exit code 2.
@@ -2171,8 +2189,8 @@ The shipped `coordinate` skill SHALL, before starting any developer, judge or re
 
 #### Scenario: Only a window the run would spend counts
 
-- **WHEN** Antigravity reports its `Claude and GPT models` weekly window spent and its `Gemini Models` windows with room
-- **THEN** the shipped skill holds an Antigravity run on a Claude or GPT model and does not hold one on a Gemini model
+- **WHEN** Antigravity's report, which covers Gemini models only, gives a spent window
+- **THEN** the shipped skill holds a Gemini run through Antigravity and does not hold a run on another model through it, which has no reading
 - **AND** for a Claude Code or Codex run every window of that service counts
 
 #### Scenario: The reviewer checked is the one the request would use
@@ -2244,19 +2262,20 @@ CI on both forges SHALL run the committed adoption fixtures under `testdata/adop
 
 ### Requirement: Subscription usage readings
 
-The usage report, which `ateam usage` reads, SHALL list the hosts `claude`, `codex` and `antigravity`, in that order, each either `ok` with its windows exactly as the host reported them and the time of the reading, or `unknown` with a reason and no figure. A missing, unreadable or unparseable source, or a figure outside its range, SHALL yield `unknown`, never `0`.
+The usage report, which `ateam usage` reads, SHALL list the hosts `claude`, `codex` and `antigravity`, in that order, each either `ok` with its windows exactly as the host reported them (for `antigravity`, those of its group `Gemini Models` only) and the time of the reading, or `unknown` with a reason and no figure. A missing, unreadable or unparseable source, or a figure outside its range, SHALL yield `unknown`, never `0`.
 
 #### Scenario: Antigravity reading
 
-- **WHEN** `agy usage --json` exits 0 with groups of buckets, none carrying `disabled` true, each carrying `window`, `remaining_fraction` between 0 and 1 and `reset_time`
-- **THEN** `antigravity` is `ok`, labelled `documented`, with one window per bucket carrying its group, window, remaining fraction and reset time, and `read_at` the time the command returned
-- **AND** a `reset_time` at the Unix epoch is omitted
+- **WHEN** `agy usage --json` exits 0 with a group named `Gemini Models` whose buckets, none carrying `disabled` true, each carry `window`, `remaining_fraction` between 0 and 1 and either a valid `reset_time` or none
+- **THEN** `antigravity` is `ok`, labelled `documented`, with one window per bucket of that group carrying its group, window, remaining fraction and reset time, and `read_at` the time the command returned
+- **AND** a bucket without a `reset_time`, or with one at the Unix epoch, keeps its fraction and has no reset time
+- **AND** no window comes from any other group, and nothing in another group's buckets changes the reading
 
 #### Scenario: Antigravity disabled limit
 
-- **WHEN** a bucket in `agy usage --json` output carries `disabled` true, a `window`, a `remaining_fraction` between 0 and 1 and either no `reset_time` or a valid one, and every other bucket is valid
-- **THEN** `antigravity` is `ok`, that bucket's window carries its group, window and `disabled` true with no figure and no reset time, and every other bucket is read as in *Antigravity reading*, a Unix epoch `reset_time` omitted included
-- **AND** any other parse failure makes `antigravity` `unknown` with its reason: a disabled bucket whose `remaining_fraction` is missing or outside 0–1 or whose supplied `reset_time` is malformed, or a bucket without `disabled` true that has no `reset_time`
+- **WHEN** a bucket of the group `Gemini Models` in `agy usage --json` output carries `disabled` true, a `window`, a `remaining_fraction` between 0 and 1 and either no `reset_time` or a valid one, and every other bucket of that group is valid
+- **THEN** `antigravity` is `ok`, that bucket's window carries its group, window and `disabled` true with no figure and no reset time, and every other bucket of that group is read as in *Antigravity reading*
+- **AND** a bucket of that group, disabled or not, whose `remaining_fraction` is missing or outside 0–1 or whose supplied `reset_time` is malformed makes `antigravity` `unknown` with its reason
 
 #### Scenario: Codex reading from the latest usage event
 
@@ -2276,6 +2295,7 @@ The usage report, which `ateam usage` reads, SHALL list the hosts `claude`, `cod
 
 - **WHEN** `agy` is absent, fails, exceeds 10 seconds or prints output that does not parse, or a Codex log that could hold the latest event cannot be read or has an unreadable usage timestamp, or no Codex usage event exists, or an Antigravity fraction is outside 0–1 or a Codex percent is negative, missing or not a number
 - **THEN** that host is `unknown` with a reason and carries no window, figure or `read_at`
+- **AND** `antigravity` is `unknown` in the same way when the output has no `Gemini Models` group, or that group has no bucket
 - **AND** `claude` is `unknown` when no unexpired status line reading is logged
 
 #### Scenario: Claude Code reading from the status line log
