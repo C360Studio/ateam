@@ -27,4 +27,4 @@ Gate files this change will edit: none on the list in `scripts/gate-files.sh`.
 
 ## 4. Close
 
-- [ ] 4.1 After the approving review record, archive this change in a document-only commit.
+- [x] 4.1 After the approving review record, archive this change in a document-only commit. Done: round-2 `Verdict: APPROVE` at ff04c97 (comment 7890146430).
