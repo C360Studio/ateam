@@ -1,5 +1,5 @@
 # Proposal: request-gitea-token-821
-Approved-by:
+Approved-by: cglusky (2026-12-20) sha256:39c825b98727
 
 ## Track
 
