@@ -142,7 +142,7 @@ type launchSpec struct {
 }
 
 // requestForgeConfig is the one repository a review request concerns: the forge list's when one is committed or saved,
-// else the one the merge check detects. reviewRequest calls it once and hands the result to both forge reads, so a
+// else the one the merge check detects. chooseAndReadPull calls it once per request, for both forge reads, so a
 // choice changed meanwhile cannot pair one repository's head with another's review rounds. On Gitea it carries the
 // merge check's read token, because a private repository answers 404 without one (#821); gh has its own login.
 func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, error) {
@@ -164,6 +164,16 @@ func requestForgeConfig(ctx context.Context, root string) (review.ForgeConfig, e
 
 // readPullBody reads a pull request's description and head from cfg; tests substitute it.
 var readPullBody = review.ReadPullBody
+
+// chooseAndReadPull chooses the request's repository and reads the pull request there. Everything after it uses the
+// returned forge and chooses none.
+func chooseAndReadPull(ctx context.Context, root string, pr int) (forge review.ForgeConfig, body, head string, err error) {
+	if forge, err = requestForgeConfig(ctx, root); err != nil {
+		return forge, "", "", err
+	}
+	body, head, err = readPullBody(ctx, forge, pr)
+	return forge, body, head, err
+}
 
 // readRounds reads the pull request's review rounds from cfg; tests substitute it.
 var readRounds = state.ReadReviewRounds
@@ -209,11 +219,7 @@ func reviewRequest(ctx context.Context, root string, args []string, getenv func(
 		}
 	}
 	// The head always comes from the PR: the local checkout may sit on another commit (#313).
-	var body, head string
-	forge, err := requestForgeConfig(ctx, root)
-	if err == nil {
-		body, head, err = readPullBody(ctx, forge, pr)
-	}
+	forge, body, head, err := chooseAndReadPull(ctx, root, pr)
 	if err != nil && len(implementers) > 0 {
 		fmt.Fprintf(os.Stderr, "ateam review: request could not read PR #%d's head (%v)\n", pr, err)
 		return 2
