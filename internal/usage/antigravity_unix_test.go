@@ -30,12 +30,12 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disabled, err := filepath.Abs("testdata/agy-usage-disabled.json")
+	noReset, err := filepath.Abs("testdata/agy-usage-no-reset.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	withWeekly := func(bucket string) string {
-		return `{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-20T11:08:50Z"},` + bucket + `]}]}}}`
+		return `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-20T11:08:50Z"},` + bucket + `]}]}}}`
 	}
 	readAt := time.Date(2026, 12, 8, 22, 18, 0, 0, time.UTC)
 	cases := []struct {
@@ -43,7 +43,7 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 		timeout              time.Duration
 	}{
 		{"recorded output", `[ "$1 $2" = "usage --json" ] || exit 9; exec /bin/cat '` + fixture + `'`, "", 5 * time.Second},
-		{"recorded output, one limit disabled", "exec /bin/cat '" + disabled + "'", "", 5 * time.Second},
+		{"recorded output, limits without a reset time", "exec /bin/cat '" + noReset + "'", "", 5 * time.Second},
 		{"not installed", "", "agy usage failed", 5 * time.Second},
 		{"non-zero exit", "echo '{}'; exit 3", "agy usage failed", 5 * time.Second},
 		{"not JSON", "echo 'please log in'", "unparseable agy usage output", 5 * time.Second},
@@ -67,8 +67,8 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 				t.Fatalf("host labels = %+v", h)
 			}
 			if tc.reason == "" {
-				if h.Status != StatusOK || h.ReadAt == nil || !h.ReadAt.Equal(readAt) || len(h.Windows) != 4 {
-					t.Fatalf("want ok with 4 windows read at %v, got %+v", readAt, h)
+				if h.Status != StatusOK || h.ReadAt == nil || !h.ReadAt.Equal(readAt) || len(h.Windows) != 2 {
+					t.Fatalf("want ok with 2 windows read at %v, got %+v", readAt, h)
 				}
 				return
 			}
@@ -108,7 +108,7 @@ func TestReportEncodesWhenOneSourceTimeCannotBe(t *testing.T) {
 	if c := byHost["codex"]; c.Status != StatusUnknown || !strings.Contains(c.Reason, "resets_at cannot be reported") || c.Windows != nil || c.ReadAt != nil {
 		t.Fatalf("codex = %+v, want unknown with no figure", c)
 	}
-	if a := byHost["antigravity"]; a.Status != StatusOK || len(a.Windows) != 4 {
-		t.Fatalf("antigravity = %+v, want ok with 4 windows", a)
+	if a := byHost["antigravity"]; a.Status != StatusOK || len(a.Windows) != 2 {
+		t.Fatalf("antigravity = %+v, want ok with 2 windows", a)
 	}
 }

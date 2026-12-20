@@ -5,105 +5,91 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
+// Expected values copied by hand from each recording. Every recording also holds another group, whose limits carry an
+// epoch reset, a disabled mark or no reset at all; none of it may show.
+//
 // spec: harness / Subscription usage readings
 func TestParseAntigravityRecordedOutput(t *testing.T) {
-	out, err := os.ReadFile("testdata/agy-usage.json")
-	if err != nil {
-		t.Fatal(err)
+	for file, want := range map[string]string{
+		// agy 1.5.25, recorded 2026-12-08.
+		"agy-usage.json": `[{"group":"Gemini Models","window":"weekly","remaining_fraction":0.8411336541175842,"resets_at":"2026-12-13T11:08:50Z"},` +
+			`{"group":"Gemini Models","window":"5h","remaining_fraction":0.8904542326927185,"resets_at":"2026-12-08T22:36:29Z"}]`,
+		// agy 1.6.1, recorded 2026-12-19.
+		"agy-usage-disabled.json": `[{"group":"Gemini Models","window":"weekly","remaining_fraction":0.41184136271476746,"resets_at":"2026-12-20T11:08:50Z"},` +
+			`{"group":"Gemini Models","window":"5h","remaining_fraction":0.9799966812133789,"resets_at":"2026-12-19T19:49:29Z"}]`,
+		// agy 1.6.1, the groups as quoted in #825, 2026-12-20.
+		"agy-usage-no-reset.json": `[{"group":"Gemini Models","window":"weekly","remaining_fraction":1,"resets_at":"2026-12-27T11:08:50Z"},` +
+			`{"group":"Gemini Models","window":"5h","remaining_fraction":1,"resets_at":"2026-12-20T18:47:15Z"}]`,
+	} {
+		t.Run(file, func(t *testing.T) {
+			out, err := os.ReadFile("testdata/" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkWindows(t, string(out), want)
+		})
 	}
-	windows, err := parseAntigravity(out)
+}
+
+func checkWindows(t *testing.T, in, want string) {
+	t.Helper()
+	windows, err := parseAntigravity([]byte(in))
 	if err != nil {
 		t.Fatalf("parseAntigravity: %v", err)
 	}
-	// Expected values copied by hand from testdata/agy-usage.json (agy 1.5.25, recorded 2026-12-08).
-	want := []struct {
-		group, window string
-		fraction      float64
-		reset         string // "" means omitted
-	}{
-		{"Gemini Models", "weekly", 0.8411336541175842, "2026-12-13T11:08:50Z"},
-		{"Gemini Models", "5h", 0.8904542326927185, "2026-12-08T22:36:29Z"},
-		{"Claude and GPT models", "weekly", 1, ""},
-		{"Claude and GPT models", "5h", 1, ""},
+	got, err := json.Marshal(windows)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(windows) != len(want) {
-		t.Fatalf("got %d windows, want %d: %+v", len(windows), len(want), windows)
-	}
-	for i, w := range want {
-		got := windows[i]
-		if got.Group != w.group || got.Window != w.window || got.RemainingFraction == nil || *got.RemainingFraction != w.fraction {
-			t.Errorf("window %d = %+v, want %+v", i, got, w)
-		}
-		if got.UsedPercent != nil || got.WindowMinutes != nil {
-			t.Errorf("window %d carries Codex fields: %+v", i, got)
-		}
-		switch {
-		case w.reset == "" && got.ResetsAt != nil:
-			t.Errorf("window %d: epoch reset_time shown as %v, want omitted", i, got.ResetsAt)
-		case w.reset != "" && (got.ResetsAt == nil || got.ResetsAt.Format(time.RFC3339) != w.reset):
-			t.Errorf("window %d resets_at = %v, want %s", i, got.ResetsAt, w.reset)
-		}
+	if string(got) != want {
+		t.Fatalf("windows =\n%s\nwant\n%s", got, want)
 	}
 }
 
 // spec: harness / Subscription usage readings
-func TestParseAntigravityDisabledBucket(t *testing.T) {
-	out, err := os.ReadFile("testdata/agy-usage-disabled.json")
-	if err != nil {
-		t.Fatal(err)
+func TestParseAntigravityGeminiBuckets(t *testing.T) {
+	const weekly = `{"window":"weekly","remaining_fraction":0,"reset_time":"2026-12-27T11:08:50Z"}`
+	const weeklyWant = `{"group":"Gemini Models","window":"weekly","remaining_fraction":0,"resets_at":"2026-12-27T11:08:50Z"}`
+	doc := func(second, others string) string {
+		return `{"command":{"data":{"groups":[` + others + `{"name":"Gemini Models","buckets":[` + weekly + `,` + second + `]}]}}}`
 	}
-	// Expected values copied by hand from testdata/agy-usage-disabled.json (agy 1.6.1, recorded 2026-12-19). The
-	// used-up weekly limit is a real 0; the disabled five-hour limit, sent with remaining_fraction 1, has no figure.
-	recorded := `[` +
-		`{"group":"Gemini Models","window":"weekly","remaining_fraction":0.41184136271476746,"resets_at":"2026-12-20T11:08:50Z"},` +
-		`{"group":"Gemini Models","window":"5h","remaining_fraction":0.9799966812133789,"resets_at":"2026-12-19T19:49:29Z"},` +
-		`{"group":"Claude and GPT models","window":"weekly","remaining_fraction":0,"resets_at":"2026-12-19T22:28:20Z"},` +
-		`{"group":"Claude and GPT models","window":"5h","disabled":true}]`
-	cases := []struct{ name, in, want string }{
-		{"recorded output", string(out), recorded},
-		{"valid reset_time supplied",
-			`{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"5h","disabled":true,"remaining_fraction":0.5,"reset_time":"2026-12-19T22:28:20Z"}]}]}}}`,
-			`[{"group":"G","window":"5h","disabled":true}]`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			windows, err := parseAntigravity([]byte(tc.in))
-			if err != nil {
-				t.Fatalf("parseAntigravity: %v", err)
-			}
-			got, err := json.Marshal(windows)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(got) != tc.want {
-				t.Fatalf("windows =\n%s\nwant\n%s", got, tc.want)
-			}
-		})
+	const plain = `{"window":"5h","remaining_fraction":0.5}`
+	const plainWant = `[` + weeklyWant + `,{"group":"Gemini Models","window":"5h","remaining_fraction":0.5}]`
+	const disabledWant = `[` + weeklyWant + `,{"group":"Gemini Models","window":"5h","disabled":true}]`
+	for _, tc := range []struct{ name, in, want string }{
+		{"no reset_time", doc(plain, ""), plainWant},
+		{"disabled, no reset_time", doc(`{"window":"5h","disabled":true,"remaining_fraction":1}`, ""), disabledWant},
+		{"disabled, reset_time", doc(`{"window":"5h","disabled":true,"remaining_fraction":0.5,"reset_time":"2026-12-19T22:28:20Z"}`, ""), disabledWant},
+		{"malformed bucket in another group", doc(plain, `{"name":"Other","buckets":[{"window":5,"remaining_fraction":"x","reset_time":null}]},`), plainWant},
+		{"another group's buckets no list", doc(plain, `{"name":"Other","buckets":"none"},`), plainWant},
+		{"another group without buckets", doc(plain, `{"name":"Other"},`), plainWant},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkWindows(t, tc.in, tc.want) })
 	}
 }
 
 // spec: harness / Subscription usage readings
 func TestParseAntigravityRejectsMalformed(t *testing.T) {
 	bucket := func(fields string) string {
-		return `{"command":{"data":{"groups":[{"name":"G","buckets":[` + fields + `]}]}}}`
+		return `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[` + fields + `]}]}}}`
 	}
 	cases := map[string]string{
 		"not JSON":                     `agy: not logged in`,
 		"no command":                   `{"status":"SUCCESS"}`,
 		"no data":                      `{"command":{"name":"usage"}}`,
 		"no groups":                    `{"command":{"data":{"groups":[]}}}`,
-		"missing buckets":              `{"command":{"data":{"groups":[{"name":"A","buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]},{"name":"G"}]}}}`,
-		"empty buckets":                `{"command":{"data":{"groups":[{"name":"G","buckets":[]}]}}}`,
+		"missing buckets":              `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]},{"name":"Gemini Models"}]}}}`,
+		"empty buckets":                `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[]}]}}}`,
+		"only another group":           `{"command":{"data":{"groups":[{"name":"Other","buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]}]}}}`,
+		"null buckets":                 `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":null}]}}}`,
 		"group without name":           `{"command":{"data":{"groups":[{"buckets":[{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}]}]}}}`,
 		"fraction above 1":             bucket(`{"window":"5h","remaining_fraction":1.2,"reset_time":"2026-12-08T22:36:29Z"}`),
 		"fraction below 0":             bucket(`{"window":"5h","remaining_fraction":-0.1,"reset_time":"2026-12-08T22:36:29Z"}`),
 		"fraction missing":             bucket(`{"window":"5h","reset_time":"2026-12-08T22:36:29Z"}`),
 		"fraction as string":           bucket(`{"window":"5h","remaining_fraction":"0.5","reset_time":"2026-12-08T22:36:29Z"}`),
 		"window missing":               bucket(`{"remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29Z"}`),
-		"reset_time missing":           bucket(`{"window":"5h","remaining_fraction":0.5}`),
 		"reset_time not RFC":           bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"in 18 minutes"}`),
 		"reset_time +24:00":            bucket(`{"window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-08T22:36:29+24:00"}`),
 		"disabled, fraction above 1":   bucket(`{"window":"5h","disabled":true,"remaining_fraction":1.2}`),
@@ -111,7 +97,6 @@ func TestParseAntigravityRejectsMalformed(t *testing.T) {
 		"disabled, reset_time not RFC": bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":"in 18 minutes"}`),
 		"disabled, reset_time +24:00":  bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":"2026-12-08T22:36:29+24:00"}`),
 		"disabled, window missing":     bucket(`{"disabled":true,"remaining_fraction":1}`),
-		"disabled false, no reset":     bucket(`{"window":"5h","disabled":false,"remaining_fraction":1}`),
 		"disabled as string":           bucket(`{"window":"5h","disabled":"true","remaining_fraction":1,"reset_time":"2026-12-19T22:28:20Z"}`),
 		"disabled null":                bucket(`{"window":"5h","disabled":null,"remaining_fraction":1,"reset_time":"2026-12-19T22:28:20Z"}`),
 		"disabled, reset_time null":    bucket(`{"window":"5h","disabled":true,"remaining_fraction":1,"reset_time":null}`),
@@ -145,8 +130,8 @@ func TestParseAntigravityRejectsMalformed(t *testing.T) {
 }
 
 // Every form of the two optional fields, alone, repeated and repeated in another letter case. The expected result is
-// the rule in the spec, not the parser: each field appears at most once, disabled is a boolean, a supplied reset_time
-// is a valid time, and only a disabled bucket may omit it.
+// the rule in the spec, not the parser: each field appears at most once, disabled is a boolean, and a supplied
+// reset_time is a valid time.
 //
 // spec: harness / Subscription usage readings
 func TestParseAntigravityOptionalFieldForms(t *testing.T) {
@@ -155,17 +140,17 @@ func TestParseAntigravityOptionalFieldForms(t *testing.T) {
 		`""`: false, `"soon"`: false, `"2026-12-19T22:28:20+24:00"`: false, `{}`: false, `[]`: false}
 	type form struct {
 		json             string // the field's members, each with a leading comma
-		supplied, valid  bool
+		valid            bool
 		disabled, resets bool
 	}
 	forms := func(key string, values map[string]bool) []form {
 		out := []form{{valid: true}}
 		for v, ok := range values {
 			one := `,"` + key + `":` + v
-			out = append(out, form{json: one, supplied: true, valid: ok, disabled: v == `true`, resets: v == `"2026-12-19T22:28:20Z"`})
+			out = append(out, form{json: one, valid: ok, disabled: v == `true`, resets: v == `"2026-12-19T22:28:20Z"`})
 			for second := range values {
 				for _, k := range []string{key, strings.ToUpper(key)} {
-					out = append(out, form{json: one + `,"` + k + `":` + second, supplied: true})
+					out = append(out, form{json: one + `,"` + k + `":` + second})
 				}
 			}
 		}
@@ -174,8 +159,8 @@ func TestParseAntigravityOptionalFieldForms(t *testing.T) {
 	accepted, rejected := 0, 0
 	for _, d := range forms("disabled", disabledForms) {
 		for _, r := range forms("reset_time", resetForms) {
-			in := `{"command":{"data":{"groups":[{"name":"G","buckets":[{"window":"5h","remaining_fraction":1` + d.json + r.json + `}]}]}}}`
-			want := d.valid && r.valid && (r.supplied || d.disabled)
+			in := `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":1` + d.json + r.json + `}]}]}}}`
+			want := d.valid && r.valid
 			windows, err := parseAntigravity([]byte(in))
 			if (err == nil) != want {
 				t.Fatalf("%s: windows %+v, err %v; want accepted %v", in, windows, err, want)
@@ -191,34 +176,31 @@ func TestParseAntigravityOptionalFieldForms(t *testing.T) {
 			}
 		}
 	}
-	// disabled true with each of 3 reset forms (omitted, valid, epoch); omitted and false with each of 2.
-	if accepted != 7 || rejected == 0 {
-		t.Fatalf("accepted %d forms, want 7; rejected %d", accepted, rejected)
+	// disabled true, false and omitted, with each of 3 reset forms (omitted, valid, epoch).
+	if accepted != 9 || rejected == 0 {
+		t.Fatalf("accepted %d forms, want 9; rejected %d", accepted, rejected)
 	}
 }
 
-// A repeated key above the bucket must not carry one bucket's disabled flag over to another.
+// A repeated key above the bucket must not carry one bucket's fields, or one group's buckets, over to another.
 //
 // spec: harness / Subscription usage readings
 func TestParseAntigravityRepeatedContainersKeepBucketsApart(t *testing.T) {
-	buckets := func(key, fields string) string {
-		return `"` + key + `":[{"window":"5h","remaining_fraction":1` + fields + `}]`
-	}
-	group := func(key, fields string) string {
-		return `"` + key + `":[{"name":"G",` + buckets("buckets", fields) + `}]`
-	}
-	const disabled = `,"disabled":true`
+	const first = `"buckets":[{"window":"weekly","remaining_fraction":0,"disabled":true,"reset_time":"2026-12-19T22:28:20Z"}]`
+	const last = `"buckets":[{"window":"5h","remaining_fraction":1}]`
+	const gemini = `"name":"Gemini Models",`
+	const want = `[{"group":"Gemini Models","window":"5h","remaining_fraction":1}]`
 	for name, in := range map[string]string{
-		"buckets": `{"command":{"data":{"groups":[{"name":"G",` + buckets("buckets", disabled) + `,` + buckets("buckets", "") + `}]}}}`,
-		"BUCKETS": `{"command":{"data":{"groups":[{"name":"G",` + buckets("buckets", disabled) + `,` + buckets("BUCKETS", "") + `}]}}}`,
-		"groups":  `{"command":{"data":{` + group("groups", disabled) + `,` + group("groups", "") + `}}}`,
-		"data":    `{"command":{"data":{` + group("groups", disabled) + `},"data":{` + group("groups", "") + `}}}`,
-		"command": `{"command":{"data":{` + group("groups", disabled) + `}},"command":{"data":{` + group("groups", "") + `}}}`,
+		"buckets": `{"command":{"data":{"groups":[{` + gemini + first + `,` + last + `}]}}}`,
+		"BUCKETS": `{"command":{"data":{"groups":[{` + gemini + first + `,` + strings.Replace(last, "buckets", "BUCKETS", 1) + `}]}}}`,
+		"groups":  `{"command":{"data":{"groups":[{` + gemini + first + `}],"groups":[{` + gemini + last + `}]}}}`,
+		"data":    `{"command":{"data":{"groups":[{` + gemini + first + `}]},"data":{"groups":[{` + gemini + last + `}]}}}`,
+		"command": `{"command":{"data":{"groups":[{` + gemini + first + `}]}},"command":{"data":{"groups":[{` + gemini + last + `}]}}}`,
 	} {
-		t.Run(name, func(t *testing.T) {
-			if w, err := parseAntigravity([]byte(in)); err == nil {
-				t.Fatalf("parseAntigravity accepted an active bucket with no reset_time: %+v", w)
-			}
-		})
+		t.Run(name, func(t *testing.T) { checkWindows(t, in, want) })
+	}
+	in := `{"command":{"data":{"groups":[{"name":"Other",` + last + `}],"groups":[{"name":"Gemini Models"}]}}}`
+	if w, err := parseAntigravity([]byte(in)); err == nil {
+		t.Fatalf("another group's buckets read as Gemini's: %+v", w)
 	}
 }
