@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -67,6 +68,7 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		badScan  bool
 		forge    string                   // ATEAM_FORGE, set against what the origin or GITEA_URL would choose
 		answer   func(list string) string // what o/a's comments read answers; "" fails it
+		total    string                   // the total Gitea names; "" is the true one
 		want     string
 	}{
 		{name: "same repository", want: reads},
@@ -95,6 +97,9 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		{name: "read fails, no cached card", cache: "none", answer: fixed(""), want: refused},
 		{name: "read answers null", answer: fixed("null"), want: refused},
 		{name: "read answers an object", answer: fixed(`{"message":"x"}`), want: refused},
+		{name: "read answers a null entry", answer: fixed("[null]"), want: refused},
+		{name: "read answers an entry with no body", answer: fixed("[{}]"), want: refused},
+		{name: "second page holds a null entry", answer: func(list string) string { return list + "[null]" }, want: refused},
 
 		{name: "gitea, same repository", gitea: true, want: reads},
 		{name: "gitea, ATEAM_FORGE over a github.com origin", gitea: true, forge: "gitea", want: reads},
@@ -107,7 +112,10 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 		{name: "gitea, server moved, no records there", gitea: true, settings: "o/a", base: "https://old.example.test", answer: fixed("[]"), want: other},
 		{name: "gitea, read fails", gitea: true, answer: fixed(""), want: refused},
 		{name: "gitea, read answers null", gitea: true, answer: fixed("null"), want: refused},
-		{name: "gitea, short answer", gitea: true, answer: func(list string) string { return list + " " }, want: refused},
+		{name: "gitea, short answer", gitea: true, total: "9", want: refused},
+		{name: "gitea, null entry", gitea: true, answer: fixed("[null]"), total: "1", want: refused},
+		{name: "gitea, text after the list", gitea: true, answer: fixed("[]oops"), total: "0", want: refused},
+		{name: "gitea, total is no number", gitea: true, answer: fixed("[]"), total: "3x", want: refused},
 	} {
 		// Three rejections, then one rejection with the session that wrote it.
 		for _, rejections := range []int{3, 1} {
@@ -165,11 +173,7 @@ func TestReviewRequestReadsRoundsFromThePullRequest(t *testing.T) {
 							http.Error(w, "down", http.StatusInternalServerError)
 							return
 						}
-						if n := strings.Count(string(data), `"html_url"`); strings.HasSuffix(string(data), " ") {
-							w.Header().Set("X-Total-Count", strconv.Itoa(n+1))
-						} else {
-							w.Header().Set("X-Total-Count", strconv.Itoa(n))
-						}
+						w.Header().Set("X-Total-Count", cmp.Or(tc.total, strconv.Itoa(strings.Count(string(data), `"html_url"`))))
 						_, _ = w.Write(data)
 					}))
 					defer srv.Close()

@@ -67,24 +67,41 @@ func ghPRComments(ctx context.Context, _ review.ForgeConfig, pr int) ([]forgeCom
 		}
 		return nil, err
 	}
-	// gh prints the pages as one list or as lists one after the other.
+	return parseComments(out, true) // gh prints the pages as one list or as lists one after the other
+}
+
+// parseComments returns the comments a forge's answer holds: one JSON list, or with pages any number of them. Anything
+// else in the answer is an error, an entry with no body included: read as a comment that says nothing, it could hide a
+// REQUEST CHANGES record.
+func parseComments(answer []byte, pages bool) ([]forgeComment, error) {
+	malformed := errors.New("the forge answered something other than a list of comments")
 	var all []forgeComment
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for pages := 0; ; pages++ {
-		var page []forgeComment
-		err := dec.Decode(&page)
-		if errors.Is(err, io.EOF) && pages > 0 {
+	dec := json.NewDecoder(bytes.NewReader(answer))
+	for lists := 0; ; lists++ {
+		var list []*struct {
+			forgeComment
+			Body *string `json:"body"`
+		}
+		err := dec.Decode(&list)
+		if errors.Is(err, io.EOF) && lists > 0 {
 			return all, nil
 		}
-		if err != nil || page == nil {
-			return nil, errors.New("gh answered something other than a list of comments")
+		if err != nil || list == nil || (lists > 0 && !pages) {
+			return nil, malformed
 		}
-		all = append(all, page...)
+		for _, entry := range list {
+			if entry == nil || entry.Body == nil {
+				return nil, malformed
+			}
+			c := entry.forgeComment
+			c.Body = *entry.Body
+			all = append(all, c)
+		}
 	}
 }
 
 // giteaPRComments reads the one response Gitea answers with (it ignores page and limit there) and refuses one
-// whose X-Total-Count names another number of comments than it holds.
+// whose X-Total-Count, when it has one, is anything but the number of comments it holds.
 func giteaPRComments(ctx context.Context, cfg review.ForgeConfig, pr int) ([]forgeComment, error) {
 	target, err := giteaTarget(ForgeConfig{Provider: ForgeGitea, BaseURL: cfg.BaseURL, Owner: cfg.Owner, Repo: cfg.Repo})
 	if err != nil {
@@ -107,12 +124,18 @@ func giteaPRComments(ctx context.Context, cfg review.ForgeConfig, pr int) ([]for
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("gitea answered HTTP %d", resp.StatusCode)
 	}
-	var comments []forgeComment
-	if err := json.NewDecoder(resp.Body).Decode(&comments); err != nil || comments == nil {
-		return nil, errors.New("gitea answered something other than a list of comments")
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
 	}
-	if n, err := strconv.Atoi(resp.Header.Get("X-Total-Count")); err == nil && n != len(comments) {
-		return nil, fmt.Errorf("gitea sent %d of %d comments", len(comments), n)
+	comments, err := parseComments(answer, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, total := range resp.Header.Values("X-Total-Count") {
+		if n, err := strconv.Atoi(total); err != nil || n != len(comments) {
+			return nil, fmt.Errorf("gitea sent %d comments and the total %q", len(comments), total)
+		}
 	}
 	return comments, nil
 }
