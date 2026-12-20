@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 The owner, not a judge, approves `proposal.md` and `design.md`: the change edits the gate path `internal/review/`. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 The owner, not a judge, approves `proposal.md` and `design.md`: the change edits the gate path `internal/review/`. Approved 2026-12-20 at `sha256:b27cb5b79280`.
 
 ## 2. Implementation
 
