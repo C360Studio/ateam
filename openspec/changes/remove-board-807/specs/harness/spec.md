@@ -65,8 +65,8 @@
 #### Scenario: Reconciled bounded forge queries
 
 - **WHEN** a configured forge is synchronized or pickup/board queries request its state
-- **THEN** Synchronization SHALL reconcile the synced provider's cards into the board, dropping legacy demo cards and stale remote cards for that provider
-- **AND** it SHALL preserve local cards an earlier release saved, cards from the other forge, hold reasons on matching card IDs, and decision summaries only as the scenario *A decision removed from an issue leaves the cache* allows
+- **THEN** Synchronization SHALL reconcile the synced provider's cards into the board, dropping stale remote cards for that provider
+- **AND** it SHALL preserve cards from the other forge, and decision summaries only as the scenario *A decision removed from an issue leaves the cache* allows
 - **AND** it SHALL record `board_synced_at`, reject partial issue/PR failures, and permit a comment-free fallback when optional comment expansion fails
 - **AND** explicit `pickup` and `board` queries SHALL attempt a bounded remote forge sync when configured (falling back to cache on failure) and surface sync timestamp and fallback status in both `pickup` and `board` responses.
 
@@ -77,7 +77,7 @@
 - **AND** a worktree with no PR card on the board or in a newer linked-worktree cache (and not `main`/`master`/`detached` or an ancestor of `main` with `ahead == 0`) is labeled `PR unknown (cache predates branch)` when the supplying forge cache timestamp is non-zero and predates the worktree's `HEAD` commit timestamp (`head_committed_at`), and otherwise `no PR` rather than `unmerged`
 - **AND** when the supplying forge cache timestamp (`SyncedAtFor` for the matched card's provider, or the active forge for `no PR` / `PR unknown (cache predates branch)`) is at least `10m` old, PR/forge-derived worktree labels append `(cache <age>)` (e.g. `open PR #64 (cache 4h)`, `no PR (cache 4h)`, `PR unknown (cache predates branch) (cache 4h)`, `merged via #57 (cache 4h)`)
 - **AND** `Worktrees:` then prints `labels from forge cache synced <age> ago; run ateam state pickup`, and live git-derived fields (`head`, `dirty`, `ahead`, and `default branch` / `detached` / `merged (ancestor of main)` / `no commits yet`) carry no cache caveat
-- **AND** a detached checkout is labeled `detached` on every surface, including after a live head read that names it `HEAD`, and a branch with no PR card whose head equals the `main` head is labeled `no commits yet` rather than `merged (ancestor of main)`
+- **AND** a detached checkout is labeled `detached` on every surface, including after a live head read that names it `HEAD`, and a branch with no PR card whose head equals the `main` head is labeled `no commits yet` rather than `merged (ancestor of main)`, or `no PR` when no worktree has the default branch checked out
 
 #### Scenario: Open work is never capped
 
@@ -109,9 +109,9 @@
 #### Scenario: Cards of a repository no longer configured are forgotten
 
 - **WHEN** the repository a provider's cache was read from is no longer the one configured for that provider, because the committed settings or the git origin changed or the provider was removed, and `ateam` next refreshes its state or records a forge read
-- **THEN** that provider's cached cards, milestone counts and sync time SHALL be dropped before any of them is read, whether or not a sync of the new repository then succeeds, while local cards and the other provider's cards stay
+- **THEN** that provider's cached cards, milestone counts and sync time SHALL be dropped in that step, whether or not a sync of the new repository then succeeds, while the other provider's cards stay
 - **AND** `ateam state prune` SHALL remove no worktree, branch or review checkout because of a pull request of the previous repository, and SHALL list each with its keep reason
-- **AND** pickup, handoff staleness, commit statuses, review requests and the board SHALL not use the previous repository's cards
+- **AND** after that step pickup, its `Review requests:` block included, handoff staleness, commit statuses and the board SHALL not use the previous repository's cards
 - **AND** a linked worktree's own cache read from another repository SHALL supply no card
 
 ### Requirement: Agent initialization and configuration parity
