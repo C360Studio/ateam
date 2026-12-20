@@ -890,7 +890,7 @@ func TestWorktreeNoPRAndStaleForgeCacheCaveat(t *testing.T) {
 	st.Git.HeadSHA = "abad85b"
 	st.Git.Worktrees = []Worktree{
 		{Path: "/repo", Branch: "main", Head: "abad85b", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
-		{Path: "/repo/.worktrees/wt-ancestor", Branch: "claude/ancestor", Head: "9a8b7c6", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
+		{Path: "/repo/.worktrees/wt-ancestor", Branch: "claude/ancestor", Head: "9a8b7c6", Dirty: &dirtyFalse, BehindCount: 1, MergedIntoMain: true},
 		{Path: "/repo/.worktrees/wt-fresh", Branch: "gemini/fresh", Head: "abad85b", Dirty: &dirtyFalse, AheadCount: 0, MergedIntoMain: true},
 		{Path: "/repo/.worktrees/wt-64", Branch: "codex/mercury-offline-contract", Head: "e50ca10f", Dirty: &dirtyFalse, AheadCount: 4, MergedIntoMain: false},
 		{Path: "/repo/.worktrees/wt-review", Branch: "codex/review-pr-79", Head: "d7bb7968", Dirty: &dirtyFalse, AheadCount: 5, MergedIntoMain: false},

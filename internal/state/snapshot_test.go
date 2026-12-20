@@ -148,6 +148,7 @@ func TestPruneKeepsTheMainWorkingTree(t *testing.T) {
 	git(root, "checkout", "-q", "-b", "claude/m")
 	linked := filepath.Join(filepath.Dir(root), "claude-other")
 	git(root, "worktree", "add", "-q", "-b", "claude/other", linked, "main")
+	git(root, "branch", "-f", "main", git(root, "commit-tree", "-p", "main", "-m", "main moves on", "main^{tree}"))
 	git(linked, "commit", "-q", "--allow-empty", "-m", "wip")
 
 	ctx := context.Background()
