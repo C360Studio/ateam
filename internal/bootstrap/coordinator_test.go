@@ -432,7 +432,7 @@ func TestInitShipsReviewOnGreenChecks(t *testing.T) {
 }
 
 // spec: harness / Optional coordinator role
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestInitShipsDogfoodFrictionText(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := InitRepo(context.Background(), dir, Options{}); err != nil {

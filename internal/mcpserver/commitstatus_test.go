@@ -88,7 +88,7 @@ func TestMCPHandoffReportsStatusWriteError(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestMCPHandoffPostOutcome(t *testing.T) {
 	args := json.RawMessage(`{"action":"handoff","agent":"claude","session_id":"S","goal":"g","addresses":"PR #7","checks_to_run":"task verify"}`)
 

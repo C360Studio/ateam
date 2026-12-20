@@ -61,9 +61,9 @@ The sub-10ms hook budget is a design target. `ateam doctor` times `session-start
 - `on` (default): inject the ladder reminder (smallest complete change; no unrequested features or wrappers).
 - `off`: suppress ladder injection. Pickup context, writer updates, Hold scans, and compaction bookkeeping still run. Written `AGENTS.md` rules also remain in effect.
 
-`lite`, `ultra`, and `full`, the levels before #270, are rejected since #275 like any unknown mode in prompts, `ateam state mode`, MCP, and the board API (`/api/mode`); a saved `.ateam/state.json` carrying one loads as `on`. The OpenSpec quick/design track is the effort dial; Ponytail is on or off.
+`lite`, `ultra`, and `full`, the levels before #270, are rejected since #275 like any unknown mode in prompts, `ateam state mode`, and MCP; a saved `.ateam/state.json` carrying one loads as `on`. The OpenSpec quick/design track is the effort dial; Ponytail is on or off.
 
-Mode is stored per checkout's local state, not privately per session. It can also be changed through the state CLI, MCP, or board; those changes do not themselves inject a new prompt into an already-running agent. Modes do not select a model or adjust provider settings.
+Mode is stored per checkout's local state, not privately per session. It can also be changed through the state CLI or MCP; those changes do not themselves inject a new prompt into an already-running agent. Modes do not select a model or adjust provider settings.
 
 The writer record contains agent, session ID (`session_id` or Antigravity `conversationId`), PID, host, PID namespace (Linux), and last-seen time. Identity comes from `--agent`, then `ATEAM_AGENT`, then an agent-prefixed branch, then the generic `agent` fallback. `WriteWriterLease` records the parent client PID (`os.Getppid()` when valid) rather than only the short-lived hook process PID, and `BuildPickupSummary` checks OS process liveness (`IsProcessAlive`) so dead PIDs are labeled `(exited)` without raising a competing-writer warning. Inside the herdr app (`HC_TERMINAL_ID` set) the record also stores the hc terminal id, and pickup lines name the terminal; inside a herdr CLI pane (`HERDR_ENV=1`) it stores `HERDR_PANE_ID` as `herdr_pane_id`, and pickup names the pane.
 

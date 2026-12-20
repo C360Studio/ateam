@@ -331,3 +331,15 @@ func waitLogged(logged <-chan struct{}) {
 	case <-t.C:
 	}
 }
+
+// claudeProjectsDir is where Claude Code keeps transcripts: $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects.
+func claudeProjectsDir() (string, error) {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return filepath.Join(d, "projects"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("cannot locate Claude Code projects folder: %w", err)
+	}
+	return filepath.Join(home, ".claude", "projects"), nil
+}

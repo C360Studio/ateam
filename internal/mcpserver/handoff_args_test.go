@@ -45,9 +45,7 @@ func TestMCPHandoffRefusesInvalidArgumentsBeforeAnyWrite(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	if _, err := state.Update(dir, func(cur *state.State) error {
-		if err := cur.UpsertForge(state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}); err != nil {
-			return err
-		}
+		cur.Forge, cur.ForgesConfigured = state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "c360", Repo: "ateam"}, true
 		cur.SetHandoff(state.Handoff{Goal: "Useful checkpoint", ChecksToRun: "task verify", Agent: "claude", SessionID: "sess-266", Branch: "main", CheckpointSHA: "1111111", UpdatedAt: time.Now().UTC()})
 		return nil
 	}); err != nil {

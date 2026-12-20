@@ -24,8 +24,7 @@ ateam version   # ateam v0.4.7 (module)
 ```
 
 Do not install `v0.3.1` or earlier: they predate the adopter checks this guide describes. A `(module)` binary has every
-command and hook but an empty board UI, so [build from source](../README.md#build-from-source) if you need `ateam serve`'s
-board. To run a different release here than elsewhere on the machine, follow
+command and hook. To run a different release here than elsewhere on the machine, follow
 [pinning a release](adoption.md#pinning-a-release-per-repository); `ateam init` writes a bare `ateam`, which runs the one
 on `PATH`.
 

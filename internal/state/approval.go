@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/c360studio/ateam/internal/review"
 	"github.com/c360studio/ateam/internal/testspec"
@@ -219,68 +218,4 @@ func staleSource(ctx context.Context, root, dir string) (file, at string) {
 		}
 	}
 	return file, sha7(fields[0])
-}
-
-// approvalHold is the hold the protocol writes on a change's first task until the owner approves.
-const approvalHold = "Hold: OPEN-Q proposal awaits owner approval"
-
-// ApproveEdits fills proposal.md's first unfenced `Approved-by:` line in the bound form
-// `Approved-by: <name> (<YYYY-MM-DD>) sha256:<12 hex>` and removes the approval hold from tasks.md, the one
-// owner edit that approves a change. It is pure so #181's handler can apply it to blobs it fetched; design is nil
-// when the change has no design.md, and specs holds its spec deltas as ApprovalDigest takes them. It errors when either line is missing; other OPEN-Q holds are owner
-// decisions and stay.
-func ApproveEdits(proposal, design, tasks []byte, specs map[string][]byte, name string, date time.Time) (newProposal, newTasks []byte, err error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, nil, fmt.Errorf("approve: empty approver name")
-	}
-	pLines := strings.Split(string(proposal), "\n")
-	i := approvalLine(pLines)
-	if i < 0 {
-		return nil, nil, fmt.Errorf("approve: proposal.md has no Approved-by: line outside code fences")
-	}
-	_, holds, err := ParseTasksMarkdown("tasks.md", tasks)
-	if err != nil {
-		return nil, nil, fmt.Errorf("approve: %w", err)
-	}
-	holdLine := 0
-	for _, h := range holds {
-		if strings.HasPrefix(h.Text, approvalHold) {
-			holdLine = h.Line
-			break
-		}
-	}
-	if holdLine == 0 {
-		return nil, nil, fmt.Errorf("approve: tasks.md has no open %q line", approvalHold)
-	}
-
-	line := pLines[i]
-	indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-	cr := ""
-	if strings.HasSuffix(line, "\r") {
-		cr = "\r"
-	}
-	pLines[i] = fmt.Sprintf("%sApproved-by: %s (%s) sha256:%s%s", indent, name, date.Format("2006-01-02"), ApprovalDigest(proposal, design, specs), cr)
-
-	tLines := strings.Split(string(tasks), "\n")
-	raw := tLines[holdLine-1]
-	cr = ""
-	if strings.HasSuffix(raw, "\r") {
-		raw, cr = strings.TrimSuffix(raw, "\r"), "\r"
-	}
-	pos := strings.Index(raw, approvalHold)
-	if pos < 0 {
-		return nil, nil, fmt.Errorf("approve: tasks.md line %d does not carry %q verbatim", holdLine, approvalHold)
-	}
-	rest := strings.TrimPrefix(raw[pos+len(approvalHold):], ".") // the hold leading a task's text ends in a period
-	kept := strings.TrimRight(raw[:pos], " \t")
-	if r := strings.TrimSpace(rest); r != "" {
-		kept += " " + r
-	}
-	if strings.TrimSpace(kept) == "" {
-		tLines = append(tLines[:holdLine-1:holdLine-1], tLines[holdLine:]...)
-	} else {
-		tLines[holdLine-1] = kept + cr
-	}
-	return []byte(strings.Join(pLines, "\n")), []byte(strings.Join(tLines, "\n")), nil
 }

@@ -4,7 +4,7 @@ Guidance for coding agents. Codex and Gemini load this file as `AGENTS.md`; `CLA
 
 ## What this is for
 
-`ateam` is an opinionated, Go-first harness, CLI, MCP server, and project-management UI for Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`). It combines `semengine`'s shared-state handoff/pickup/preflight protocol, OpenSpec (`openspec/`) spec-driven change & `Hold:` queue discipline, dual-forge support (**GitHub** and **Gitea**), and `Taskfile.yml` standardization with Ponytail's senior-developer decision ladder, zero-dependency Go lifecycle hooks (`<10ms`), a low-tax 2-tool MCP server (`<300` tokens), and an embedded Svelte 5 + SvelteKit PM board (`ateam serve`).
+`ateam` is an opinionated, Go-first harness, CLI, and MCP server for Claude Code, Codex CLI, Gemini CLI, and Antigravity (`agy`). It combines `semengine`'s shared-state handoff/pickup/preflight protocol, OpenSpec (`openspec/`) spec-driven change & `Hold:` queue discipline, dual-forge support (**GitHub** and **Gitea**), and `Taskfile.yml` standardization with Ponytail's senior-developer decision ladder, zero-dependency Go lifecycle hooks (`<10ms`), and a low-tax 2-tool MCP server (`<300` tokens).
 
 What works is judged by use across the repositories that adopt it; ateam measures nothing itself. See [adoption boundaries](docs/adoption.md) before using its generated instructions in another project.
 
@@ -39,12 +39,8 @@ task test:spec      # Validate attached Go/Vitest/Rust test-to-spec references
 task test:unit      # Run Go unit and parity tests with race detector
 task mutate:check   # -- -pkg -test -file -mutant -expect/-expect-text: non-destructive Go -overlay mutation check
 task merge:check    # -- <pr-number>: check main ruleset, PR review and reviewer strength, and open class:flake issues
-task ui:check       # Run svelte-kit sync and svelte-check
-task ui:test        # Run UI unit tests with vitest
-task ui:build       # Build static SvelteKit UI into internal/web/dist
-task ui:e2e         # Build, then run Playwright browser journeys (Chromium) against bin/ateam
 task adoption:check # -- [tree...]: build, then run the JS/TS/Svelte adoption fixtures (npm ci, Chromium)
-task build          # Build static UI + single ./bin/ateam binary
+task build          # Build single ./bin/ateam binary
 task verify         # Run all Definition of Done gates on a clean tree
 ```
 
@@ -84,7 +80,7 @@ Domain-grouped reference. `.agents/rules-index.md` carries the matching 3-column
 | `verify` | OpenSpec changes/specs validate via `spec:check`, and `Hold:` / caveats (`HALT`, `RED`, `BLOCKED`, `WONTDO`, `OPEN-Q`) are parsed by `spec:queue` | `internal/state`; `openspec/specs/harness/spec.md` |
 | `review` | Non-trivial work's OpenSpec `proposal.md` stays one page with `## Decisions you are making by approving` and an `Approved-by:` line filled only from the owner's own words at the digest `spec:queue` prints; its first task holds `Hold: OPEN-Q proposal awaits owner approval` until then (protocol § 2 step 1) | `internal/state`; `.agents/protocol.md` § Clarify |
 | `review` | A non-trivial change declares the `quick` or `design` track at Clarify, and takes `design`, with a `design.md` drafted by the read-only `design` skill, when a trigger in protocol § 2 step 1 applies | `.agents/protocol.md` § Clarify; `.agents/skills/design/SKILL.md`; `openspec/config.yaml` |
-| `verify` | `task verify` runs formatting, OpenSpec check, test-to-spec attribution, lint, unit/parity tests, and UI checks on a clean tree | `Taskfile.yml`; `.agents/skills/preflight/SKILL.md` |
+| `verify` | `task verify` runs formatting, OpenSpec check, test-to-spec attribution, lint, and unit/parity tests on a clean tree | `Taskfile.yml`; `.agents/skills/preflight/SKILL.md` |
 | `verify+review` | A reviewer run is not weaker than every implementer run by model tier, then effort band (ADR 0002), and a different agent only when `cross_provider` is set; the dormant `ateam review check` path requires a stronger model, current evidence, and owner exceptions at the ceiling | `internal/review`; `internal/bootstrap/review.go`; `docs/model-review.md` |
 | `review` | A reviewer blocks only on the bar in the reviewer contract (a regression, reachable silent corruption, a shown spec or contract violation, a never-cut breach, or missing required verification) and lists every other finding `Non-blocking:`; after `REQUEST CHANGES` the author posts the invariant note the developer contract requires, and later rounds follow the reviewer contract | `.agents/contracts/reviewer.md`; `.agents/contracts/developer.md`; `.agents/skills/review-pr/SKILL.md` |
 | `merge:check+review` | Non-draft code PRs carry `implemented-by:` and `reviewed-by:` lines and a review record from a reviewer not weaker by tier then band (`ateam review compare`), checked by `task merge:check` (protocol § 4 *The live gate*) | `internal/review/gate.go`; `scripts/merge-check.sh`; `.github/workflows/ci.yml`; `.gitea/workflows/ci.yml`; `.agents/protocol.md` |

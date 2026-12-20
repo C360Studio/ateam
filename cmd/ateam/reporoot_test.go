@@ -20,7 +20,7 @@ func mkdirFile(t *testing.T, path, body string) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestFindRepoRootPrefersGit(t *testing.T) {
 	// The #621 shape: services/api has its own AGENTS.md under a git repository.
 	root := t.TempDir()
@@ -58,7 +58,7 @@ func TestFindRepoRootPrefersGit(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestStateSyncRejectsUnknownForge(t *testing.T) {
 	for _, name := range []string{"typo", "local", " LOCAL "} {
 		dir := t.TempDir()
@@ -95,7 +95,7 @@ func TestDoctorPrintsEmptyViolations(t *testing.T) {
 	}
 }
 
-// spec: harness / Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestPickupShowsNestedStateFromSubdirectory(t *testing.T) {
 	root := t.TempDir()
 	gitRun(t, root, "init", "-q", "-b", "main")

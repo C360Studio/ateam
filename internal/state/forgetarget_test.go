@@ -85,7 +85,7 @@ func startGiteaPair(t *testing.T, oldPath, oldRepo, newPath, newRepo string) *gi
 	return p
 }
 
-// targetSources are the three places a forge target is configured. set changes it there; load has a command read it
+// targetSources are the three places a forge target comes from; saved is the list an earlier release's board left in the cache. set changes it there; load has a command read it
 // into the cache, as ateam state status does.
 var targetSources = map[string]func(t *testing.T, root string, cfg ForgeConfig){
 	"settings": func(t *testing.T, root string, cfg ForgeConfig) {
@@ -100,8 +100,8 @@ var targetSources = map[string]func(t *testing.T, root string, cfg ForgeConfig){
 			t.Error(err)
 		}
 	},
-	"board": func(t *testing.T, root string, cfg ForgeConfig) {
-		if _, err := Update(root, func(st *State) error { return st.UpsertForge(cfg) }); err != nil {
+	"saved": func(t *testing.T, root string, cfg ForgeConfig) {
+		if _, err := Update(root, func(st *State) error { return saveForge(st, cfg) }); err != nil {
 			t.Error(err)
 		}
 	},
@@ -274,9 +274,9 @@ func TestForgeReadDroppedWhenProviderRemoved(t *testing.T) {
 	for writer, sync := range syncWriters {
 		t.Run(writer, func(t *testing.T) {
 			p, root := startGiteaPair(t, "", "old", "", "new"), t.TempDir()
-			targetSources["board"](t, root, p.old)
+			targetSources["saved"](t, root, p.old)
 			remove := func() {
-				if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitea); return nil }); err != nil {
+				if _, err := Update(root, saveNoForge); err != nil {
 					t.Error(err)
 				}
 			}

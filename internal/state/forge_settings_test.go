@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -28,6 +29,31 @@ func installForgeCLI(t *testing.T, name, body string) string {
 // ghEmptyLists answers every gh list with no items and fails the open-issue attempt with comments, so the
 // comment-free fallback always runs and readListCalls sees the same four list calls on every sync.
 const ghEmptyLists = "case \"$*\" in *comments*) exit 1;; esac\nprintf '[]'\n"
+
+// saveForge leaves st as an earlier release's board did when someone chose a forge there: a saved list, which refresh
+// keeps (#807 D4).
+func saveForge(st *State, cfg ForgeConfig) error {
+	cfg, err := normalizeForgeConfig(cfg)
+	if err != nil {
+		return err
+	}
+	st.preserveActiveForgeSync()
+	kept := slices.DeleteFunc(MergeConfiguredForges(st.Forge, st.Forges), func(f ForgeConfig) bool { return f.Provider == cfg.Provider })
+	st.Forges, st.ForgesConfigured = append(kept, cfg), true
+	if st.Forge.Provider == "" || st.Forge.Provider == ForgeLocal || st.Forge.Provider == cfg.Provider {
+		st.Forge = cfg
+	}
+	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
+	return nil
+}
+
+// saveNoForge leaves st as that board did when its only forge was removed.
+func saveNoForge(st *State) error {
+	st.preserveActiveForgeSync()
+	st.Forge, st.Forges, st.ForgesConfigured = ForgeConfig{Provider: ForgeLocal}, nil, true
+	st.BoardSyncedAt = st.SyncedAtFor(st.Forge)
+	return nil
+}
 
 // readListCalls returns the logged comment-free list calls, in log order, and every logged call. The attempt with
 // comments runs under half of any parent deadline, and on a loaded machine its fake can be killed before the shell
@@ -159,18 +185,12 @@ func TestForgeConfigurationValidation(t *testing.T) {
 			case "repo":
 				cfg.Repo = tc.value
 			}
-			st := &State{Forge: valid, Forges: []ForgeConfig{valid}}
-			before := &State{Forge: valid, Forges: []ForgeConfig{valid}}
-			if err := st.UpsertForge(cfg); err == nil {
+			if _, err := normalizeForgeConfig(cfg); err == nil {
 				t.Errorf("invalid configuration accepted: %+v", cfg)
-			}
-			if !reflect.DeepEqual(st, before) {
-				t.Error("invalid configuration mutated state")
 			}
 		})
 	}
-	st := &State{}
-	if err := st.UpsertForge(valid); err != nil {
+	if _, err := normalizeForgeConfig(valid); err != nil {
 		t.Fatalf("valid configuration rejected: %v", err)
 	}
 }
@@ -189,7 +209,7 @@ func TestResolveForgeDoesNotRelabel(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestForgeRemovalPersistsAcrossRefresh(t *testing.T) {
 	t.Setenv("ATEAM_FORGE", "")
@@ -210,7 +230,7 @@ func TestForgeRemovalPersistsAcrossRefresh(t *testing.T) {
 	if len(st.Forges) != 1 {
 		t.Fatalf("origin not detected: %+v", st.Forges)
 	}
-	if _, err := Update(root, func(st *State) error { st.RemoveForge(ForgeGitHub); return nil }); err != nil {
+	if _, err := Update(root, saveNoForge); err != nil {
 		t.Fatal(err)
 	}
 	log := installForgeCLI(t, "gh", ghEmptyLists)
@@ -227,7 +247,7 @@ func TestForgeRemovalPersistsAcrossRefresh(t *testing.T) {
 		t.Fatal("removed forge was synced")
 	}
 	cfg := ForgeConfig{Provider: ForgeGitHub, Owner: "replacement", Repo: "repo"}
-	if _, err := Update(root, func(st *State) error { return st.UpsertForge(cfg) }); err != nil {
+	if _, err := Update(root, func(st *State) error { return saveForge(st, cfg) }); err != nil {
 		t.Fatal(err)
 	}
 	st, err = Refresh(context.Background(), root, true)
@@ -243,7 +263,7 @@ func TestForgeRemovalPersistsAcrossRefresh(t *testing.T) {
 	}
 }
 
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 // spec: openspec/specs/harness/spec.md#Requirement: Dual-forge GitHub and Gitea state sync
 func TestAutomaticForgeTracksOriginChanges(t *testing.T) {
 	t.Setenv("ATEAM_FORGE", "")
@@ -302,7 +322,7 @@ func TestAutomaticForgeTracksOriginChanges(t *testing.T) {
 		}
 	}
 	pinned := ForgeConfig{Provider: ForgeGitHub, BaseURL: "https://api.github.com", Owner: "pinned", Repo: "repo"}
-	if _, err := Update(root, func(st *State) error { return st.UpsertForge(pinned) }); err != nil {
+	if _, err := Update(root, func(st *State) error { return saveForge(st, pinned) }); err != nil {
 		t.Fatal(err)
 	}
 	git("remote", "set-url", "origin", "https://github.com/ignored/repo.git")
