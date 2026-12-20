@@ -2351,10 +2351,15 @@ func (st *State) ReconcileWorktrees() {
 // ForgeCacheStaleThreshold is the age beyond which cached forge PR labels carry a cache-age caveat.
 const ForgeCacheStaleThreshold = 10 * time.Minute
 
+// cardForgeProvider is the forge c came from, "" for a local card. Only a card that names no forge is placed by its ID:
+// a card made on the board can have any ID and stays this checkout's own (#814).
 func cardForgeProvider(c BoardCard) ForgeProvider {
 	p := ForgeProvider(strings.ToLower(strings.TrimSpace(c.Forge)))
 	if p == ForgeGitHub || p == ForgeGitea {
 		return p
+	}
+	if p != "" {
+		return ""
 	}
 	id := strings.ToUpper(strings.TrimSpace(c.ID))
 	if strings.HasPrefix(id, "GH-") {
@@ -3168,7 +3173,7 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 			break
 		}
 	}
-	aheadBase := localDefaultBranch(ctx, root, gs.DefaultBranch)
+	aheadBase := localDefaultCommit(ctx, root, gs.DefaultBranch)
 	gs.Worktrees = parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain"))
 	for i := range gs.Worktrees {
 		wt := &gs.Worktrees[i]
@@ -3207,15 +3212,17 @@ func SnapshotGit(ctx context.Context, root string) GitStatus {
 	return gs
 }
 
-// localDefaultBranch is the branch worktrees are counted against: the configured one, else whichever of main and master
-// exists locally, main first (#461), else "".
-func localDefaultBranch(ctx context.Context, root, configured string) string {
+// localDefaultCommit is the full commit ID of the local branch worktrees are judged against: the configured one, else
+// whichever of main and master exists, main first (#461), else "". show-ref reads that branch alone; rev-parse would
+// also take a tag named main, or one named refs/heads/main when the branch is missing (#814).
+func localDefaultCommit(ctx context.Context, root, configured string) string {
+	branches := fallbackDefaultBranches[:]
 	if configured != "" {
-		return configured
+		branches = []string{configured}
 	}
-	for _, b := range fallbackDefaultBranches {
-		if runGitLine(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+b) != "" {
-			return b
+	for _, b := range branches {
+		if commit := runGitLine(ctx, root, "show-ref", "--verify", "--hash", "refs/heads/"+b); commit != "" {
+			return commit
 		}
 	}
 	return ""

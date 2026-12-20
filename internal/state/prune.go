@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -305,20 +306,22 @@ func Prune(ctx context.Context, root string, st *State, agent string, dryRun, fo
 	return failed
 }
 
-// mergedAt reports whether a PR card that counts now was merged at exactly head.
+// mergedAt reports whether a PR card that counts now was merged at exactly head, a full commit ID. A part of it, which
+// is enough for a label, proves nothing: the forge's answer is not checked for its length.
 func (st *State) mergedAt(wt Worktree, head string) bool {
 	cards, _ := st.branchPRCardsForWorktree(wt)
-	pr := selectDoneBranchPR(cards, head, true)
-	return pr != nil && pr.HeadSHA != "" && SameCommitSHA(pr.HeadSHA, head)
+	return slices.ContainsFunc(cards, func(c BoardCard) bool {
+		return c.Merged && strings.EqualFold(strings.TrimSpace(c.HeadSHA), head)
+	})
 }
 
 // inLocalDefault asks git whether commit is in the local default branch. No such branch, or a failed read, is no.
 func inLocalDefault(ctx context.Context, root, configured, commit string) bool {
-	base := localDefaultBranch(ctx, root, configured)
+	base := localDefaultCommit(ctx, root, configured)
 	if base == "" {
 		return false
 	}
-	_, err := gitCombined(ctx, root, "merge-base", "--is-ancestor", commit, "refs/heads/"+base)
+	_, err := gitCombined(ctx, root, "merge-base", "--is-ancestor", commit, base)
 	return err == nil
 }
 

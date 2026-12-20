@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,10 +124,19 @@ func TestPruneAsksGitAgain(t *testing.T) {
 		runGit(t, root, "commit", "-q", "--allow-empty", "-m", "main moves on")
 	}
 	noMain := func(t *testing.T, root string) { runGit(t, root, "branch", "-m", "topic") }
+	trunk := func(t *testing.T, root string) {
+		runGit(t, root, "branch", "-m", "trunk")
+		if err := os.MkdirAll(filepath.Join(root, ".agents"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, ".agents", "ateam.json"), []byte(`{"version":1,"default_branch":"trunk"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		name   string
 		before func(t *testing.T, root string)
-		pr     string // "", "merged" at the head, "older" merged at another head, "headless"
+		pr     string // "", "merged" at the head, "older" merged at another head, "headless", or how its head misspells it
 		after  func(t *testing.T, root string, st *State)
 		line   string
 	}{
@@ -153,11 +163,55 @@ func TestPruneAsksGitAgain(t *testing.T) {
 			runGit(t, root, "update-ref", "refs/heads/main", "main~2")
 		}, "kept claude/x: moved since refresh"},
 		{"PR without a head, no local main", noMain, "headless", nil, "kept claude/x: moved since refresh"},
+		// Only the whole commit ID is proof: a forge's answer is not checked for its length (round 4).
+		{"PR head is one character of the commit", nil, "first character", nil, "kept claude/x: moved since refresh"},
+		{"PR head is all but one character of the commit", nil, "one short", nil, "kept claude/x: moved since refresh"},
+		{"PR head is longer than the commit", nil, "one over", nil, "kept claude/x: moved since refresh"},
+		{"PR head in capitals", nil, "capitals", nil, "would remove claude/x: merged via #5"},
+		{"PR merged at the head, a newer one at a part of it", nil, "newer part", nil, "would remove claude/x: merged via #8"},
+		{"PR merged without a head, a newer one closed unmerged at the commit", noMain, "newer unmerged", nil, "kept claude/x: moved since refresh"},
+		// A tag can be named as a branch's full ref, and git finds it where that branch does not exist (round 4).
+		{"ancestor, main gone since", landed, "", func(t *testing.T, root string, _ *State) { noMain(t, root) }, "kept claude/x: moved since refresh"},
+		{"ancestor, main gone since, a tag in its place", landed, "", func(t *testing.T, root string, _ *State) {
+			noMain(t, root)
+			runGit(t, root, "tag", "refs/heads/main", "topic")
+		}, "kept claude/x: moved since refresh"},
+		{"PR without a head, a tag in main's place", func(t *testing.T, root string) {
+			landed(t, root)
+			noMain(t, root)
+			runGit(t, root, "tag", "refs/heads/main", "topic")
+		}, "headless", nil, "kept claude/x: moved since refresh"},
+		{"ancestor, tag in main's place at the refresh", func(t *testing.T, root string) {
+			landed(t, root)
+			noMain(t, root)
+			runGit(t, root, "tag", "refs/heads/main", "topic")
+		}, "", nil, "kept claude/x: no PR"},
+		{"ancestor, a tag in main's place and master", func(t *testing.T, root string) {
+			landed(t, root)
+			runGit(t, root, "branch", "-m", "master")
+			runGit(t, root, "tag", "refs/heads/main", "master~2")
+		}, "", nil, "would remove claude/x: merged (ancestor of main)"},
+		{"ancestor, tags beside main", func(t *testing.T, root string) {
+			landed(t, root)
+			runGit(t, root, "tag", "refs/heads/main", "main~2")
+			runGit(t, root, "tag", "main", "main~2")
+		}, "", nil, "would remove claude/x: merged (ancestor of main)"},
+		{"not an ancestor, tags beside main", func(t *testing.T, root string) {
+			tip := runGit(t, root, "commit-tree", "-p", "claude/x", "-m", "ahead", "claude/x^{tree}")
+			runGit(t, root, "tag", "refs/heads/main", tip)
+			runGit(t, root, "tag", "main", tip)
+		}, "", nil, "kept claude/x: no PR"},
+		{"ancestor of the configured branch", func(t *testing.T, root string) { landed(t, root); trunk(t, root) }, "", nil, "would remove claude/x: merged (ancestor of main)"},
+		{"ancestor, the configured branch gone, a tag in its place", func(t *testing.T, root string) { landed(t, root); trunk(t, root) }, "", func(t *testing.T, root string, _ *State) {
+			noMain(t, root)
+			runGit(t, root, "tag", "refs/heads/trunk", "topic")
+			runGit(t, root, "tag", "trunk", "topic")
+		}, "kept claude/x: moved since refresh"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := startGiteaPair(t, "", "old", "", "new")
 			root, work, _ := finishedCheckouts(t, p)
-			pull := p.oldPulls[0]
+			pull, sha := p.oldPulls[0], runGit(t, work, "rev-parse", "HEAD")
 			p.oldPulls = []map[string]any{pull}
 			switch tc.pr {
 			case "":
@@ -166,6 +220,21 @@ func TestPruneAsksGitAgain(t *testing.T) {
 				pull["head"] = map[string]any{"ref": "claude/x", "sha": strings.Repeat("b", 40)}
 			case "headless":
 				pull["head"] = map[string]any{"ref": "claude/x"}
+			case "first character":
+				pull["head"] = map[string]any{"ref": "claude/x", "sha": sha[:1]}
+			case "one short":
+				pull["head"] = map[string]any{"ref": "claude/x", "sha": sha[:len(sha)-1]}
+			case "one over":
+				pull["head"] = map[string]any{"ref": "claude/x", "sha": sha + "0"}
+			case "capitals":
+				pull["head"] = map[string]any{"ref": "claude/x", "sha": strings.ToUpper(sha)}
+			case "newer unmerged":
+				p.oldPulls = append(p.oldPulls, map[string]any{"number": 8, "title": "x", "state": "closed", "head": pull["head"]})
+				pull["head"] = map[string]any{"ref": "claude/x"}
+			case "newer part":
+				newer := maps.Clone(pull)
+				newer["number"], newer["head"] = 8, map[string]any{"ref": "claude/x", "sha": sha[:7]}
+				p.oldPulls = append(p.oldPulls, newer)
 			}
 			if tc.before != nil {
 				tc.before(t, root)

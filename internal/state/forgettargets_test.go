@@ -284,6 +284,96 @@ func TestForgetOtherTargets(t *testing.T) {
 	}
 }
 
+// A card made on the board is this checkout's own, whatever its ID looks like. Only a card that names no forge is placed
+// by its ID (#814, review round 4).
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestLocalCardsSurviveASwitch(t *testing.T) {
+	ctx := context.Background()
+	for _, provider := range []ForgeProvider{ForgeGitHub, ForgeGitea} {
+		target := func(repo string) ForgeConfig {
+			base := map[ForgeProvider]string{ForgeGitHub: "https://api.github.com", ForgeGitea: "https://gitea.example.test"}[provider]
+			return ForgeConfig{Provider: provider, BaseURL: base, Owner: "o", Repo: repo}
+		}
+		for writer, read := range map[string]func(root string) error{
+			"refresh": func(root string) error { _, err := Refresh(ctx, root, false); return err },
+			"published read": func(root string) error {
+				_, err := Update(root, func(st *State) error { return st.PublishForgeRead(target("new"), false, nil, nil, nil) })
+				return err
+			},
+		} {
+			t.Run(string(provider)+"/"+writer, func(t *testing.T) {
+				startGiteaPair(t, "", "old", "", "new") // clears the forge environment
+				root, prefix := t.TempDir(), map[ForgeProvider]string{ForgeGitHub: "GH-", ForgeGitea: "GT-"}[provider]
+				if _, err := Update(root, func(st *State) error {
+					if err := st.UpsertForge(target("old")); err != nil {
+						return err
+					}
+					if err := st.PublishForgeRead(target("old"), false, []BoardCard{{ID: prefix + "1", Title: "remote", Forge: string(provider)}}, nil, nil); err != nil {
+						return err
+					}
+					for _, id := range []string{"GH-personal", "GT-personal", "GH-PR-2", "GT-PR-2"} {
+						if _, err := st.UpsertCard(BoardCard{ID: id, Title: "local note"}); err != nil {
+							return err
+						}
+					}
+					st.Cards = append(st.Cards, BoardCard{ID: prefix + "3", Title: "names no forge"})
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Update(root, func(st *State) error { return st.UpsertForge(target("new")) }); err != nil {
+					t.Fatal(err)
+				}
+				if err := read(root); err != nil {
+					t.Fatal(err)
+				}
+				st, err := Load(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ids []string
+				for _, c := range st.Cards {
+					ids = append(ids, c.ID)
+				}
+				if got, want := strings.Join(ids, " "), "GH-personal GT-personal GH-PR-2 GT-PR-2"; got != want {
+					t.Errorf("cards after the switch = %s, want %s", got, want)
+				}
+				if st.hasCardsForProvider(ForgeGitHub) || st.hasCardsForProvider(ForgeGitea) {
+					t.Error("a local card counts as one a forge supplied")
+				}
+			})
+		}
+	}
+}
+
+// A linked worktree's newer cache replaces and supplies that forge's cards only, never a local one with such an ID.
+//
+// spec: harness / Dual-forge GitHub and Gitea state sync
+func TestLinkedCacheLeavesLocalCards(t *testing.T) {
+	gitea := ForgeConfig{Provider: ForgeGitea, BaseURL: "https://gitea.example.test", Owner: "o", Repo: "r"}
+	now, work := time.Now().UTC(), t.TempDir()
+	card := func(id, forge string) BoardCard {
+		return BoardCard{ID: id, Type: "pr", Column: "in-review", Branch: "claude/x", Forge: forge}
+	}
+	cache := func(at time.Time, cards ...BoardCard) *State {
+		return &State{Forge: gitea, Cards: cards, ForgeSyncedAt: map[ForgeProvider]time.Time{ForgeGitea: at},
+			ForgeSyncTarget: map[ForgeProvider]string{ForgeGitea: forgeTargetKey(gitea)}}
+	}
+	if err := Save(work, cache(now, card("GT-PR-3", "gitea"), card("GT-PR-4", "local"), card("GT-PR-5", ""))); err != nil {
+		t.Fatal(err)
+	}
+	st := cache(now.Add(-time.Hour), card("GT-PR-1", "local"), card("GT-PR-2", "gitea"), card("GT-PR-6", ""))
+	cards, _ := st.branchPRCardsForWorktree(Worktree{Path: work, Branch: "claude/x"})
+	var ids []string
+	for _, c := range cards {
+		ids = append(ids, c.ID)
+	}
+	if got, want := strings.Join(ids, " "), "GT-PR-1 GT-PR-3 GT-PR-5"; got != want {
+		t.Errorf("cards for the worktree = %s, want %s", got, want)
+	}
+}
+
 // The readers that look at cards by number, branch or provider need no check of their own: after the switch and one
 // refresh the previous repository's cards are gone, although the new one cannot be read (#814).
 //
