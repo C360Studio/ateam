@@ -4,8 +4,7 @@ Gate files this change edits: `Taskfile.yml`, `.github/workflows/ci.yml`, `.gite
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md` and `design.md`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md` and `design.md`. The owner's words, 2026-12-20, in the coordinator's conversation and passed on unchanged: "#807: approved at sha256:eae83448a532".
 
 ## 2. Implementation
 

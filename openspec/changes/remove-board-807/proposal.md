@@ -1,5 +1,5 @@
 # Proposal: remove-board-807
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-20) sha256:eae83448a532
 
 ## Track
 
