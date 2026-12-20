@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -34,7 +35,7 @@ This header explains Hold: markers above the first section heading.
 - [~] 1.3 Deliberately skipped legacy adapter.
 - [ ] 1.4 If pre-v1 window closes, halt: record the missed window.
 - [ ] 1.5 RED — integration suite is failing on port check.
-- [ ] 1.6 **STILL OPEN** — decide whether Gitea webhook rides v0.1.
+- [ ] 1.6 **STILL OPEN** — decide whether Gitea sync rides v0.1.
 `
 	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte(tasksMD), 0o644); err != nil {
 		t.Fatal(err)
@@ -151,7 +152,7 @@ func TestCleanTaskTextKeepsUTF8AtTheCut(t *testing.T) {
 }
 
 // spec: openspec/specs/harness/spec.md#Requirement: OpenSpec queue and stray Hold detection
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestHoldDisplaySinglePrefixAndWordBoundaryInPickup(t *testing.T) {
 	tasksMD := `# Tasks
 
@@ -541,5 +542,26 @@ func TestCheckOpenSpecIgnoresValidatorInCurrentDir(t *testing.T) {
 	out, code, err := CheckOpenSpec(context.Background(), dir)
 	if code != 0 || err != nil || strings.Contains(out, "planted") || !strings.Contains(out, "strict validation skipped") {
 		t.Fatalf("code=%d err=%v; a ./openspec must be skipped, not run; output:\n%s", code, err, out)
+	}
+}
+
+// Only the listed sections hold Requirements, a heading ends the block before it, and CRLF reads as LF.
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Proposal decisions section and spec text length
+func TestParseSpecRequirements(t *testing.T) {
+	const delta = "## Purpose\n### Requirement: Not listed\n\n## ADDED Requirements\n### Requirement: First\nIt SHALL load.\n\n#### Scenario: Load\n- **WHEN** opened\n- **THEN** show état\n#### Scenario: Again\n- **THEN** show it\n### Requirement: Second\nIt SHALL stop.\n## REMOVED Requirements\n### Requirement: Gone\n"
+	want := []specRequirement{
+		{name: "First", body: []string{"It SHALL load.", "", "#### Scenario: Load", "- **WHEN** opened", "- **THEN** show état", "#### Scenario: Again", "- **THEN** show it"},
+			scenarios: []specScenario{{name: "Load", steps: []string{"WHEN opened", "THEN show état"}}, {name: "Again", steps: []string{"THEN show it"}}}},
+		{name: "Second", body: []string{"It SHALL stop."}},
+	}
+	for _, newline := range []string{"\n", "\r\n"} {
+		got, err := parseSpecRequirements("d/spec.md", []byte(strings.ReplaceAll(delta, "\n", newline)))
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("newline %q: %+v, %v; want %+v", newline, got, err, want)
+		}
+	}
+	if _, err := parseSpecRequirements("bad/spec.md", []byte{0xff}); err == nil || !strings.Contains(err.Error(), "bad/spec.md") {
+		t.Errorf("invalid UTF-8 error = %v, want the file named", err)
 	}
 }

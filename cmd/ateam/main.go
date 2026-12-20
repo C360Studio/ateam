@@ -7,8 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,7 +20,6 @@ import (
 	"github.com/c360studio/ateam/internal/state"
 	"github.com/c360studio/ateam/internal/taskrunner"
 	"github.com/c360studio/ateam/internal/testspec"
-	"github.com/c360studio/ateam/internal/web"
 )
 
 func main() {
@@ -86,8 +83,6 @@ func run(args []string) int {
 		return runTestSpec(cwd, subArgs)
 	case "mutate":
 		return runMutate(cwd, subArgs)
-	case "serve":
-		return runServe(cwd, subArgs)
 	case "usage":
 		return runUsage(subArgs)
 	case "statusline":
@@ -111,7 +106,7 @@ func run(args []string) int {
 }
 
 func printUsage() {
-	fmt.Println(`ateam - Universal Agentic Harness CLI, MCP Server & PM Board
+	fmt.Println(`ateam - Universal Agentic Harness CLI & MCP Server
 
 Usage:
   ateam [-C <dir>] <command> [flags]
@@ -130,10 +125,9 @@ Commands:
   doctor [--check] [--models]  Verify multi-agent parity, MCP schema token budget, hook latency and the model table; only --check exits 1 on a violation (--models asks providers)
   test-spec [--base <ref>]  Check Go, Vitest, and Rust test-to-spec citations (--base: only tests changed since <ref>)
   mutate [flags]      Run non-destructive Go -overlay mutation check (-pkg, -test, -file, -mutant, -expect/-expect-text)
-  serve [flags]       Start embedded SvelteKit PM Board HTTP server (default 127.0.0.1:8420)
   usage [--json]      Print subscription usage for Claude Code, Codex and Antigravity: percent used and reset time per limit
   statusline <install | uninstall>
-                      Opt-in Claude Code status line wrapper that saves plan usage for the board (macOS)
+                      Opt-in Claude Code status line wrapper that saves plan usage for ateam usage (macOS)
   version [--json]    Print the release and build commit (also --version, -v)
 
 Run ateam <command> --help for a command's flags.`)
@@ -250,7 +244,7 @@ const stateUsage = `Usage:
 
 Subcommands:
   status       Refresh state and print it as JSON (default)
-  board        Refresh state with a forge sync and print the PM board as JSON (--scope open|done|all, --limit, --after)
+  board        Refresh state with a forge sync and print the cached cards as JSON (--scope open|done|all, --limit, --after)
   pickup       Refresh state and print the pickup summary (--agent, --session)
   next         Sync and print the next issue in milestone order, why earlier ones were skipped, unplaced issues, and each open milestone's progress (--milestone <title>)
   queue-check  Sync and list queue findings: stale blockers and decision labels, unplaced issues, overloaded or finished milestones, After: lines naming no open milestone
@@ -793,8 +787,6 @@ func runDoctor(repoRoot string, args []string) int {
 	if latencyWarning := hookLatencyFindings(hookUs); latencyWarning != "" {
 		warnings = append(warnings, latencyWarning)
 	}
-	servePIDs, procWarnings := bootstrap.InspectRunningServeProcesses(context.Background())
-	warnings = append(warnings, procWarnings...)
 	mcpProcs, mcpWarnings := bootstrap.InspectRunningMCPProcesses(context.Background(), repoRoot, headSHA)
 	warnings = append(warnings, mcpWarnings...)
 	diskBuild, diskWarnings := bootstrap.DiskBuildStatus(context.Background(), repoRoot)
@@ -828,7 +820,6 @@ func runDoctor(repoRoot string, args []string) int {
 		"disk_build":             diskBuild,
 		"hook_binary":            hookBinary,
 		"head_commit":            headSHA,
-		"running_serve_pids":     servePIDs,
 		"running_mcp_processes":  mcpProcs,
 		"adopter_skills":         adopterSkills,
 		"skill_aliases":          skillAliases,
@@ -877,30 +868,6 @@ func runMutate(repoRoot string, args []string) int {
 	}
 	_, code := mutate.Run(context.Background(), repoRoot, opts, os.Stdout, os.Stderr)
 	return code
-}
-
-func runServe(repoRoot string, args []string) int {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	addr := fs.String("addr", "127.0.0.1:8420", "HTTP listen address (default loopback)")
-	if err := parseFlags(fs, args); err != nil {
-		return parseExit(err, 1)
-	}
-	srv, err := web.NewServer(repoRoot)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
-		return 1
-	}
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
-		return 1
-	}
-	announceListen(os.Stdout, os.Stderr, ln.Addr())
-	if err := newBoardHTTPServer(srv.Handler()).Serve(ln); err != nil && err != http.ErrServerClosed {
-		fmt.Fprintf(os.Stderr, "ateam serve: %v\n", err)
-		return 1
-	}
-	return 0
 }
 
 func printJSON(v any) {

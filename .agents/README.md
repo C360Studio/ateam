@@ -6,7 +6,7 @@
 
 ATeam is an opinionated harness primarily grounded in Go development. Initialization uses the same templates for all project languages; it does not detect language support or create a Taskfile. Review and adapt these instructions before adoption. ateam mutate checks only non-test .go source (Rust adopters use cargo-mutants; see https://github.com/C360Studio/ateam/blob/main/docs/adoption.md#rust-repositories; JavaScript, TypeScript and Svelte adopters use a copy-and-checksum recipe; see https://github.com/C360Studio/ateam/blob/main/docs/adoption.md#javascript-typescript-and-svelte-repositories); verification targets belong to the adopting project. Shortcut scanning covers only .go, .ts, .js, .svelte, .sh, .yml, .yaml, .rs, and .py files (excluding Go tests, .test.ts files, and target, .venv, and `__pycache__` directories; Dockerfile and .toml are not scanned). Other languages are not validated as complete workflows. Ponytail modes change injected guidance, not model settings or guaranteed compliance. Use across the repositories that adopt it, not a built-in measurement, is the evidence for what works.
 
-See [the adoption guide](../docs/adoption.md) for command dependencies, scanner limits, and verification setup. The Go/Svelte gates below describe this repository; adopting projects must define suitable equivalents.
+See [the adoption guide](../docs/adoption.md) for command dependencies, scanner limits, and verification setup. The Go gates below describe this repository; adopting projects must define suitable equivalents.
 
 Read [how the harness runs](../docs/hook-flow.md) for event effects, injected context, design opinions, and failure behavior.
 
@@ -47,7 +47,7 @@ Canonical skills live in `.agents/skills/<name>/SKILL.md`:
 4. Every canonical skill in `.agents/skills/<name>/SKILL.md` has a matching thin pointer in `.claude/skills/<name>/SKILL.md` and `.gemini/commands/<name>.toml`.
 5. `.claude/settings.json`, `.codex/hooks.json`, and `.gemini/settings.json` wire all four lifecycle events (`session-start`, `before-prompt`, `pre-compact`, `turn-end`) with the expected `--agent claude|codex|gemini` identity, and `.agents/hooks.json` wires `session-start`, `before-prompt`, `turn-end` (`--agent agy`) for Antigravity.
 6. Project MCP registration is parsed separately from `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`, and `.agents/plugins/ateam/` (`plugin.json` and `mcp_config.json`). This is local structure validation, not live client connection evidence. See [MCP setup and verification](../docs/mcp.md).
-7. The running `ateam` binary's embedded VCS commit is not behind `HEAD`, and no duplicate `ateam serve` processes are running for the repository.
+7. The running `ateam` binary's embedded VCS commit is not behind `HEAD`.
 8. `--check` also fails when `.agents/review-policy.json` or `.agents/ateam.json` is invalid, `task verify` cannot run, the MCP tool schemas reach the token budget, or a binary's release differs from the `ateam_version` pin.
 9. Warnings that never fail `--check`: hook latency over `10ms`, a completed but unarchived OpenSpec change, `merge_method` without its `gh pr merge` command in the protocol, deprecated policy keys, `model_tiers` that differ from the reference tiers or cannot rank a host configuration's model, host manifests missing from `.agents/hosts/`, relative `ateam` command paths, one forge token for reads and writes, the last failed commit-status write, stale `ateam mcp` processes and the hook binary's build, and untrusted Codex project hooks.
 

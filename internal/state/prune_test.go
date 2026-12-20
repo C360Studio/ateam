@@ -95,7 +95,7 @@ func TestPruneKeepsTheCoordinatorWorktree(t *testing.T) {
 	st.Git.Branch, st.Git.HeadSHA = "claude/here", "9999999"
 	merged := []BoardCard{{ID: "GH-PR-1", Number: 1, Type: "pr", Column: "done", Merged: true, Branch: "claude/coordinator", HeadSHA: "aaaaaaa"}}
 	// main has moved past the coordinator's head, so git alone reads it merged (#445).
-	ancestor := Worktree{Path: "/r/.worktrees/claude-coordinator", Branch: "claude/coordinator", Head: "5555555", Dirty: &clean, MergedIntoMain: true}
+	ancestor := Worktree{Path: "/r/.worktrees/claude-coordinator", Branch: "claude/coordinator", Head: "5555555", Dirty: &clean, BehindCount: 1, MergedIntoMain: true}
 	viaPR := Worktree{Path: "/r/.worktrees/claude-coordinator", Branch: "claude/coordinator", Head: "aaaaaaa", Dirty: &clean, AheadCount: 1}
 	lookalike := Worktree{Path: "/r/.worktrees/claude-coordinator-docs", Branch: "claude/coordinator-docs", Head: "5555555", Dirty: &clean, MergedIntoMain: true}
 	const kept = "coordinator worktree; pass --force once the run has ended"

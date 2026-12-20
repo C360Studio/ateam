@@ -681,7 +681,7 @@ const statusPublishLimit = 8
 
 // SyncCommitStatuses publishes the three statuses for every open, unmerged PR card with a head SHA whose branch has a
 // local worktree, reading each handoff from that worktree's cache (D1 A). Only runStateSync calls it: a pickup,
-// prune, board, MCP or UI sync never writes a status. The outcome is recorded for doctor (D7 A).
+// prune, board or MCP sync never writes a status. The outcome is recorded for doctor (D7 A).
 func SyncCommitStatuses(ctx context.Context, root string, cfg ForgeConfig, baseRef string, cards []BoardCard) (StatusResult, error) {
 	worktrees := map[string]string{}
 	for _, wt := range parseWorktrees(runGitOutput(ctx, root, "worktree", "list", "--porcelain")) {

@@ -6,15 +6,6 @@ coverage/
 bin/
 /ateam
 
-# UI build artifacts & dependencies
-ui/node_modules/
-ui/.svelte-kit/
-ui/build/
-ui/test-results/
-ui/playwright-report/
-internal/web/dist/*
-!internal/web/dist/.keep
-
 # OS / Editor
 .DS_Store
 

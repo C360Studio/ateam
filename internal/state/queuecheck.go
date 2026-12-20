@@ -31,7 +31,7 @@ type MilestoneCount struct {
 }
 
 // MilestoneSnapshot is the last milestones read for one forge. Milestones live beside the cards, not as cards,
-// so the board never renders them and a forge with no snapshot reads as unavailable rather than as zero milestones.
+// so a card list never holds them and a forge with no snapshot reads as unavailable rather than as zero milestones.
 type MilestoneSnapshot struct {
 	// Items holds the open milestones, the only ones Q5, Q6 and next read.
 	Items []MilestoneCount `json:"items"`

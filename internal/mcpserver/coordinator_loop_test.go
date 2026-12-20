@@ -104,7 +104,8 @@ func TestMCPNextAndQueueCheckUnsyncedAreErrors(t *testing.T) {
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	dir := t.TempDir()
 	if _, err := state.Update(dir, func(cur *state.State) error {
-		return cur.UpsertForge(state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "o", Repo: "r"})
+		cur.Forge, cur.ForgesConfigured = state.ForgeConfig{Provider: state.ForgeGitHub, Owner: "o", Repo: "r"}, true
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}

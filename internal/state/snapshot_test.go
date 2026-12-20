@@ -55,7 +55,7 @@ func corruptIndex(t *testing.T, git func(string, ...string) string, dir string) 
 // A git status that errors must read as unknown in a linked worktree and as dirty in the checkout itself,
 // never as clean (#461).
 // spec: openspec/specs/harness/spec.md#Requirement: Prune finished worktrees the caller owns
-// spec: openspec/specs/harness/spec.md#Requirement: Durable shared state and five-field handoff
+// spec: harness / Durable shared state and handoff checkpoint
 func TestSnapshotGitErroringStatusIsNotClean(t *testing.T) {
 	clearAgentSessionEnv(t)
 	root, git := snapshotRepo(t, "main")
@@ -148,6 +148,7 @@ func TestPruneKeepsTheMainWorkingTree(t *testing.T) {
 	git(root, "checkout", "-q", "-b", "claude/m")
 	linked := filepath.Join(filepath.Dir(root), "claude-other")
 	git(root, "worktree", "add", "-q", "-b", "claude/other", linked, "main")
+	git(root, "branch", "-f", "main", git(root, "commit-tree", "-p", "main", "-m", "main moves on", "main^{tree}"))
 	git(linked, "commit", "-q", "--allow-empty", "-m", "wip")
 
 	ctx := context.Background()
