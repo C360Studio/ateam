@@ -16,7 +16,9 @@ Gate files this change will edit: none on the list in `scripts/gate-files.sh`.
   Done (`ateam mutate`, overlay; claude, opus, medium), all `detection`: the other group kept, and `main`'s parser, in `TestParseAntigravityRecordedOutput`; `reset_time` required again and the disabled figure kept in `TestParseAntigravityGeminiBuckets`; no Gemini window read as `ok` and a fraction above 1 allowed in `TestParseAntigravityRejectsMalformed`; the epoch shown in `TestParseAntigravityOptionalFieldForms`. `reset_time` required again is a `survivor` in `TestParseAntigravityRecordedOutput`, as expected: every recorded Gemini limit has one.
 - [x] 2.4 `.agents/skills/coordinate/SKILL.md` step 5 and the literal at `internal/bootstrap/coordinator_test.go:842`: a Gemini run through Antigravity spends every `antigravity` window, and a run on another model through it has no reading and is never held. Accept: `TestInitShipsUsageHold` pins the new sentence and fails on the old skill text.
 - [x] 2.5 `docs/daily-use.md:104` says the same, and the `disabled` case in `cmd/ateam/usage_test.go:53` uses a Gemini window. Accept: a search for `Claude and GPT` outside `openspec/changes/` finds only recordings and tests that prove the group is ignored.
-- [ ] 2.6 `task verify` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
+- [x] 2.6 `task verify` and `ateam doctor --check` green; evidence and the generated-checks decision recorded here.
+  Evidence at 3d08faa (claude, opus, medium): every gate of `task verify` exit 0, run as separate tasks (six in parallel, then `test:unit` with `-race`), and the tree clean after; `ateam doctor --check` exit 0. Live `ateam usage` and `--json` (agy 1.6.1, 2026-12-20) show the two Gemini limits only.
+  Generated checks: not used. `TestParseAntigravityOptionalFieldForms` already enumerates every pair of forms of the two optional fields, single and repeated; the group rule adds one name comparison with named cases on each side of it.
 
 ## 3. Close
 
