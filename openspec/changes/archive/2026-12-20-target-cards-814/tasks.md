@@ -49,4 +49,4 @@ Evidence (tests in `internal/state/forgettargets_test.go` unless named):
 
 ## 3. Close
 
-- [ ] 3.1 After merging `main`, rebuild the spec delta from `main`'s current Requirement. After the approving review record, archive this change in a document-only commit.
+- [x] 3.1 After merging `main`, rebuild the spec delta from `main`'s current Requirement. After the approving review record, archive this change in a document-only commit.
