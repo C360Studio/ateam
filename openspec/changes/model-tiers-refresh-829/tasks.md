@@ -2,8 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves proposal.md and design.md.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approved proposal.md and design.md at sha256:e3fe67b3e08e on 2026-12-26 ("I approve the #829 proposal at sha256:e3fe67b3e08e", passed on unchanged by the coordinator).
 
 ## 2. Implementation
 

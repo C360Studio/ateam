@@ -1,5 +1,5 @@
 # Proposal: model-tiers-refresh-829
-Approved-by:
+Approved-by: cglusky (2026-12-26) sha256:e3fe67b3e08e
 
 ## Track
 
