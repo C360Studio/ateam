@@ -1,6 +1,6 @@
 # ADR 0002: Model tiers and effort bands for reviewer strength
 
-- **Status:** Accepted (owner, 2026-10-22); § 2 unranked rule amended (owner, #125, 2026-10-22); review record mode added (owner, #130, 2026-10-26; see the addendum); § 1 model tiers amended for resolved Claude IDs, `codex:gpt-6-luna`, and `gemini:gemini-4-argon` (owner, #209, 2026-10-28); § 1 model tiers amended to place `gemini:gemini-4-carbon` in `frontier` and move `gemini:gemini-4-argon` to `workhorse` (owner, #389, 2026-11-16); § 1 model tiers amended to add `gemini:gemini-4-neon` to `workhorse` and `gemini:gemini-4-hydrogen` to `light`, drop `gemini:gemini-3.1-pro`, and add `xhigh` to the Gemini `high` band (owner, #405, 2026-11-24); § 1 model tiers amended to add `codex:gpt-6.2-astra` to `frontier` ahead of `codex:gpt-6-astra` (owner, #774, 2026-12-09); § 1 model tiers amended to add `codex:gpt-6.3-astra` and `claude:claude-fable-5-2` to `frontier`, `codex:gpt-6.2-sol` to `workhorse` and `claude:claude-haiku-5-5` to `light`, each ahead of its older family members (owner, #797, 2026-12-12)
+- **Status:** Accepted (owner, 2026-10-22); § 2 unranked rule amended (owner, #125, 2026-10-22); review record mode added (owner, #130, 2026-10-26; see the addendum); § 1 model tiers amended for resolved Claude IDs, `codex:gpt-6-luna`, and `gemini:gemini-4-argon` (owner, #209, 2026-10-28); § 1 model tiers amended to place `gemini:gemini-4-carbon` in `frontier` and move `gemini:gemini-4-argon` to `workhorse` (owner, #389, 2026-11-16); § 1 model tiers amended to add `gemini:gemini-4-neon` to `workhorse` and `gemini:gemini-4-hydrogen` to `light`, drop `gemini:gemini-3.1-pro`, and add `xhigh` to the Gemini `high` band (owner, #405, 2026-11-24); § 1 model tiers amended to add `codex:gpt-6.2-astra` to `frontier` ahead of `codex:gpt-6-astra` (owner, #774, 2026-12-09); § 1 model tiers amended to add `codex:gpt-6.3-astra` and `claude:claude-fable-5-2` to `frontier`, `codex:gpt-6.2-sol` to `workhorse` and `claude:claude-haiku-5-5` to `light`, each ahead of its older family members (owner, #797, 2026-12-12); § 1 model tiers amended to add `claude:claude-opus-5-6` to `frontier`, `claude:claude-sonnet-5-6` to `workhorse`, and `codex:gpt-6.1-terra` and `gemini:gemini-helium` to `light`, and to drop `gemini:gemini-4-argon`, and `ultra` added to the Codex `high` band (owner, #829, 2026-12-26)
 - **Date:** 2026-10-22
 - **Deciders:** repository owner
 - **Amends:** [ADR 0001](0001-review-gate-scope.md), decision steps 1 and 2
@@ -20,8 +20,8 @@ Provider effort parameters (owner-supplied, 2026-10-22):
 | Provider | Parameter | Values | Notes on current models |
 | --- | --- | --- | --- |
 | Claude | `output_config.effort` | `low`, `medium`, `high`, `xhigh`, `max` | Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 accept all five |
-| Codex / OpenAI | `reasoning.effort`, `model_reasoning_effort` (CLI) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | GPT-6 Astra rejects `none`; GPT-6.1 Sol and GPT-6 Sol reject `none` and `minimal`; GPT-5.4 accepts `none`–`xhigh`. `reasoning.mode` (`standard` / `pro`) is a separate axis |
-| Gemini | `thinking_level` | `minimal`, `low`, `medium`, `high`, `xhigh` | Gemini 4 Carbon, 4 Argon and 3.8 Flash accept `low`, `medium`, `high` only; Gemini 4 Neon and 4 Hydrogen also accept `xhigh` (agy 1.5.14, 2026-11-24) |
+| Codex / OpenAI | `reasoning.effort`, `model_reasoning_effort` (CLI) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `ultra` (maximum reasoning with automatic task delegation) comes from the codex CLI catalogue, for Astra, Sol and GPT-6.1 Terra but not GPT-6 Luna (0.180.0, 2026-12-26); GPT-6 Astra rejects `none`; GPT-6.1 Sol and GPT-6 Sol reject `none` and `minimal`; GPT-5.4 accepts `none`–`xhigh`. `reasoning.mode` (`standard` / `pro`) is a separate axis |
+| Gemini | `thinking_level` | `minimal`, `low`, `medium`, `high`, `xhigh` | Gemini 4 Carbon, 4 Argon and 3.8 Flash accept `low`, `medium`, `high` only; Gemini 4 Neon and 4 Hydrogen also accept `xhigh` (agy 1.5.14, 2026-11-24), as does Gemini Helium (agy 1.6.4, 2026-12-26) |
 
 ## Decision
 
@@ -33,9 +33,9 @@ Model tiers (owner rulings, #81, 2026-10-22; #209, 2026-10-28; and #389, 2026-11
 
 | Tier | Models |
 | --- | --- |
-| `frontier` | `claude:opus`, `claude:claude-opus-5-5`, `claude:fable`, `claude:claude-fable-5-2`, `claude:claude-fable-5-1`, `codex:gpt-6.3-astra`, `codex:gpt-6.2-astra`, `codex:gpt-6-astra`, `gemini:gemini-4-carbon` |
-| `workhorse` | `claude:sonnet`, `claude:claude-sonnet-5-5`, `codex:gpt-6.2-sol`, `codex:gpt-6.1-sol`, `codex:gpt-6-sol`, `gemini:gemini-4-argon`, `gemini:gemini-4-neon` |
-| `light` | `claude:haiku`, `claude:claude-haiku-5-5`, `claude:claude-haiku-4-5`, `claude:claude-haiku-4-5-20251001`, `codex:gpt-6-luna`, `codex:gpt-5.4`, `gemini:gemini-3.8-flash`, `gemini:gemini-4-hydrogen` |
+| `frontier` | `claude:opus`, `claude:claude-opus-5-6`, `claude:claude-opus-5-5`, `claude:fable`, `claude:claude-fable-5-2`, `claude:claude-fable-5-1`, `codex:gpt-6.3-astra`, `codex:gpt-6.2-astra`, `codex:gpt-6-astra`, `gemini:gemini-4-carbon` |
+| `workhorse` | `claude:sonnet`, `claude:claude-sonnet-5-6`, `claude:claude-sonnet-5-5`, `codex:gpt-6.2-sol`, `codex:gpt-6.1-sol`, `codex:gpt-6-sol`, `gemini:gemini-4-neon` |
+| `light` | `claude:haiku`, `claude:claude-haiku-5-5`, `claude:claude-haiku-4-5`, `claude:claude-haiku-4-5-20251001`, `codex:gpt-6.1-terra`, `codex:gpt-6-luna`, `codex:gpt-5.4`, `gemini:gemini-3.8-flash`, `gemini:gemini-helium`, `gemini:gemini-4-hydrogen` |
 
 Effort bands (owner ruling, 2026-10-22: every provider's `high` is the top band):
 
@@ -43,7 +43,7 @@ Effort bands (owner ruling, 2026-10-22: every provider's `high` is the top band)
 | --- | --- | --- | --- |
 | `low` | `low` | `none`, `minimal`, `low` | `minimal`, `low` |
 | `mid` | `medium` | `medium` | `medium` |
-| `high` | `high`, `xhigh`, `max` | `high`, `xhigh`, `max` | `high`, `xhigh` |
+| `high` | `high`, `xhigh`, `max` | `high`, `xhigh`, `max`, `ultra` | `high`, `xhigh` |
 
 `high` is the top band for every provider, so the bands line up with the one scale all three share (`low` / `medium` / `high`). The owner chose this over a stricter map that kept `high` below `xhigh` and `max`. As a result, a same-tier `max` implementer can be reviewed at `high`.
 
@@ -55,13 +55,13 @@ Schema sketch:
 {
   "version": 1,
   "model_tiers": {
-    "frontier": ["claude:opus", "claude:claude-opus-5-5", "claude:fable", "claude:claude-fable-5-2", "claude:claude-fable-5-1", "codex:gpt-6.3-astra", "codex:gpt-6.2-astra", "codex:gpt-6-astra", "gemini:gemini-4-carbon"],
-    "workhorse": ["claude:sonnet", "claude:claude-sonnet-5-5", "codex:gpt-6.2-sol", "codex:gpt-6.1-sol", "codex:gpt-6-sol", "gemini:gemini-4-argon", "gemini:gemini-4-neon"],
-    "light": ["claude:haiku", "claude:claude-haiku-5-5", "claude:claude-haiku-4-5", "claude:claude-haiku-4-5-20251001", "codex:gpt-6-luna", "codex:gpt-5.4", "gemini:gemini-3.8-flash", "gemini:gemini-4-hydrogen"]
+    "frontier": ["claude:opus", "claude:claude-opus-5-6", "claude:claude-opus-5-5", "claude:fable", "claude:claude-fable-5-2", "claude:claude-fable-5-1", "codex:gpt-6.3-astra", "codex:gpt-6.2-astra", "codex:gpt-6-astra", "gemini:gemini-4-carbon"],
+    "workhorse": ["claude:sonnet", "claude:claude-sonnet-5-6", "claude:claude-sonnet-5-5", "codex:gpt-6.2-sol", "codex:gpt-6.1-sol", "codex:gpt-6-sol", "gemini:gemini-4-neon"],
+    "light": ["claude:haiku", "claude:claude-haiku-5-5", "claude:claude-haiku-4-5", "claude:claude-haiku-4-5-20251001", "codex:gpt-6.1-terra", "codex:gpt-6-luna", "codex:gpt-5.4", "gemini:gemini-3.8-flash", "gemini:gemini-helium", "gemini:gemini-4-hydrogen"]
   },
   "effort_bands": {
     "claude": {"low": "low", "medium": "mid", "high": "high", "xhigh": "high", "max": "high"},
-    "codex": {"none": "low", "minimal": "low", "low": "low", "medium": "mid", "high": "high", "xhigh": "high", "max": "high"},
+    "codex": {"none": "low", "minimal": "low", "low": "low", "medium": "mid", "high": "high", "xhigh": "high", "max": "high", "ultra": "high"},
     "gemini": {"minimal": "low", "low": "low", "medium": "mid", "high": "high", "xhigh": "high"}
   },
   "cross_provider": false
@@ -83,7 +83,7 @@ A model or effort value missing from the maps passes with an `unranked` note onl
 
 ### 3. PR lines carry model and native effort
 
-Once a policy exists, both PR-body lines must carry the model and its native effort, for example `implemented-by: claude (opus, high)` and `reviewed-by: codex (gpt-6-astra, xhigh)`. A missing effort is a finding, the same as a missing model (#108); a placeholder (`unknown`, `n/a`, `na`, `?`, any case) is a missing effort (#125). An agent that cannot read its own effort names the band it was launched at. `none` is not a placeholder: it is a codex effort. Several implementer runs are comma-separated pairs: `implemented-by: claude (sonnet, medium, opus, high)`. Model text matches the tier names loosely: case and spaces are ignored, so `Gemini 4 Argon` matches `gemini-4-argon` and `GPT-6 Astra` matches `gpt-6-astra`.
+Once a policy exists, both PR-body lines must carry the model and its native effort, for example `implemented-by: claude (opus, high)` and `reviewed-by: codex (gpt-6-astra, xhigh)`. A missing effort is a finding, the same as a missing model (#108); a placeholder (`unknown`, `n/a`, `na`, `?`, any case) is a missing effort (#125). An agent that cannot read its own effort names the band it was launched at. `none` is not a placeholder: it is a codex effort. Several implementer runs are comma-separated pairs: `implemented-by: claude (sonnet, medium, opus, high)`. Model text matches the tier names loosely: case and spaces are ignored, so `Gemini 4 Neon` matches `gemini-4-neon` and `GPT-6 Astra` matches `gpt-6-astra`.
 
 Without a policy, the model is still required (#108), effort is optional, and the strength check reports `skipped: no policy`.
 

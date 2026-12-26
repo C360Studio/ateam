@@ -31,10 +31,10 @@ func TestRunSpecAliases(t *testing.T) {
 
 	p := adrPolicy()
 	dev := []Run{run(t, "claude:opus:high")}
-	// gemini-4-argon is workhorse: the alias must fail exactly as gemini does.
+	// gemini-4-neon is workhorse: the alias must fail exactly as gemini does.
 	for _, tc := range []struct{ reviewer, finding string }{
 		{"agy:gemini-4-carbon:high", ""},
-		{"antigravity:gemini-4-argon:high", "reviewer gemini (gemini-4-argon, high) is workhorse tier, weaker than implementer claude (opus, high) at frontier tier"},
+		{"antigravity:gemini-4-neon:high", "reviewer gemini (gemini-4-neon, high) is workhorse tier, weaker than implementer claude (opus, high) at frontier tier"},
 	} {
 		findings, _ := p.Compare(dev, run(t, tc.reviewer))
 		if got := strings.Join(findings, "\n"); got != tc.finding {
