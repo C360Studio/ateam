@@ -78,6 +78,15 @@ func TestDetectHost(t *testing.T) {
 		{"herdr-pane-without-env", map[string]string{"HERDR_PANE_ID": "p-2"}, "cli", ""},
 		{"override-over-herdr-cli", map[string]string{"ATEAM_HOST": "herdr", "HERDR_ENV": "1", "HERDR_PANE_ID": "p-2", "HC_TERMINAL_ID": "t2"}, "herdr", "t2"},
 		{"enjoy", map[string]string{"ENJOY_MCP_ENDPOINT": "http://x"}, "enjoy", ""},
+		{"claude-desktop", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "claude-desktop", "local_1"},
+		{"claude-desktop-without-session", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}, "cli", ""},
+		// A session id alone, or a claude started in a terminal, is not the app (#833).
+		{"claude-session-without-entrypoint", map[string]string{"CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "cli", ""},
+		{"claude-in-terminal", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "cli", ""},
+		{"claude-desktop-in-enjoy", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1", "ENJOY_MCP_ENDPOINT": "http://x"}, "enjoy", ""},
+		{"claude-desktop-in-hc", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1", "HC_TERMINAL_ID": "t2"}, "herdr", "t2"},
+		{"claude-desktop-in-herdr-cli", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1", "HERDR_ENV": "1", "HERDR_PANE_ID": "p-2"}, "herdr-cli", "p-2"},
+		{"override-to-claude-desktop", map[string]string{"ATEAM_HOST": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "claude-desktop", "local_1"},
 		{"override-wins", map[string]string{"ATEAM_HOST": "enjoy", "HC_TERMINAL_ID": "t2"}, "enjoy", ""},
 		{"override-unknown", map[string]string{"ATEAM_HOST": "zed", "HC_TERMINAL_ID": "t2"}, "zed", ""},
 	} {
@@ -930,6 +939,37 @@ func TestReviewerNotifyCommand(t *testing.T) {
 				t.Fatalf("shipped herdr notify = %q, want hc send {return_to}", got)
 			}
 		})
+	}
+}
+
+// The Claude desktop launch runs codex in the requester's background shell: its exit is the return path, so the
+// wrong behaviour caught is a launch that gives codex a return_to it cannot reach, or an attended or unranked run (#833).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Host launch manifest
+func TestShippedClaudeDesktopManifest(t *testing.T) {
+	m, err := loadHostManifest(filepath.Join("..", ".."), "claude-desktop")
+	if err != nil || m == nil {
+		t.Fatalf("shipped claude-desktop manifest = %+v, %v", m, err)
+	}
+	if strings.Contains(m.Launch.Tool, "{return_to}") || strings.Contains(m.Launch.Tool, "{notify}") {
+		t.Fatalf("launch names a return path codex cannot use:\n%s", m.Launch.Tool)
+	}
+	launch := expandArgs([]string{m.Launch.Tool}, map[string]string{"prompt": "$review-pr 42", "agent": "codex", "model": "gpt-9", "effort": "high"})[0]
+	for _, want := range []string{
+		"ATEAM_ROLE=review codex exec -m gpt-9 -c model_reasoning_effort=high ",
+		`-c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=true `,
+		`"R/.worktrees","R/.ateam"`,
+		"'$review-pr 42; launch settings reported by the Claude desktop host: provider codex, model gpt-9, reasoning effort high; use them in your reviewed-by: line",
+		"--reviewer-session",
+	} {
+		if !strings.Contains(launch, want) {
+			t.Errorf("launch lacks %q:\n%s", want, launch)
+		}
+	}
+	for _, want := range []string{"starts with local_, call the SendMessage tool", "run codex exec resume {return_to}"} {
+		if !strings.Contains(m.Notify.Tool, want) {
+			t.Errorf("notify lacks %q:\n%s", want, m.Notify.Tool)
+		}
 	}
 }
 

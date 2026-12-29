@@ -53,12 +53,13 @@ func execLaunch(ctx context.Context, argv []string) error {
 var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // detectHost names the host ateam runs in: ATEAM_HOST first, so a wrong guess
-// is one variable away, then the herdr CLI, herdr app (hc) and Enjoy markers,
-// else cli. The herdr CLI comes before the app: herdr 0.9.5 keeps the
+// is one variable away, then the herdr CLI, herdr app (hc), Enjoy and Claude
+// desktop markers, else cli. The herdr CLI comes before the app: herdr 0.9.5 keeps the
 // outer HC_* in its panes, so a pane inside an hc terminal carries both, and the
 // pane is where the agent sits (#558). return_to is the herdr pane or the hc
 // terminal; Enjoy puts no conversation id in the
-// environment, so its agent passes --return-to.
+// environment, so its agent passes --return-to. The Claude desktop app sets its
+// session id beside an entrypoint a terminal claude does not have (#833).
 func detectHost(getenv func(string) string) (host, returnTo string) {
 	switch {
 	case getenv("ATEAM_HOST") != "":
@@ -69,6 +70,8 @@ func detectHost(getenv func(string) string) (host, returnTo string) {
 		host = "herdr"
 	case getenv("ENJOY_MCP_ENDPOINT") != "":
 		host = "enjoy"
+	case getenv("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop" && getenv("CLAUDE_CODE_HOST_SESSION_ID") != "":
+		host = "claude-desktop"
 	default:
 		host = "cli"
 	}
@@ -77,6 +80,8 @@ func detectHost(getenv func(string) string) (host, returnTo string) {
 		returnTo = getenv("HERDR_PANE_ID")
 	case "herdr":
 		returnTo = getenv("HC_TERMINAL_ID")
+	case "claude-desktop":
+		returnTo = getenv("CLAUDE_CODE_HOST_SESSION_ID")
 	}
 	return host, returnTo
 }
