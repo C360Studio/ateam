@@ -10,7 +10,7 @@
 - [x] 2.2 D2 `.agents/hosts/claude-desktop.toml` (gate file). Accept: the shipped-manifest test covers it: codex command with model, effort, sandbox, network and writable roots; no `{return_to}` in the launch; notify names both session kinds; `ateam doctor` prints no host warning.
 - [x] 2.3 D3 `.agents/skills/coordinate/SKILL.md` and its template in `internal/bootstrap`. Accept: `ateam doctor --check` parity and the coordinator template tests pass, with a test holding the new host wording.
 - [x] 2.4 D4 `docs/hosts.md`: support table, detection table, a short desktop section with the limits.
-- [ ] 2.5 `task verify` and `ateam doctor --check`; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
+- [x] 2.5 `task verify` and `ateam doctor --check`; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
 - [ ] 2.6 D5 live check on the owner's yes; record what ran and what did not on the pull request.
 
 ## 3. Close
