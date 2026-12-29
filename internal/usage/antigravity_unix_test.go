@@ -3,6 +3,7 @@
 package usage
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -46,37 +47,38 @@ func TestReadAntigravityRunsAgy(t *testing.T) {
 	readAt := time.Date(2026, 12, 8, 22, 18, 0, 0, time.UTC)
 	cases := []struct {
 		name, script, reason string
-		timeout              time.Duration
+		timeout              time.Duration // 0 is a minute, so a loaded machine cannot fail a case that answers (#835)
 	}{
-		{"recorded output", `[ "$1 $2" = "usage --json" ] || exit 9; exec /bin/cat '` + fixture + `'`, "", 5 * time.Second},
-		{"recorded output, limits without a reset time", "exec /bin/cat '" + noReset + "'", "", 5 * time.Second},
-		{"not installed", "", "agy usage failed", 5 * time.Second},
-		{"non-zero exit", "echo '{}'; exit 3", "agy usage failed", 5 * time.Second},
-		{"not JSON", "echo 'please log in'", "unparseable agy usage output", 5 * time.Second},
-		{"null reset_time on a disabled limit", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":true,"reset_time":null}`) + "'", `null reset_time or disabled`, 5 * time.Second},
-		{"null disabled", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":null,"reset_time":"2026-12-19T22:28:20Z"}`) + "'", `null reset_time or disabled`, 5 * time.Second},
-		{"malformed reset_time then a valid one", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"reset_time":1,"RESET_TIME":"2026-12-19T22:28:20Z"}`) + "'", "unparseable agy usage output", 5 * time.Second},
-		{"named other group with broken buckets", beside(`{"name":"Other","buckets":[{"window":5,"remaining_fraction":"x"}]}`), "", 5 * time.Second},
-		{"name then null", only(`{"name":"Gemini Models","name":null,` + twoGood + `}`), "group 0 has no name", 5 * time.Second},
-		{"name then NAME null", only(`{"name":"Gemini Models","NAME":null,` + twoGood + `}`), "group 0 has no name", 5 * time.Second},
-		{"empty group beside a good one", beside(`{}`), "group 1 has no name", 5 * time.Second},
-		{"null group beside a good one", beside(`null`), "group 1 has no name", 5 * time.Second},
-		{"null name beside a good one", beside(`{"name":null,` + twoGood + `}`), "group 1 has no name", 5 * time.Second},
-		{"empty name beside a good one", beside(`{"name":"",` + twoGood + `}`), "group 1 has no name", 5 * time.Second},
-		{"null buckets beside a good one", beside(`{"name":"Gemini Models","buckets":null}`), "has no buckets", 5 * time.Second},
-		{"missing buckets beside a good one", beside(`{"name":"Gemini Models"}`), "has no buckets", 5 * time.Second},
-		{"empty buckets beside a good one", beside(`{"name":"Gemini Models","buckets":[]}`), "has no buckets", 5 * time.Second},
-		{"hangs", "exec /bin/sleep 5", "did not finish within 200ms", 200 * time.Millisecond},
+		{"recorded output", `[ "$1 $2" = "usage --json" ] || exit 9; exec /bin/cat '` + fixture + `'`, "", 0},
+		{"recorded output, limits without a reset time", "exec /bin/cat '" + noReset + "'", "", 0},
+		{"not installed", "", "agy usage failed", 0},
+		{"non-zero exit", "echo '{}'; exit 3", "agy usage failed", 0},
+		{"not JSON", "echo 'please log in'", "unparseable agy usage output", 0},
+		{"null reset_time on a disabled limit", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":true,"reset_time":null}`) + "'", `null reset_time or disabled`, 0},
+		{"null disabled", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"disabled":null,"reset_time":"2026-12-19T22:28:20Z"}`) + "'", `null reset_time or disabled`, 0},
+		{"malformed reset_time then a valid one", "echo '" + withWeekly(`{"window":"5h","remaining_fraction":1,"reset_time":1,"RESET_TIME":"2026-12-19T22:28:20Z"}`) + "'", "unparseable agy usage output", 0},
+		{"named other group with broken buckets", beside(`{"name":"Other","buckets":[{"window":5,"remaining_fraction":"x"}]}`), "", 0},
+		{"name then null", only(`{"name":"Gemini Models","name":null,` + twoGood + `}`), "group 0 has no name", 0},
+		{"name then NAME null", only(`{"name":"Gemini Models","NAME":null,` + twoGood + `}`), "group 0 has no name", 0},
+		{"empty group beside a good one", beside(`{}`), "group 1 has no name", 0},
+		{"null group beside a good one", beside(`null`), "group 1 has no name", 0},
+		{"null name beside a good one", beside(`{"name":null,` + twoGood + `}`), "group 1 has no name", 0},
+		{"empty name beside a good one", beside(`{"name":"",` + twoGood + `}`), "group 1 has no name", 0},
+		{"null buckets beside a good one", beside(`{"name":"Gemini Models","buckets":null}`), "has no buckets", 0},
+		{"missing buckets beside a good one", beside(`{"name":"Gemini Models"}`), "has no buckets", 0},
+		{"empty buckets beside a good one", beside(`{"name":"Gemini Models","buckets":[]}`), "has no buckets", 0},
+		{"hangs", "exec /bin/sleep 30", "did not finish within 200ms", 200 * time.Millisecond},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeAgy(t, tc.script)
 			r := NewReader()
 			r.now = func() time.Time { return readAt }
-			r.agyTimeout = tc.timeout
+			r.agyTimeout = cmp.Or(tc.timeout, time.Minute)
 			start := time.Now()
 			h := r.readAntigravity(context.Background())
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
+			// Only the hang has a bound: well past any slow start, yet short of the sleep it must not wait out.
+			if elapsed := time.Since(start); tc.timeout > 0 && elapsed > 20*time.Second {
 				t.Fatalf("readAntigravity took %s", elapsed)
 			}
 			if h.Host != "antigravity" || h.Source != "agy usage --json" || h.Stability != "documented" {
