@@ -715,6 +715,11 @@ func TestInitShipsHerdrCoordinatorLaunches(t *testing.T) {
 			"without its `env ATEAM_ROLE=review`, and the prompt as the last argument; then run `hc read dev-<n>-<S>` and confirm the task arrived.",
 			"it stays your child, so hc still tells you when it blocks or exits.",
 			"A claude run gets no permission flag: it runs under the owner's own permission settings.",
+			// claude-desktop-host-833 D3: the app's launch, its refusal, and codex helpers whose exit is the wake-up.
+			"`claude-desktop` when `CLAUDE_CODE_ENTRYPOINT` is `claude-desktop` and `CLAUDE_CODE_HOST_SESSION_ID` is set, else `cli`",
+			"start a developer run with `start_session`, `initiation` `user_asked` and `use_worktree` `false`",
+			"When the app refuses the start, put the prompt in the owner message, as on a host with no launch tool.",
+			"with its own prompt less the sentence naming `<wake-up>`: its command's exit wakes you.",
 			// agy-optin-hosts-641 D1-D2: the opt-in covers every host, and an unset one is reported, not replaced by another agent.
 			"On every host, the herdr app and Enjoy included, start an agy run only while your environment sets `ATEAM_AGY_UNATTENDED=1`",
 			"under the herdr app `agy --dangerously-skip-permissions --model <model> --effort <effort> -i '<prompt>'`, with no `--sandbox`; on another host, its launch tool.",

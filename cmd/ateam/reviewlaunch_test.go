@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,6 +79,15 @@ func TestDetectHost(t *testing.T) {
 		{"herdr-pane-without-env", map[string]string{"HERDR_PANE_ID": "p-2"}, "cli", ""},
 		{"override-over-herdr-cli", map[string]string{"ATEAM_HOST": "herdr", "HERDR_ENV": "1", "HERDR_PANE_ID": "p-2", "HC_TERMINAL_ID": "t2"}, "herdr", "t2"},
 		{"enjoy", map[string]string{"ENJOY_MCP_ENDPOINT": "http://x"}, "enjoy", ""},
+		{"claude-desktop", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "claude-desktop", "local_1"},
+		{"claude-desktop-without-session", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop"}, "cli", ""},
+		// A session id alone, or a claude started in a terminal, is not the app (#833).
+		{"claude-session-without-entrypoint", map[string]string{"CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "cli", ""},
+		{"claude-in-terminal", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "cli", ""},
+		{"claude-desktop-in-enjoy", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1", "ENJOY_MCP_ENDPOINT": "http://x"}, "enjoy", ""},
+		{"claude-desktop-in-hc", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1", "HC_TERMINAL_ID": "t2"}, "herdr", "t2"},
+		{"claude-desktop-in-herdr-cli", map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1", "HERDR_ENV": "1", "HERDR_PANE_ID": "p-2"}, "herdr-cli", "p-2"},
+		{"override-to-claude-desktop", map[string]string{"ATEAM_HOST": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"}, "claude-desktop", "local_1"},
 		{"override-wins", map[string]string{"ATEAM_HOST": "enjoy", "HC_TERMINAL_ID": "t2"}, "enjoy", ""},
 		{"override-unknown", map[string]string{"ATEAM_HOST": "zed", "HC_TERMINAL_ID": "t2"}, "zed", ""},
 	} {
@@ -650,7 +660,7 @@ func TestReviewRequestRereview(t *testing.T) {
 	defer func() { readPullBody = prev }()
 	manifest := "[launch]\ncommand = [\"hostctl\", \"start\", \"{agent}\", \"{return_to}\"]\n[notify]\ncommand = [\"hostctl\", \"send\", \"{return_to}\"]\n"
 	reviewer := review.RecordComment{SHA: older[:7], Verdict: "REQUEST CHANGES", Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
-	tail := " (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ateam review notify --host fake --record <record file> --from conv-7 --return-to impl-1 42; if your context is past your handoff threshold, run ateam review notify --host fake --decline --return-to impl-1 42 instead"
+	tail := " (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run ateam review notify --host fake --record <record file> --from conv-7 --return-to impl-1 42; if your context is past your handoff threshold, run ateam review notify --host fake --decline --from conv-7 --return-to impl-1 42 instead"
 	msg := "PR #42 moved to " + prHead + " after your REQUEST CHANGES at 0123456; check out " + prHead + " detached, confirm each finding of your record is closed, review 0123456.." + prHead + tail
 	// After APPROVE there is no blocking finding to confirm closed (#452).
 	approveMsg := "PR #42 moved to " + prHead + " after your APPROVE at 0123456; check out " + prHead + " detached, review 0123456.." + prHead + tail
@@ -845,7 +855,7 @@ func TestReviewerNotifyCommand(t *testing.T) {
 		msg := rec.calls[0][len(rec.calls[0])-1]
 		for _, want := range []string{
 			"then run scripts/ateam review notify --host herdr --record <record file> --from w1:p3 --return-to impl-1 42;",
-			"run scripts/ateam review notify --host herdr --decline --return-to impl-1 42 instead",
+			"run scripts/ateam review notify --host herdr --decline --from w1:p3 --return-to impl-1 42 instead",
 		} {
 			if !strings.Contains(msg, want) {
 				t.Fatalf("re-review text %q; want %q", msg, want)
@@ -933,6 +943,37 @@ func TestReviewerNotifyCommand(t *testing.T) {
 	}
 }
 
+// The Claude desktop launch runs codex in the requester's background shell: its exit is the return path, so the
+// wrong behaviour caught is a launch that gives codex a return_to it cannot reach, or an attended or unranked run (#833).
+//
+// spec: openspec/specs/harness/spec.md#Requirement: Host launch manifest
+func TestShippedClaudeDesktopManifest(t *testing.T) {
+	m, err := loadHostManifest(filepath.Join("..", ".."), "claude-desktop")
+	if err != nil || m == nil {
+		t.Fatalf("shipped claude-desktop manifest = %+v, %v", m, err)
+	}
+	if strings.Contains(m.Launch.Tool, "{return_to}") || strings.Contains(m.Launch.Tool, "{notify}") {
+		t.Fatalf("launch names a return path codex cannot use:\n%s", m.Launch.Tool)
+	}
+	launch := expandArgs([]string{m.Launch.Tool}, map[string]string{"prompt": "$review-pr 42", "agent": "codex", "model": "gpt-9", "effort": "high"})[0]
+	for _, want := range []string{
+		"ATEAM_ROLE=review codex exec -m gpt-9 -c model_reasoning_effort=high ",
+		`-c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=true `,
+		`"R/.worktrees","R/.ateam"`,
+		"'$review-pr 42; launch settings reported by the Claude desktop host: provider codex, model gpt-9, reasoning effort high; use them in your reviewed-by: line",
+		"--reviewer-session",
+	} {
+		if !strings.Contains(launch, want) {
+			t.Errorf("launch lacks %q:\n%s", want, launch)
+		}
+	}
+	for _, want := range []string{"starts with local_, call the SendMessage tool", "run codex exec resume {return_to}"} {
+		if !strings.Contains(m.Notify.Tool, want) {
+			t.Errorf("notify lacks %q:\n%s", want, m.Notify.Tool)
+		}
+	}
+}
+
 // The commands a notify message names run as printed on a tool-only host with
 // no session id in the environment, as Enjoy is (#373 review).
 //
@@ -992,6 +1033,61 @@ func TestRereviewPrintedCommandsRun(t *testing.T) {
 				t.Fatalf("tool %q names no runnable fallback", spec.Tool)
 			}
 		})
+	}
+}
+
+// A codex reviewer resumed from the Claude desktop app inherits the requester's session id. The wrong behaviour caught
+// is a re-review message whose own commands notify then refuses as a self-send (#833 review).
+//
+// spec: openspec/specs/model-review/spec.md#Requirement: Re-review to the reviewing session
+func TestRereviewCommandsRunWithInheritedSession(t *testing.T) {
+	const prHead = "fedcba9876543210fedcba9876543210fedcba98"
+	onGitHub(t)
+	prev := readPullBody
+	readPullBody = func(context.Context, review.ForgeConfig, int) (string, string, error) {
+		return "implemented-by: claude (opus, high)\n", prHead, nil
+	}
+	defer func() { readPullBody = prev }()
+	root := t.TempDir()
+	shipped, err := os.ReadFile(filepath.Join("..", "..", ".agents", "hosts", "claude-desktop.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLaunchFile(t, root, ".agents/hosts/claude-desktop.toml", string(shipped))
+	writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,"review_launch":"agent",`+launchTiers+`}`)
+	record := filepath.Join(root, "my record.md")
+	writeLaunchFile(t, root, "my record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at "+prHead+"\nVerdict: APPROVE\n")
+	env := envOf(map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"})
+	for _, verdict := range []string{"REQUEST CHANGES", "APPROVE"} {
+		reviewer := review.RecordComment{SHA: "0123456", Verdict: verdict, Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
+		withRounds(t, state.ReviewRounds{Review: &reviewer})
+		var out bytes.Buffer
+		if code := reviewRequest(context.Background(), root, []string{"--reviewer-session", "codex-7", "42"}, env, &out, (&recorder{}).run); code != 0 {
+			t.Fatalf("%s: request exit %d", verdict, code)
+		}
+		var spec launchSpec
+		if err := json.Unmarshal(out.Bytes(), &spec); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(spec.Tool, "run codex exec resume codex-7") {
+			t.Fatalf("%s: tool does not resume the reviewer: %s", verdict, spec.Tool)
+		}
+		commands := strings.Split(spec.Tool, "review notify ")[1:]
+		if len(commands) != 2 {
+			t.Fatalf("%s: tool names %d notify commands, want 2: %s", verdict, len(commands), spec.Tool)
+		}
+		for i, want := range []string{"run ateam review request --reviewer-session codex-7 --return-to local_1 42", "run ateam review request --fresh --return-to local_1 42"} {
+			line, _, _ := strings.Cut(commands[i], " 42")
+			args := commandTokens(line + " 42")
+			// The path stays one argument, though it holds a space.
+			if at := slices.Index(args, "<record file>"); at >= 0 {
+				args[at] = record
+			}
+			out.Reset()
+			if code := reviewNotify(context.Background(), root, args, env, &out, (&recorder{}).run); code != 0 || !strings.Contains(out.String(), want) {
+				t.Errorf("%s: notify %q = %d, %q; want 0 and %q", verdict, args, code, out.String(), want)
+			}
+		}
 	}
 }
 
