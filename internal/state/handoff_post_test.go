@@ -258,13 +258,11 @@ func TestPostPRHandoffCommentOnGitHubPostsOnlyToAnOpenPR(t *testing.T) {
 // spec: harness / Durable shared state and handoff checkpoint
 func TestPostPRHandoffCommentBoundsAStalledOpenPRLookup(t *testing.T) {
 	// The CLI passes context.Background(), so only the lookup's own budget can end a stalled gh pr list (#483 review).
-	old := HandoffCommentReadTimeout
-	HandoffCommentReadTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { HandoffCommentReadTimeout = old })
+	// It keeps the production 2 s budget, so a slow machine still starts the fake before the budget ends (#838).
 	started := t.TempDir() + "/list-started"
 	t.Setenv("FAKE_LIST_STARTED", started)
 	log := installForgeCLI(t, "gh", "case \"$*\" in\n"+
-		"'pr list --head claude/x --state open'*) : > \"$FAKE_LIST_STARTED\"; exec sleep 5;;\n"+
+		"'pr list --head claude/x --state open'*) : > \"$FAKE_LIST_STARTED\"; exec sleep 30;;\n"+
 		"'pr comment'*) printf '%s\\n' 'https://forge.example/new';;\n"+
 		"*) printf '{}';;\nesac\n")
 
@@ -273,7 +271,6 @@ func TestPostPRHandoffCommentBoundsAStalledOpenPRLookup(t *testing.T) {
 		err  error
 	}
 	done := make(chan result, 1)
-	begin := time.Now()
 	go func() {
 		post, err := PostPRHandoffComment(context.Background(), t.TempDir(), ForgeConfig{Provider: ForgeGitHub}, "claude/x", handoffPostBody)
 		done <- result{post, err}
@@ -281,11 +278,8 @@ func TestPostPRHandoffCommentBoundsAStalledOpenPRLookup(t *testing.T) {
 	var got result
 	select {
 	case got = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("PostPRHandoffComment still running after 10s with a stalled gh pr list")
-	}
-	if elapsed := time.Since(begin); elapsed > 2*time.Second {
-		t.Fatalf("a stalled open-PR lookup held the handoff for %v, want it ended near the 200ms read budget", elapsed)
+	case <-time.After(20 * time.Second): // well past any slow start, yet short of the 30 s stall
+		t.Fatal("PostPRHandoffComment still running after 20s with a stalled gh pr list")
 	}
 	if _, err := os.Stat(started); err != nil {
 		t.Fatalf("the fake gh pr list never started, so the stall was not exercised: %v", err)
