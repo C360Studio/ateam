@@ -1,5 +1,5 @@
 # Proposal: claude-desktop-host-833
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-29) sha256:f1e5c02d46d4
 
 ## Track
 

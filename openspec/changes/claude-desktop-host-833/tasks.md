@@ -2,7 +2,7 @@
 
 ## 1. Approval
 
-- [ ] 1.1 Owner approves `proposal.md`, `design.md` and the spec delta (D1–D5). This change adds a gate file (`.agents/hosts/claude-desktop.toml`), so the owner approves it, not a judge. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 Owner approves `proposal.md`, `design.md` and the spec delta (D1–D5). This change adds a gate file (`.agents/hosts/claude-desktop.toml`), so the owner approves it, not a judge.
 
 ## 2. Implementation
 
