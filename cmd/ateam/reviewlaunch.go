@@ -53,12 +53,13 @@ func execLaunch(ctx context.Context, argv []string) error {
 var hostName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // detectHost names the host ateam runs in: ATEAM_HOST first, so a wrong guess
-// is one variable away, then the herdr CLI, herdr app (hc) and Enjoy markers,
-// else cli. The herdr CLI comes before the app: herdr 0.9.5 keeps the
+// is one variable away, then the herdr CLI, herdr app (hc), Enjoy and Claude
+// desktop markers, else cli. The herdr CLI comes before the app: herdr 0.9.5 keeps the
 // outer HC_* in its panes, so a pane inside an hc terminal carries both, and the
 // pane is where the agent sits (#558). return_to is the herdr pane or the hc
 // terminal; Enjoy puts no conversation id in the
-// environment, so its agent passes --return-to.
+// environment, so its agent passes --return-to. The Claude desktop app sets its
+// session id beside an entrypoint a terminal claude does not have (#833).
 func detectHost(getenv func(string) string) (host, returnTo string) {
 	switch {
 	case getenv("ATEAM_HOST") != "":
@@ -69,6 +70,8 @@ func detectHost(getenv func(string) string) (host, returnTo string) {
 		host = "herdr"
 	case getenv("ENJOY_MCP_ENDPOINT") != "":
 		host = "enjoy"
+	case getenv("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop" && getenv("CLAUDE_CODE_HOST_SESSION_ID") != "":
+		host = "claude-desktop"
 	default:
 		host = "cli"
 	}
@@ -77,6 +80,8 @@ func detectHost(getenv func(string) string) (host, returnTo string) {
 		returnTo = getenv("HERDR_PANE_ID")
 	case "herdr":
 		returnTo = getenv("HC_TERMINAL_ID")
+	case "claude-desktop":
+		returnTo = getenv("CLAUDE_CODE_HOST_SESSION_ID")
 	}
 	return host, returnTo
 }
@@ -547,14 +552,15 @@ func returnFlag(id string) string {
 // rereviewText is the whole message a re-review sends the reviewing session
 // (#372): fixed text over validated ids and a verdict rereview checked, never anything
 // from the record body. An APPROVE record has no blocking finding to close (#452).
-// notify is notifyCommand's prefix for both commands it names (#516).
+// notify is notifyCommand's prefix for both commands it names (#516). Both name --from: a codex reviewer resumed
+// from the Claude desktop app inherits the requester's session id, which notify refuses as a self-send (#833).
 func rereviewText(pr int, verdict, recordSHA, head, session, returnTo, notify string) string {
 	confirm := " confirm each finding of your record is closed,"
 	if verdict == "APPROVE" {
 		confirm = ""
 	}
-	return fmt.Sprintf("PR #%d moved to %s after your %s at %s; check out %s detached,%s review %s..%s (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run %s --record <record file> --from %s --return-to %s %d; if your context is past your handoff threshold, run %s --decline --return-to %s %d instead",
-		pr, head, verdict, recordSHA, head, confirm, recordSHA, head, notify, session, returnTo, pr, notify, returnTo, pr)
+	return fmt.Sprintf("PR #%d moved to %s after your %s at %s; check out %s detached,%s review %s..%s (the full base-to-head diff only when it touches files your last review did not), rerun task verify, post a new record, then run %s --record <record file> --from %s --return-to %s %d; if your context is past your handoff threshold, run %s --decline --from %s --return-to %s %d instead",
+		pr, head, verdict, recordSHA, head, confirm, recordSHA, head, notify, session, returnTo, pr, notify, session, returnTo, pr)
 }
 
 // loadReviewHost is loadHostManifest plus the notify command the manifest hands a reviewer.
@@ -598,7 +604,7 @@ func reviewNotify(ctx context.Context, root string, args []string, getenv func(s
 	}
 	pr, err := strconv.Atoi(fs.Arg(0))
 	if fs.NArg() != 1 || err != nil || pr <= 0 || (*recordPath == "") == !*decline {
-		fmt.Fprintln(os.Stderr, "usage: ateam review notify [--host HOST] (--record FILE [--from ID] | --decline) [--return-to ID] PR")
+		fmt.Fprintln(os.Stderr, "usage: ateam review notify [--host HOST] (--record FILE | --decline) [--from ID] [--return-to ID] PR")
 		return 2
 	}
 	// --host becomes a manifest file name, so it is checked before anything is read or sent.
