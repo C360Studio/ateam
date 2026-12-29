@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1054,8 +1055,8 @@ func TestRereviewCommandsRunWithInheritedSession(t *testing.T) {
 	}
 	writeLaunchFile(t, root, ".agents/hosts/claude-desktop.toml", string(shipped))
 	writeLaunchFile(t, root, ".agents/review-policy.json", `{"version":1,"cross_provider":true,"review_launch":"agent",`+launchTiers+`}`)
-	record := filepath.Join(root, "record.md")
-	writeLaunchFile(t, root, "record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at "+prHead+"\nVerdict: APPROVE\n")
+	record := filepath.Join(root, "my record.md")
+	writeLaunchFile(t, root, "my record.md", "reviewed-by: codex (gpt-6-astra, xhigh)\nReviewed at "+prHead+"\nVerdict: APPROVE\n")
 	env := envOf(map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_HOST_SESSION_ID": "local_1"})
 	for _, verdict := range []string{"REQUEST CHANGES", "APPROVE"} {
 		reviewer := review.RecordComment{SHA: "0123456", Verdict: verdict, Agent: "codex", Model: "gpt-6-astra", Effort: "xhigh"}
@@ -1077,7 +1078,11 @@ func TestRereviewCommandsRunWithInheritedSession(t *testing.T) {
 		}
 		for i, want := range []string{"run ateam review request --reviewer-session codex-7 --return-to local_1 42", "run ateam review request --fresh --return-to local_1 42"} {
 			line, _, _ := strings.Cut(commands[i], " 42")
-			args := strings.Fields(strings.Replace(line, "<record file>", record, 1) + " 42")
+			args := commandTokens(line + " 42")
+			// The path stays one argument, though it holds a space.
+			if at := slices.Index(args, "<record file>"); at >= 0 {
+				args[at] = record
+			}
 			out.Reset()
 			if code := reviewNotify(context.Background(), root, args, env, &out, (&recorder{}).run); code != 0 || !strings.Contains(out.String(), want) {
 				t.Errorf("%s: notify %q = %d, %q; want 0 and %q", verdict, args, code, out.String(), want)

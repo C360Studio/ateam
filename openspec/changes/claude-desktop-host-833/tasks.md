@@ -13,6 +13,7 @@
 - [x] 2.5 `task verify` and `ateam doctor --check`; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
 - [ ] 2.6 D5 live check on the owner's yes; record what ran and what did not on the pull request.
 - [x] 2.7 Review round 1 (`6b04b8c`): the re-review text names `--from <reviewer session>` on the decline command too, since a resumed codex reviewer inherits the requester's session id. Accept: `TestRereviewCommandsRunWithInheritedSession` runs both printed commands after each verdict; the self-send refusal stays.
+- [x] 2.8 Review round 2 (`570f3c1`): the round 1 test keeps the record path as one argument. Accept: `go test ./cmd/ateam` passes with a `TMPDIR` holding a space.
 
 ## 3. Close
 
