@@ -11,10 +11,10 @@
 - [x] 2.3 D3 `.agents/skills/coordinate/SKILL.md` and its template in `internal/bootstrap`. Accept: `ateam doctor --check` parity and the coordinator template tests pass, with a test holding the new host wording.
 - [x] 2.4 D4 `docs/hosts.md`: support table, detection table, a short desktop section with the limits.
 - [x] 2.5 `task verify` and `ateam doctor --check`; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
-- [ ] 2.6 D5 live check on the owner's yes; record what ran and what did not on the pull request.
+- [x] 2.6 D5 live check on the owner's yes; record what ran and what did not on the pull request.
 - [x] 2.7 Review round 1 (`6b04b8c`): the re-review text names `--from <reviewer session>` on the decline command too, since a resumed codex reviewer inherits the requester's session id. Accept: `TestRereviewCommandsRunWithInheritedSession` runs both printed commands after each verdict; the self-send refusal stays.
 - [x] 2.8 Review round 2 (`570f3c1`): the round 1 test keeps the record path as one argument. Accept: `go test ./cmd/ateam` passes with a `TMPDIR` holding a space.
 
 ## 3. Close
 
-- [ ] 3.1 After the approving review record: archive this change in a document-only commit, then ask for the owner's `gate-change-approved` at the live head.
+- [x] 3.1 After the approving review record: archive this change in a document-only commit, then ask for the owner's `gate-change-approved` at the live head.
