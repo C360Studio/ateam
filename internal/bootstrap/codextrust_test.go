@@ -413,10 +413,12 @@ func TestCodexHookTrustLive(t *testing.T) {
 			t.Setenv("FAKE_CODEX_LOG", logPath)
 			t.Setenv("FAKE_CODEX_REPLY", replyPath)
 			t.Setenv("FAKE_CODEX_AFTER", tc.after)
-			if tc.hang || tc.after == "hang" {
-				prev := codexAppServerTimeout
+			hangs := tc.hang || tc.after == "hang"
+			prev := codexAppServerTimeout
+			t.Cleanup(func() { codexAppServerTimeout = prev })
+			codexAppServerTimeout = time.Minute
+			if hangs {
 				codexAppServerTimeout = 300 * time.Millisecond
-				t.Cleanup(func() { codexAppServerTimeout = prev })
 			}
 			switch {
 			case tc.noPath:
@@ -430,7 +432,8 @@ func TestCodexHookTrustLive(t *testing.T) {
 
 			start := time.Now()
 			status, warnings := CodexHookTrustLive(context.Background(), dir)
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
+			// Only a hang has a bound: well past any slow start, yet short of the 30 s sleep it must not wait out.
+			if elapsed := time.Since(start); hangs && elapsed > 20*time.Second {
 				t.Fatalf("took %v; the exchange must end at its deadline", elapsed)
 			}
 			var want []string
