@@ -12,6 +12,7 @@
 - [x] 2.4 D4 `docs/hosts.md`: support table, detection table, a short desktop section with the limits.
 - [x] 2.5 `task verify` and `ateam doctor --check`; quote `scripts/gate-files.sh <pr> <sha>` in the handoff.
 - [ ] 2.6 D5 live check on the owner's yes; record what ran and what did not on the pull request.
+- [x] 2.7 Review round 1 (`6b04b8c`): the re-review text names `--from <reviewer session>` on the decline command too, since a resumed codex reviewer inherits the requester's session id. Accept: `TestRereviewCommandsRunWithInheritedSession` runs both printed commands after each verdict; the self-send refusal stays.
 
 ## 3. Close
 
